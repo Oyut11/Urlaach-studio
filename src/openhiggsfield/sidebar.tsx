@@ -6,6 +6,24 @@ import { useActiveProject, useProjects } from "@/generation/stores/projects";
 import { useWorkspace } from "@/generation/stores/workspace";
 import { useT } from "@/i18n";
 
+function NavIcon({ d, size = 14 }: { d: string; size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.65"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={d} />
+    </svg>
+  );
+}
+
 export function Sidebar({
   keyConfigured,
   busy,
@@ -20,8 +38,6 @@ export function Sidebar({
   const t = useT();
   const collapsed = useWorkspace((s) => s.sidebarCollapsed);
   const toggleSidebar = useWorkspace((s) => s.toggleSidebar);
-  const toolsExpanded = useWorkspace((s) => s.toolsExpanded);
-  const toggleTools = useWorkspace((s) => s.toggleTools);
   const section = useWorkspace((s) => s.section);
   const setSection = useWorkspace((s) => s.setSection);
   const activeFolderId = useWorkspace((s) => s.activeFolderId);
@@ -57,29 +73,33 @@ export function Sidebar({
 
   return (
     <aside className="us-sidebar" data-collapsed={collapsed}>
-      {/* Top Brand Header */}
+      {/* Top Brand Header (Option C — Cinema Monograph) */}
       <div className="us-sb-head">
         {!collapsed && (
-          <div className="us-sb-brand" onClick={() => setSection("assets")}>
-            <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden>
-              <rect width="32" height="32" rx="7.5" fill="#151719" stroke="rgba(255,255,255,0.12)" />
-              <path
-                d="M19.5 6.5H8.9A2.4 2.4 0 0 0 6.5 8.9V17"
-                fill="none"
-                stroke="#f59e0b"
-                strokeWidth="2.6"
-                strokeLinecap="round"
+          <button
+            type="button"
+            className="us-sb-brand cm-brand-btn"
+            onClick={() => setSection("canvas")}
+          >
+            <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+              <rect
+                width="24"
+                height="24"
+                rx="5"
+                fill="#1c1c1f"
+                stroke="#82a3cf"
+                strokeOpacity="0.62"
               />
               <path
-                d="M12.5 25.5H23.1a2.4 2.4 0 0 0 2.4-2.4V15"
+                d="M8 6.5v6.5a4 4 0 0 0 8 0V6.5"
                 fill="none"
-                stroke="#22d3ee"
-                strokeWidth="2.6"
+                stroke="#82a3cf"
+                strokeWidth="1.9"
                 strokeLinecap="round"
               />
             </svg>
-            <span className="us-sb-brand-name">{t.brand}</span>
-          </div>
+            <span className="us-sb-brand-name cm-display-brand">{t.brand}</span>
+          </button>
         )}
         <button
           type="button"
@@ -88,10 +108,7 @@ export function Sidebar({
           title={collapsed ? t.expandSidebar : t.collapseSidebar}
           aria-label={collapsed ? t.expandSidebar : t.collapseSidebar}
         >
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
-            <rect x="2" y="2.5" width="12" height="11" rx="2" />
-            <line x1="6" y1="2.5" x2="6" y2="13.5" />
-          </svg>
+          <NavIcon d="M3 4h18v16H3zM9 4v16" size={14} />
         </button>
       </div>
 
@@ -108,7 +125,7 @@ export function Sidebar({
             >
               <input
                 className="us-inline-input"
-                autoFocus
+                aria-label={t.nav.newProject}
                 placeholder={t.nav.newProject}
                 value={projectDraft}
                 onChange={(e) => setProjectDraft(e.target.value)}
@@ -134,112 +151,46 @@ export function Sidebar({
                 className="us-icon-btn"
                 onClick={() => setAddingProject(true)}
                 title={t.nav.newProject}
+                aria-label={t.nav.newProject}
               >
-                +
+                <NavIcon d="M12 5v14M5 12h14" size={14} />
               </button>
             </div>
           )}
         </div>
       )}
 
-      {/* Primary Project Navigation */}
+      {/* Calm Primary Navigation (Duplicate 7-tab stack moved to Canvas + Assistant drawer) */}
       <nav className="us-sb-nav" aria-label="Studio navigation">
         <button
           type="button"
           className="us-nav-item"
-          data-active={section === "brief"}
-          onClick={() => setSection("brief")}
-          title={t.nav.projectBrief}
+          data-active={section === "canvas"}
+          onClick={() => setSection("canvas")}
+          title={t.canvas.tabCanvas}
         >
-          <span className="us-nav-ic">📄</span>
-          {!collapsed && <span>{t.nav.projectBrief}</span>}
+          <span className="us-nav-ic">
+            <NavIcon d="M3 4h5v16H3zM11 4h10v7H11zM11 13h10v7H11z" />
+          </span>
+          {!collapsed && <span>{t.canvas.tabCanvas}</span>}
         </button>
 
         <button
           type="button"
-          className="us-nav-item"
-          data-active={section === "settings"}
-          onClick={() => setSection("settings")}
-          title={t.nav.settings}
-        >
-          <span className="us-nav-ic">⚙</span>
-          {!collapsed && <span>{t.nav.settings}</span>}
-        </button>
-
-        <button
-          type="button"
-          className="us-nav-item"
-          data-active={section === "elements"}
-          onClick={() => setSection("elements")}
-          title={t.nav.elements}
-        >
-          <span className="us-nav-ic us-nav-at">@</span>
-          {!collapsed && <span>{t.nav.elements}</span>}
-        </button>
-
-        {/* Expandable Tools Group */}
-        <button
-          type="button"
-          className="us-nav-item us-nav-group"
-          onClick={toggleTools}
-          title={t.nav.tools}
-        >
-          <span className="us-nav-ic">🎬</span>
-          {!collapsed && (
-            <>
-              <span className="us-nav-grow">{t.nav.tools}</span>
-              <span className="us-chevron" data-open={toolsExpanded}>
-                ▾
-              </span>
-            </>
-          )}
-        </button>
-
-        {toolsExpanded && !collapsed && (
-          <div className="us-nav-sub">
-            <button
-              type="button"
-              className="us-nav-item"
-              data-active={section === "storyboard"}
-              onClick={() => setSection("storyboard")}
-            >
-              <span className="us-nav-ic">🎞</span>
-              <span>{t.nav.storyboard}</span>
-            </button>
-            <button
-              type="button"
-              className="us-nav-item"
-              data-active={section === "chat"}
-              onClick={() => setSection("chat")}
-            >
-              <span className="us-nav-ic">💬</span>
-              <span>{t.nav.chat}</span>
-            </button>
-            <button
-              type="button"
-              className="us-nav-item"
-              data-active={section === "director"}
-              onClick={() => setSection("director")}
-            >
-              <span className="us-nav-ic">✨</span>
-              <span>{t.nav.director}</span>
-            </button>
-          </div>
-        )}
-
-        {/* Folders Section */}
-        {!collapsed && <div className="us-sb-divider-label">{t.nav.folders}</div>}
-
-        <button
-          type="button"
+          data-tour="folders"
           className="us-nav-item"
           data-active={section === "assets" && activeFolderId === "all"}
           onClick={() => setActiveFolder("all")}
-          title={t.nav.allAssets}
+          title={t.canvas.tabGallery}
         >
-          <span className="us-nav-ic us-ic-cyan">✦</span>
-          {!collapsed && <span>{t.nav.allAssets}</span>}
+          <span className="us-nav-ic">
+            <NavIcon d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" />
+          </span>
+          {!collapsed && <span>{t.canvas.tabGallery}</span>}
         </button>
+
+        {/* Folders Section */}
+        {!collapsed && <div className="us-sb-divider-label">{t.nav.folders}</div>}
 
         {!collapsed && (
           <>
@@ -253,7 +204,7 @@ export function Sidebar({
               >
                 <input
                   className="us-inline-input"
-                  autoFocus
+                  aria-label={t.nav.addFolder}
                   placeholder={t.nav.folderPlaceholder}
                   value={folderDraft}
                   onChange={(e) => setFolderDraft(e.target.value)}
@@ -266,7 +217,9 @@ export function Sidebar({
                 className="us-nav-item us-nav-muted"
                 onClick={() => setAddingFolder(true)}
               >
-                <span className="us-nav-ic">+</span>
+                <span className="us-nav-ic">
+                  <NavIcon d="M12 5v14M5 12h14" size={13} />
+                </span>
                 <span>{t.nav.addFolder}</span>
               </button>
             )}
@@ -279,7 +232,9 @@ export function Sidebar({
                 data-active={section === "assets" && activeFolderId === folder.id}
                 onClick={() => setActiveFolder(folder.id)}
               >
-                <span className="us-nav-ic us-ic-cyan">📁</span>
+                <span className="us-nav-ic">
+                  <NavIcon d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                </span>
                 <span className="us-nav-truncate">{folder.name}</span>
               </button>
             ))}
@@ -287,8 +242,21 @@ export function Sidebar({
         )}
       </nav>
 
-      {/* Bottom Footer: Trash & OpenRouter Status */}
+      {/* Bottom Footer: Trash, Settings & Connection Status */}
       <div className="us-sb-foot">
+        <button
+          type="button"
+          className="us-nav-item"
+          data-active={section === "settings"}
+          onClick={() => setSection("settings")}
+          title={t.nav.settings}
+        >
+          <span className="us-nav-ic">
+            <NavIcon d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />
+          </span>
+          {!collapsed && <span>{t.nav.settings}</span>}
+        </button>
+
         <button
           type="button"
           className="us-nav-item"
@@ -296,11 +264,13 @@ export function Sidebar({
           onClick={() => setActiveFolder("trash")}
           title={t.nav.trash}
         >
-          <span className="us-nav-ic">🗑</span>
+          <span className="us-nav-ic">
+            <NavIcon d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+          </span>
           {!collapsed && (
             <>
               <span className="us-nav-grow">{t.nav.trash}</span>
-              <span className="us-count">{trashCount}</span>
+              <span className="us-count cm-mono">{trashCount}</span>
             </>
           )}
         </button>
@@ -313,7 +283,7 @@ export function Sidebar({
           onClick={onOpenKeys}
           title={keyConfigured ? t.nav.openRouterConnected : t.nav.openRouterMissing}
         >
-          <span className="us-status-dot" />
+          <span className="us-status-dot" aria-hidden="true" />
           {!collapsed && (
             <span className="us-nav-truncate">
               {keyConfigured ? t.nav.openRouterConnected : t.nav.openRouterMissing}

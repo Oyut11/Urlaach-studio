@@ -644,7 +644,8 @@
   background: var(--s3);
   color: var(--tx);
 }
-.us-param-pill[data-on="true"] {
+.us-param-pill[data-on="true"],
+.us-param-pill[data-open="true"] {
   border-color: var(--cyan-32);
   color: var(--cyan);
 }
@@ -698,6 +699,9 @@
 }
 .us-model-popover {
   width: 310px;
+}
+.us-param-popover {
+  min-width: 140px;
 }
 .us-model-search {
   width: 100%;
@@ -971,4 +975,287 @@
     width: 196px;
     min-width: 196px;
   }
+}
+
+/* ---------- Interactive Onboarding & Spotlight Tour ---------- */
+.us-tb-help {
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+  font-weight: 700;
+  border-radius: 999px;
+}
+.us-help-popover {
+  min-width: 240px;
+}
+.us-help-divider {
+  height: 1px;
+  background: var(--line);
+  margin: 4px 0;
+}
+.us-help-meta {
+  padding: 6px 10px 8px;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--tx3);
+}
+.us-help-heading {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--tx2);
+  margin-bottom: 3px;
+}
+
+.us-tour-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(5, 6, 8, 0.78);
+  backdrop-filter: blur(8px);
+}
+.us-tour-backdrop-soft {
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 6, 8, 0.62);
+}
+.us-tour-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+}
+.us-tour-spotlight {
+  position: fixed;
+  border-radius: 12px;
+  border: 1.5px solid var(--cyan);
+  box-shadow:
+    0 0 0 9999px rgba(5, 6, 8, 0.72),
+    0 0 24px rgba(34, 211, 238, 0.35);
+  pointer-events: none;
+  transition: top 0.22s ease, left 0.22s ease, width 0.22s ease, height 0.22s ease;
+}
+
+.us-welcome-modal {
+  position: relative;
+  width: min(740px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  background: var(--s1);
+  border: 1px solid var(--line-2);
+  border-radius: 20px;
+  padding: 28px;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+}
+.us-welcome-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  font-size: 18px;
+}
+.us-welcome-badge {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--cyan);
+  background: rgba(34, 211, 238, 0.12);
+  border: 1px solid var(--cyan-32);
+  border-radius: 999px;
+  padding: 3px 10px;
+  margin-bottom: 12px;
+}
+.us-welcome-title {
+  margin: 0 0 6px;
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--tx);
+  letter-spacing: -0.02em;
+}
+.us-welcome-sub {
+  margin: 0 0 20px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--tx2);
+}
+.us-welcome-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+  margin-bottom: 22px;
+}
+.us-welcome-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  text-align: left;
+  padding: 13px;
+  border-radius: 13px;
+  background: var(--s2);
+  border: 1px solid var(--line);
+  color: var(--tx);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+}
+.us-welcome-card:hover {
+  background: var(--s3);
+  border-color: var(--line-2);
+  transform: translateY(-1px);
+}
+.us-welcome-card[data-active="true"] {
+  background: rgba(245, 158, 11, 0.11);
+  border-color: var(--accent);
+}
+.us-welcome-ic {
+  font-size: 18px;
+}
+.us-welcome-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tx);
+}
+.us-welcome-card-desc {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--tx3);
+}
+.us-welcome-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.us-tour-card {
+  position: fixed;
+  width: 304px;
+  max-width: calc(100vw - 32px);
+  background: var(--s1);
+  border: 1px solid var(--line-2);
+  border-radius: 14px;
+  padding: 14px 16px;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.72);
+  z-index: 121;
+}
+.us-tour-card[data-side="right"]::before,
+.us-tour-card[data-side="bottom"]::before,
+.us-tour-card[data-side="top"]::before {
+  content: "";
+  position: absolute;
+  background: var(--cyan-32);
+}
+.us-tour-card[data-side="right"]::after,
+.us-tour-card[data-side="bottom"]::after,
+.us-tour-card[data-side="top"]::after {
+  content: "";
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--cyan);
+}
+.us-tour-card[data-side="right"]::before {
+  width: 16px;
+  height: 1px;
+  left: -16px;
+  top: 24px;
+}
+.us-tour-card[data-side="right"]::after {
+  left: -19px;
+  top: 21.5px;
+}
+.us-tour-card[data-side="bottom"]::before {
+  width: 1px;
+  height: 16px;
+  top: -16px;
+  right: 28px;
+}
+.us-tour-card[data-side="bottom"]::after {
+  top: -19px;
+  right: 25.5px;
+}
+.us-tour-card[data-side="top"]::before {
+  width: 1px;
+  height: 16px;
+  bottom: -16px;
+  left: 50%;
+}
+.us-tour-card[data-side="top"]::after {
+  bottom: -19px;
+  left: calc(50% - 2.5px);
+}
+.us-tour-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--tx3);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.us-tour-close:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--tx);
+}
+.us-tour-title {
+  margin: 0 24px 4px 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--tx);
+}
+.us-tour-body {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--tx2);
+}
+.us-tour-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+}
+.us-tour-counter {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--tx3);
+}
+.us-tour-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.us-tour-pill {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 0;
+}
+.us-tour-pill-ghost {
+  background: var(--s3);
+  color: var(--tx);
+}
+.us-tour-pill-ghost:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.us-tour-pill-amber {
+  background: linear-gradient(180deg, #fbbf24, #f59e0b);
+  color: #1a1002;
+}
+.us-tour-pill-amber:hover {
+  filter: brightness(1.06);
 }
