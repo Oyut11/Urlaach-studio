@@ -1,0 +1,828 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { hasPlatformCredentials, submitGeneration } from "@/generation/actions";
+import { getModel } from "@/generation/catalog";
+import type { Surface } from "@/generation/catalog";
+import { MissingCredentialsError } from "@/generation/credentials";
+import { assemblePlane } from "@/generation/plane";
+import type { GenerationStatus } from "@/generation/platform";
+import { POLL_DEADLINE_MS, stopWatching, watchRequest } from "@/generation/poll";
+import { useActive } from "@/generation/stores/active";
+import { compileCinemaPrompt, useCinema } from "@/generation/stores/cinema";
+import { useElements } from "@/generation/stores/elements";
+import { useActiveProject, useProjects } from "@/generation/stores/projects";
+import { useImagePrompt, useVideoPrompt } from "@/generation/stores/prompt";
+import { useSettings } from "@/generation/stores/settings";
+import { EMPTY_SHOTS, buildTimelineManifest, useStoryboard } from "@/generation/stores/storyboard";
+import { useWorkspace } from "@/generation/stores/workspace";
+import { useT } from "@/i18n";
+
+import { GRAIN_URI, artFor } from "./artwork";
+import { CinemaComposer } from "./cinema-composer";
+import { durationBadge, metaOf, ratioToCss } from "./data";
+import { fileNameFor, saveFile } from "./download";
+import { Gallery } from "./gallery";
+import {
+  loadHistory,
+  mergeHistory,
+  replaceRequest,
+  saveHistory,
+  stepRun,
+  type RunRecord,
+  type RunShotLink,
+} from "./history";
+import { KeyModal } from "./key-modal";
+import type { ActiveRun } from "./openhiggsfield-app";
+import { Sidebar } from "./sidebar";
+import {
+  ChatView,
+  DirectorView,
+  ElementsView,
+  ProjectBriefView,
+  SettingsView,
+  StoryboardView,
+} from "./studio-views";
+import { Viewer } from "./viewer";
+import { WorkspaceTopbar } from "./workspace-topbar";
+
+type RunDraft = {
+  surface: Surface;
+  modelId: string;
+  modelLabel: string;
+  prompt: string;
+  ratio: string;
+  meta: string;
+  badge?: string;
+  settings?: Record<string, unknown>;
+  shotLink?: RunShotLink;
+  createdAt: number;
+};
+
+function hueOf(seed: string): number {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) % 360;
+  return h;
+}
+
+function rowId(requestId: string, offset: number, count: number): string {
+  return count > 1 ? `${requestId}#${offset}` : requestId;
+}
+
+function runningRows(requestId: string, count: number, draft: RunDraft): RunRecord[] {
+  return Array.from({ length: count }, (_, offset) => {
+    const id = rowId(requestId, offset, count);
+    return {
+      id,
+      requestId,
+      surface: draft.surface,
+      modelId: draft.modelId,
+      modelLabel: draft.modelLabel,
+      prompt: draft.prompt,
+      ratio: draft.ratio,
+      meta: draft.meta,
+      badge: draft.badge,
+      kind: draft.surface,
+      urls: [],
+      status: "running",
+      art: artFor(draft.surface, hueOf(id), id),
+      createdAt: draft.createdAt,
+      settings: draft.settings,
+      shotLink: draft.shotLink,
+    };
+  });
+}
+
+function terminalRows(
+  requestId: string,
+  draft: RunDraft,
+  status: GenerationStatus,
+): RunRecord[] {
+  const urls =
+    status.images?.map((img) => img.url) ?? (status.video ? [status.video.url] : []);
+  const completed = status.status === "completed" && urls.length > 0;
+  const base = status.requestId || requestId;
+  const failure = completed
+    ? undefined
+    : typeof status.error === "string" && status.error
+      ? status.error
+      : "Generation failed";
+  const delivered: Array<string | null> = completed ? urls : [null];
+  return delivered.map((url, offset) => {
+    const id = rowId(base, offset, delivered.length);
+    return {
+      id,
+      requestId: base,
+      surface: draft.surface,
+      modelId: draft.modelId,
+      modelLabel: draft.modelLabel,
+      prompt: draft.prompt,
+      ratio: draft.ratio,
+      meta: draft.meta,
+      badge: draft.badge,
+      kind: draft.surface,
+      urls: url ? [url] : [],
+      status: completed ? "completed" : "failed",
+      error: failure,
+      art: artFor(draft.surface, hueOf(id), id),
+      createdAt: draft.createdAt,
+      settings: draft.settings,
+      shotLink: draft.shotLink,
+    };
+  });
+}
+
+export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
+  const t = useT();
+  const surface = useActive((s) => s.surface);
+  const setModel = useActive((s) => s.setModel);
+  const setSettings = useSettings((s) => s.set);
+
+  const section = useWorkspace((s) => s.section);
+  const activeFolderId = useWorkspace((s) => s.activeFolderId);
+  const filter = useWorkspace((s) => s.filter);
+
+  const project = useActiveProject();
+  const folderByRunId = useProjects((s) => s.folderByRunId);
+  const trashedIds = useProjects((s) => s.trashedIds);
+  const assignRunToFolder = useProjects((s) => s.assignRunToFolder);
+  const moveToTrash = useProjects((s) => s.moveToTrash);
+  const restoreFromTrash = useProjects((s) => s.restoreFromTrash);
+  const clearTrash = useProjects((s) => s.clearTrash);
+
+  const elements = useElements((s) => s.elements);
+  const shots = useStoryboard((s) => s.shotsByProject[project.id] ?? EMPTY_SHOTS);
+  const updateShot = useStoryboard((s) => s.updateShot);
+  const activeProjectId = useProjects((s) => s.activeProjectId);
+  const projectsList = useProjects((s) => s.projects);
+  const shotsByProject = useStoryboard((s) => s.shotsByProject);
+  const [diskHydrated, setDiskHydrated] = useState(false);
+
+  const [history, setHistory] = useState<RunRecord[]>([]);
+  const [runs, setRuns] = useState<ActiveRun[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [freshIds, setFreshIds] = useState<string[]>([]);
+  const [viewerId, setViewerId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [keyConfigured, setKeyConfigured] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+
+  const galleryRef = useRef<HTMLDivElement>(null);
+  const press = useRef(0);
+  const alive = useRef(true);
+
+  useEffect(() => {
+    let live = true;
+    void loadHistory()
+      .then((rows) => {
+        if (!live) return;
+        setHistory((cur) => mergeHistory(rows, cur));
+        setHistoryLoaded(true);
+      })
+      .catch(() => {
+        if (live) setHistoryLoaded(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (historyLoaded) void saveHistory(history);
+  }, [historyLoaded, history]);
+
+  useEffect(() => {
+    void hasPlatformCredentials().then((ready) => {
+      setKeyConfigured(ready);
+    });
+  }, []);
+
+  // Hydrate full Studio State from `.urlaach-storage/studio-state.json` (schema v1 & v2)
+  useEffect(() => {
+    let live = true;
+    void fetch("/api/studio-state")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!live || !data || data.exists === false) return;
+        const projPatch: Partial<ReturnType<typeof useProjects.getState>> = {};
+        if (Array.isArray(data.projects) && data.projects.length > 0) {
+          projPatch.projects = data.projects;
+        }
+        if (typeof data.activeProjectId === "string" && data.activeProjectId) {
+          projPatch.activeProjectId = data.activeProjectId;
+        }
+        if (data.folderByRunId && typeof data.folderByRunId === "object") {
+          projPatch.folderByRunId = data.folderByRunId;
+        }
+        if (Array.isArray(data.trashedIds)) {
+          projPatch.trashedIds = data.trashedIds;
+        }
+        if (Object.keys(projPatch).length > 0) {
+          useProjects.setState(projPatch);
+        }
+        if (Array.isArray(data.elements) && data.elements.length > 0) {
+          useElements.setState({ elements: data.elements });
+        }
+        if (data.shotsByProject && typeof data.shotsByProject === "object") {
+          useStoryboard.setState({ shotsByProject: data.shotsByProject });
+        }
+        if (Array.isArray(data.history) && data.history.length > 0) {
+          setHistory((cur) => mergeHistory(data.history as RunRecord[], cur));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (live) setDiskHydrated(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // Auto-persist full Studio State (incl. gallery history, folders & trash) to disk JSON (debounced)
+  useEffect(() => {
+    if (!diskHydrated || !historyLoaded) return;
+    const timer = setTimeout(() => {
+      void fetch("/api/studio-state", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          activeProjectId,
+          projects: projectsList,
+          elements,
+          shotsByProject,
+          history,
+          folderByRunId,
+          trashedIds,
+        }),
+      }).catch(() => {});
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [
+    diskHydrated,
+    historyLoaded,
+    activeProjectId,
+    projectsList,
+    elements,
+    shotsByProject,
+    history,
+    folderByRunId,
+    trashedIds,
+  ]);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      stopWatching();
+    };
+  }, []);
+
+  const resume = useCallback(async (requestId: string, draft: RunDraft, expected: number) => {
+    try {
+      const status = await watchRequest(requestId, {
+        deadline: draft.createdAt + POLL_DEADLINE_MS,
+      });
+      if (!alive.current) return;
+      const records = terminalRows(requestId, draft, status);
+      setHistory((prev) => {
+        const next = replaceRequest(prev, requestId, records);
+        void saveHistory(next);
+        return next;
+      });
+      const okIds = records.filter((r) => r.status === "completed").map((r) => r.id);
+      if (okIds.length) {
+        setFreshIds((prev) => [...prev, ...okIds]);
+        setTimeout(() => setFreshIds((prev) => prev.filter((id) => !okIds.includes(id))), 900);
+      }
+      // Auto-bind completed output back to its originating Storyboard shot (respects Stage 2 approval gate)
+      const firstUrl = records.find((r) => r.status === "completed" && r.urls[0])?.urls[0];
+      if (firstUrl && draft.shotLink) {
+        const link = draft.shotLink;
+        if (link.target === "video") {
+          useStoryboard.getState().updateShot(link.projectId, link.shotId, { videoUrl: firstUrl });
+        } else {
+          useStoryboard
+            .getState()
+            .updateShot(link.projectId, link.shotId, { keyframeUrl: firstUrl, keyframeApproved: false });
+        }
+        setNotice(`✓ ${link.shotTitle} ← ${draft.modelLabel}`);
+        setTimeout(() => setNotice(null), 4000);
+      }
+      if (records.some((r) => r.status === "failed")) {
+        setError(records[0]?.error ?? "OpenRouter generation failed");
+      }
+    } catch (caught) {
+      if (!alive.current) return;
+      const msg = caught instanceof Error ? caught.message : String(caught);
+      setError(msg);
+      setHistory((prev) => {
+        const failed = runningRows(requestId, expected, draft).map((r) => ({
+          ...r,
+          status: "failed" as const,
+          error: msg,
+        }));
+        const next = replaceRequest(prev, requestId, failed);
+        void saveHistory(next);
+        return next;
+      });
+    }
+  }, []);
+
+  const generate = useCallback(async () => {
+    if (!keyConfigured) {
+      setKeysOpen(true);
+      return;
+    }
+    const basePlane = assemblePlane();
+    if (!basePlane.prompt.text.trim()) return;
+
+    const cinema = useCinema.getState();
+    const { compiledPrompt, referencedImages } = compileCinemaPrompt(
+      basePlane.prompt.text,
+      {
+        filmSetup: cinema.filmSetup,
+        camera: cinema.camera,
+        colorPalette: cinema.colorPalette,
+        lighting: cinema.lighting,
+      },
+      elements,
+    );
+
+    const entry = getModel(basePlane.model);
+    const mergedMedia = { ...basePlane.media };
+    if (referencedImages.length > 0) {
+      if (entry.surface === "video" && !(mergedMedia.start?.length)) {
+        mergedMedia.start = [
+          { id: `el-start-${Date.now()}`, url: referencedImages[0]!, role: "start" },
+        ];
+      } else {
+        const curRefs = mergedMedia.reference ?? [];
+        const existingUrls = new Set(curRefs.map((i) => i.url));
+        const extras = referencedImages
+          .filter((u) => !existingUrls.has(u))
+          .map((u, idx) => ({ id: `el-ref-${Date.now()}-${idx}`, url: u, role: "reference" as const }));
+        mergedMedia.reference = [...curRefs, ...extras];
+      }
+    }
+
+    const plane = {
+      ...basePlane,
+      prompt: { text: compiledPrompt },
+      media: mergedMedia,
+    };
+
+    const ratio = ratioToCss(
+      plane.settings.aspectRatio,
+      entry.surface === "image" ? "9 / 16" : "9 / 16",
+    );
+    const meta = metaOf(entry, plane.settings);
+    const badge = entry.surface === "video" ? durationBadge(plane.settings) : undefined;
+    const batchCount = useActive.getState().batch;
+    const startedAt = Date.now();
+    const seq = ++press.current;
+
+    const pending: ActiveRun[] = Array.from({ length: batchCount }, (_, i) => ({
+      id: `pending-${seq}-${i}`,
+      surface: entry.surface,
+      modelLabel: entry.label,
+      ratio,
+      startedAt,
+    }));
+
+    const pendingShotLink = useWorkspace.getState().pendingShotLink ?? undefined;
+
+    const draft: RunDraft = {
+      surface: entry.surface,
+      modelId: entry.id,
+      modelLabel: entry.label,
+      prompt: basePlane.prompt.text.trim(),
+      ratio,
+      meta,
+      badge,
+      settings: plane.settings,
+      shotLink: pendingShotLink,
+      createdAt: startedAt,
+    };
+
+    setError(null);
+    setRuns((prev) => [...pending, ...prev]);
+
+    let linkedSubmitted = false;
+    await Promise.all(
+      pending.map(async (slot) => {
+        try {
+          const queued = await submitGeneration(plane);
+          if (!alive.current) return;
+          if (pendingShotLink && !linkedSubmitted) {
+            linkedSubmitted = true;
+            useWorkspace.getState().clearPendingShotLink();
+          }
+          const rows = runningRows(queued.requestId, 1, draft);
+          if (activeFolderId !== "all" && activeFolderId !== "trash") {
+            assignRunToFolder(rows[0]!.id, activeFolderId);
+          }
+          setHistory((prev) => {
+            const next = [...rows, ...prev];
+            void saveHistory(next);
+            return next;
+          });
+          setRuns((prev) => prev.filter((r) => r.id !== slot.id));
+          void resume(queued.requestId, draft, 1);
+        } catch (caught) {
+          if (!alive.current) return;
+          setRuns((prev) => prev.filter((r) => r.id !== slot.id));
+          if (caught instanceof MissingCredentialsError) setKeysOpen(true);
+          setError(caught instanceof Error ? caught.message : String(caught));
+        }
+      }),
+    );
+  }, [activeFolderId, assignRunToFolder, elements, keyConfigured, resume]);
+
+  const handleUploaded = useCallback(
+    (url: string, file: File) => {
+      const isVid = file.type.startsWith("video/");
+      const id = `upload-${Date.now().toString(36)}`;
+      const rec: RunRecord = {
+        id,
+        requestId: id,
+        surface: isVid ? "video" : "image",
+        modelId: isVid ? "veo-3.1-lite" : "seedream-5.5",
+        modelLabel: t.topbar.upload,
+        prompt: file.name,
+        ratio: isVid ? "9 / 16" : "4 / 3",
+        meta: `${(file.size / 1024 / 1024).toFixed(1)} MB`,
+        kind: isVid ? "video" : "image",
+        urls: [url],
+        status: "completed",
+        art: artFor(isVid ? "video" : "image", hueOf(id), id),
+        createdAt: Date.now(),
+      };
+      if (activeFolderId !== "all" && activeFolderId !== "trash") {
+        assignRunToFolder(id, activeFolderId);
+      }
+      setHistory((prev) => [rec, ...prev]);
+    },
+    [activeFolderId, assignRunToFolder, t.topbar.upload],
+  );
+
+  const exportManifest = useCallback(() => {
+    const manifest = buildTimelineManifest(project.name, project.aspectRatio, shots);
+    const blob = new Blob([JSON.stringify(manifest, null, 2)], { type: "application/json" });
+    const href = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = `${project.name.toLowerCase().replace(/\s+/g, "-")}-timeline_manifest.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(href), 5000);
+    setNotice("timeline_manifest.json");
+    setTimeout(() => setNotice(null), 3000);
+  }, [project.aspectRatio, project.name, shots]);
+
+  const assembleFinal = useCallback(async () => {
+    const fromShots = shots
+      .filter((s) => Boolean(s.videoUrl && s.videoUrl.startsWith("/api/media/")))
+      .map((s) => ({
+        videoUrl: s.videoUrl!,
+        subtitle: s.subtitle,
+        voiceAudioUrl: s.voiceAudioUrl,
+      }));
+    const fromHistory = history
+      .filter(
+        (r) =>
+          !trashedIds.includes(r.id) &&
+          r.surface === "video" &&
+          r.status === "completed" &&
+          r.urls[0]?.startsWith("/api/media/"),
+      )
+      .slice(0, 4)
+      .map((r) => ({ videoUrl: r.urls[0]!, subtitle: "", voiceAudioUrl: undefined }));
+    const payloadShots = fromShots.length > 0 ? fromShots : fromHistory;
+    if (payloadShots.length === 0) {
+      setError("Эхлээд дор хаяж нэг видео үүсгэсэн байх шаардлагатай.");
+      return;
+    }
+
+    const targetLufs =
+      project.format === "short_film" || project.format === "microdrama" ? -16.0 : -14.0;
+
+    setPublishing(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/assemble", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shots: payloadShots,
+          voiceoverUrl: project.voiceoverAudioUrl,
+          bgmUrl: project.bgmAudioUrl,
+          targetLufs,
+          aspectRatio: project.aspectRatio,
+        }),
+      });
+      const data = (await res.json()) as { url?: string; error?: string };
+      if (!res.ok || !data.url) throw new Error(data.error || "Assembly failed");
+      const id = `master-${Date.now().toString(36)}`;
+      const masterRec: RunRecord = {
+        id,
+        requestId: id,
+        surface: "video",
+        modelId: "veo-3.1-lite",
+        modelLabel: "Urlaach Master (Clean)",
+        prompt: `${project.name} — Final Clean Master`,
+        ratio: ratioToCss(project.aspectRatio, "9 / 16"),
+        meta: "1080p · AI Metadata Stripped",
+        kind: "video",
+        urls: [data.url],
+        status: "completed",
+        art: artFor("video", hueOf(id), id),
+        createdAt: Date.now(),
+      };
+      setHistory((prev) => [masterRec, ...prev]);
+      setNotice(`✓ ${data.url}`);
+      setTimeout(() => setNotice(null), 5000);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setPublishing(false);
+    }
+  }, [
+    history,
+    project.aspectRatio,
+    project.bgmAudioUrl,
+    project.format,
+    project.name,
+    project.voiceoverAudioUrl,
+    shots,
+    trashedIds,
+  ]);
+
+  const visible = useMemo(() => {
+    const inTrash = activeFolderId === "trash";
+    return history.filter((rec) => {
+      const isTrashed = trashedIds.includes(rec.id);
+      if (inTrash !== isTrashed) return false;
+      if (!inTrash && activeFolderId !== "all" && folderByRunId[rec.id] !== activeFolderId) {
+        return false;
+      }
+      if (filter === "image") return rec.surface === "image";
+      if (filter === "video") return rec.surface === "video";
+      if (filter === "favorites") return rec.favorite === true;
+      return true;
+    });
+  }, [activeFolderId, filter, folderByRunId, history, trashedIds]);
+
+  const pickedSet = useMemo(() => new Set(selected), [selected]);
+  const busy = runs.length > 0 || history.some((r) => r.status === "running");
+
+  const viewerItem = viewerId
+    ? (history.find((r) => r.id === viewerId && r.status !== "running") ?? null)
+    : null;
+  const viewable = useMemo(() => visible.filter((r) => r.status !== "running"), [visible]);
+  const prevRun = viewerId ? stepRun(viewable, viewerId, -1) : null;
+  const nextRun = viewerId ? stepRun(viewable, viewerId, 1) : null;
+
+  const reuseRun = useCallback(
+    (rec: RunRecord) => {
+      try {
+        setModel(rec.modelId);
+      } catch {
+        // fallback if old model id
+      }
+      if (rec.surface === "image") useImagePrompt.getState().setText(rec.prompt);
+      else useVideoPrompt.getState().setText(rec.prompt);
+      if (rec.settings) {
+        setSettings(rec.modelId, rec.settings);
+      }
+    },
+    [setModel, setSettings],
+  );
+
+  const toggleFavorite = useCallback((rec: RunRecord) => {
+    setHistory((prev) =>
+      prev.map((item) => (item.id === rec.id ? { ...item, favorite: !item.favorite } : item)),
+    );
+  }, []);
+
+  const deleteRun = useCallback(
+    (rec: RunRecord) => {
+      if (activeFolderId === "trash") {
+        setHistory((prev) => prev.filter((i) => i.id !== rec.id));
+        restoreFromTrash([rec.id]);
+      } else {
+        moveToTrash([rec.id]);
+      }
+    },
+    [activeFolderId, moveToTrash, restoreFromTrash],
+  );
+
+  return (
+    <div className={`ohf ${fontClassName}`} style={{ "--ohf-grain": GRAIN_URI } as React.CSSProperties}>
+      <div className="us-shell">
+        <Sidebar
+          keyConfigured={keyConfigured}
+          busy={busy}
+          trashCount={trashedIds.length}
+          onOpenKeys={() => setKeysOpen(true)}
+        />
+
+        <div className="us-workspace">
+          <WorkspaceTopbar
+            onUploaded={handleUploaded}
+            onExportManifest={exportManifest}
+            onPublish={() => void assembleFinal()}
+            publishing={publishing}
+          />
+
+          <main className="us-canvas" ref={galleryRef}>
+            {error && (
+              <div className="ohf-alert" role="alert" style={{ marginBottom: 12 }}>
+                <span className="ohf-alert-text">{error}</span>
+                <button type="button" className="us-icon-btn" onClick={() => setError(null)}>
+                  ×
+                </button>
+              </div>
+            )}
+            {notice && (
+              <div
+                className="us-card"
+                style={{
+                  marginBottom: 12,
+                  borderColor: "var(--cyan-32)",
+                  color: "var(--cyan)",
+                  padding: "10px 14px",
+                }}
+              >
+                {notice}
+              </div>
+            )}
+
+            {section === "brief" && <ProjectBriefView />}
+            {section === "elements" && <ElementsView />}
+            {section === "storyboard" && (
+              <StoryboardView
+                onAssemble={() => void assembleFinal()}
+                onExportManifest={exportManifest}
+                assembling={publishing}
+              />
+            )}
+            {section === "director" && <DirectorView />}
+            {section === "chat" && <ChatView />}
+            {section === "settings" && (
+              <SettingsView keyConfigured={keyConfigured} onOpenKeys={() => setKeysOpen(true)} />
+            )}
+
+            {section === "assets" && (
+              <>
+                {activeFolderId === "trash" && trashedIds.length > 0 && (
+                  <div className="us-row" style={{ marginBottom: 14 }}>
+                    <button
+                      type="button"
+                      className="us-btn-cyan"
+                      onClick={() => restoreFromTrash(trashedIds)}
+                    >
+                      ↺ {t.empty.restore}
+                    </button>
+                    <button
+                      type="button"
+                      className="us-btn-ghost"
+                      onClick={() => {
+                        setHistory((prev) => prev.filter((r) => !trashedIds.includes(r.id)));
+                        clearTrash();
+                      }}
+                    >
+                      🗑 {t.empty.emptyTrash}
+                    </button>
+                  </div>
+                )}
+
+                {visible.length === 0 && runs.length === 0 ? (
+                  <div className="us-empty-center">
+                    <div className="us-empty-icon">
+                      {activeFolderId === "trash" ? "🗑" : "📁"}
+                    </div>
+                    <div className="us-empty-title">
+                      {activeFolderId === "trash" ? t.empty.trashTitle : t.empty.title}
+                    </div>
+                    <div className="us-empty-sub">
+                      {activeFolderId === "trash" ? t.empty.trashSubtitle : t.empty.subtitle}
+                    </div>
+                  </div>
+                ) : (
+                  <Gallery
+                    view="assets"
+                    surface={surface}
+                    items={visible}
+                    runs={runs}
+                    freshIds={freshIds}
+                    picked={pickedSet}
+                    onOpen={(id) => setViewerId(id)}
+                    onPick={(id) =>
+                      setSelected((prev) =>
+                        prev.includes(id)
+                          ? prev.filter((item) => item !== id)
+                          : [...prev, id],
+                      )
+                    }
+                    onReuse={reuseRun}
+                    onFavorite={toggleFavorite}
+                    onDownload={async (rec) => {
+                      if (rec.urls[0]) await saveFile(rec.urls[0], fileNameFor(rec, 0));
+                    }}
+                    onDelete={deleteRun}
+                    onStarter={(text) => {
+                      if (surface === "image") useImagePrompt.getState().setText(text);
+                      else useVideoPrompt.getState().setText(text);
+                    }}
+                    galleryRef={galleryRef}
+                  />
+                )}
+              </>
+            )}
+          </main>
+
+          {section === "assets" && activeFolderId !== "trash" && (
+            <CinemaComposer busy={busy} onGenerate={() => void generate()} />
+          )}
+        </div>
+
+        {viewerItem && (
+          <>
+            <Viewer
+              item={viewerItem}
+              onPrev={prevRun ? () => setViewerId(prevRun.id) : undefined}
+              onNext={nextRun ? () => setViewerId(nextRun.id) : undefined}
+              onClose={() => setViewerId(null)}
+              onReuse={() => reuseRun(viewerItem)}
+              onFavorite={() => toggleFavorite(viewerItem)}
+              onDelete={() => {
+                setViewerId(null);
+                deleteRun(viewerItem);
+              }}
+            />
+            {shots.length > 0 && viewerItem.urls[0] && (
+              <div
+                style={{
+                  position: "fixed",
+                  bottom: 20,
+                  left: "50%",
+                  transform: "translateX(-50%)",
+                  zIndex: 80,
+                  display: "flex",
+                  gap: 8,
+                  padding: "8px 12px",
+                  borderRadius: 12,
+                  background: "rgba(16,17,18,0.94)",
+                  border: "1px solid var(--cyan-32)",
+                  boxShadow: "var(--shadow-3)",
+                }}
+              >
+                <span style={{ fontSize: 12, color: "var(--tx2)", alignSelf: "center" }}>
+                  Зохиолын самбарт холбох:
+                </span>
+                {shots.map((sh) => (
+                  <button
+                    key={sh.id}
+                    type="button"
+                    className="us-btn-cyan"
+                    onClick={() => {
+                      const url = viewerItem.urls[0]!;
+                      if (viewerItem.surface === "video") {
+                        updateShot(project.id, sh.id, { videoUrl: url });
+                      } else {
+                        updateShot(project.id, sh.id, { keyframeUrl: url });
+                      }
+                      setNotice(`✓ ${sh.title} ← ${viewerItem.modelLabel}`);
+                      setTimeout(() => setNotice(null), 3000);
+                    }}
+                  >
+                    {sh.title}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+
+        {keysOpen && (
+          <KeyModal
+            configured={keyConfigured}
+            onClose={() => setKeysOpen(false)}
+            onSaved={() => {
+              setKeyConfigured(true);
+              setKeysOpen(false);
+              setError(null);
+            }}
+            onCleared={() => {
+              void hasPlatformCredentials().then(setKeyConfigured);
+            }}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
