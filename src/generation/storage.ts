@@ -2,56 +2,16 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import {
+  ALLOWED_UPLOAD_EXTS,
+  EXT_BY_MIME,
+  MIME_BY_EXT,
+  extractExt,
+} from "./file-safety";
 import { stripAiMetadata } from "./media-hygiene";
 
 const PUBLIC_MEDIA_BUCKETS = new Set(["uploads", "outputs"]);
-const PUBLIC_MEDIA_EXTS = new Set([
-  ".png",
-  ".jpg",
-  ".jpeg",
-  ".webp",
-  ".gif",
-  ".mp4",
-  ".mov",
-  ".webm",
-  ".mkv",
-  ".wav",
-  ".mp3",
-  ".m4a",
-  ".ogg",
-]);
-
-const MIME_BY_EXT: Record<string, string> = {
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".webp": "image/webp",
-  ".gif": "image/gif",
-  ".mp4": "video/mp4",
-  ".mov": "video/quicktime",
-  ".webm": "video/webm",
-  ".wav": "audio/wav",
-  ".mp3": "audio/mpeg",
-  ".m4a": "audio/mp4",
-  ".ogg": "audio/ogg",
-  ".json": "application/json",
-};
-
-const EXT_BY_MIME: Record<string, string> = {
-  "image/png": ".png",
-  "image/jpeg": ".jpg",
-  "image/webp": ".webp",
-  "image/gif": ".gif",
-  "video/mp4": ".mp4",
-  "video/quicktime": ".mov",
-  "video/webm": ".webm",
-  "audio/wav": ".wav",
-  "audio/x-wav": ".wav",
-  "audio/mpeg": ".mp3",
-  "audio/mp4": ".m4a",
-  "audio/webm": ".webm",
-  "audio/ogg": ".ogg",
-};
+const PUBLIC_MEDIA_EXTS = ALLOWED_UPLOAD_EXTS;
 
 export function storageRoot(): string {
   const configured = process.env.URLAACH_STORAGE_DIR?.trim() || ".urlaach-storage";
@@ -88,17 +48,24 @@ function sanitizeFileName(name: string, fallbackExt: string): string {
     .replace(/[^a-z0-9_-]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 48) || "media";
-  const ext = (parsed.ext || fallbackExt).toLowerCase();
-  return `${randomUUID().slice(0, 12)}-${base}${ext}`;
+  const candidateExt = (extractExt(name) || fallbackExt).toLowerCase();
+  if (!ALLOWED_UPLOAD_EXTS.has(candidateExt)) {
+    throw new Error(`Disallowed upload extension: ${candidateExt || "unknown"}`);
+  }
+  return `${randomUUID().slice(0, 12)}-${base}${candidateExt}`;
 }
 
 export async function saveUploadBytes(
   bytes: Uint8Array,
   originalName: string,
   mimeType: string,
+  forcedExt?: string,
 ): Promise<{ url: string; filePath: string }> {
-  const fallbackExt = EXT_BY_MIME[mimeType] ?? ".bin";
-  const filename = sanitizeFileName(originalName, fallbackExt);
+  const fallbackExt = forcedExt || EXT_BY_MIME[mimeType.split(";")[0]?.trim().toLowerCase() ?? ""] || ".bin";
+  const filename = sanitizeFileName(
+    forcedExt ? `${path.parse(originalName).name}${forcedExt}` : originalName,
+    fallbackExt,
+  );
   const dir = resolveSafeStoragePath(["uploads"]);
   await mkdir(dir, { recursive: true });
   const filePath = resolveSafeStoragePath(["uploads", filename]);

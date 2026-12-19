@@ -17,10 +17,13 @@ import { useImagePrompt, useVideoPrompt } from "@/generation/stores/prompt";
 import { useSettings } from "@/generation/stores/settings";
 import { EMPTY_SHOTS, buildTimelineManifest, useStoryboard } from "@/generation/stores/storyboard";
 import { useWorkspace } from "@/generation/stores/workspace";
+import type { UploadScanPhase } from "@/generation/upload";
 import { useT } from "@/i18n";
 
 import { GRAIN_URI, artFor } from "./artwork";
+import { CanvasView } from "./canvas-view";
 import { CinemaComposer } from "./cinema-composer";
+import { CopilotDrawer } from "./copilot-drawer";
 import { durationBadge, metaOf, ratioToCss } from "./data";
 import { fileNameFor, saveFile } from "./download";
 import { Gallery } from "./gallery";
@@ -36,6 +39,7 @@ import {
 import { KeyModal } from "./key-modal";
 import type { ActiveRun } from "./openhiggsfield-app";
 import { Sidebar } from "./sidebar";
+import { StudioTour } from "./studio-tour";
 import {
   ChatView,
   DirectorView,
@@ -170,6 +174,30 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
   const [keyConfigured, setKeyConfigured] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [scanPhase, setScanPhase] = useState<UploadScanPhase | null>(null);
+  const scanTimerRef = useRef<number | null>(null);
+
+  const handleScanStatus = useCallback((phase: UploadScanPhase) => {
+    if (scanTimerRef.current !== null) {
+      window.clearTimeout(scanTimerRef.current);
+      scanTimerRef.current = null;
+    }
+    setScanPhase(phase);
+    if (phase.state === "clean") {
+      scanTimerRef.current = window.setTimeout(() => setScanPhase(null), 3200);
+    }
+  }, []);
+
+  const latestMasterUrl = useMemo(() => {
+    const found = history.find(
+      (r) =>
+        r.id.startsWith("master-") &&
+        r.status === "completed" &&
+        !trashedIds.includes(r.id) &&
+        Boolean(r.urls[0]),
+    );
+    return found?.urls[0] ?? null;
+  }, [history, trashedIds]);
 
   const galleryRef = useRef<HTMLDivElement>(null);
   const press = useRef(0);
@@ -445,6 +473,21 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
 
   const handleUploaded = useCallback(
     (url: string, file: File) => {
+      const lower = file.name.toLowerCase();
+      const isDoc =
+        lower.endsWith(".pdf") ||
+        lower.endsWith(".txt") ||
+        lower.endsWith(".md") ||
+        lower.endsWith(".csv") ||
+        lower.endsWith(".json") ||
+        lower.endsWith(".srt") ||
+        lower.endsWith(".vtt") ||
+        lower.endsWith(".docx");
+      if (isDoc) {
+        setNotice(`✓ ${file.name}`);
+        setTimeout(() => setNotice(null), 4000);
+        return;
+      }
       const isVid = file.type.startsWith("video/");
       const id = `upload-${Date.now().toString(36)}`;
       const rec: RunRecord = {
@@ -633,48 +676,86 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
         <div className="us-workspace">
           <WorkspaceTopbar
             onUploaded={handleUploaded}
+            onScanStatus={handleScanStatus}
             onExportManifest={exportManifest}
             onPublish={() => void assembleFinal()}
             publishing={publishing}
           />
 
-          <main className="us-canvas" ref={galleryRef}>
-            {error && (
-              <div className="ohf-alert" role="alert" style={{ marginBottom: 12 }}>
-                <span className="ohf-alert-text">{error}</span>
-                <button type="button" className="us-icon-btn" onClick={() => setError(null)}>
-                  ×
-                </button>
-              </div>
-            )}
-            {notice && (
-              <div
-                className="us-card"
-                style={{
-                  marginBottom: 12,
-                  borderColor: "var(--cyan-32)",
-                  color: "var(--cyan)",
-                  padding: "10px 14px",
-                }}
+          <div className="cm-body-split">
+            <div className="cm-stage-col">
+              <main
+                className={section === "canvas" ? "cm-main-canvas" : "us-canvas"}
+                ref={galleryRef}
               >
-                {notice}
-              </div>
-            )}
+                {error && (
+                  <div className="ohf-alert" role="alert" style={{ marginBottom: 12 }}>
+                    <span className="ohf-alert-text">{error}</span>
+                    <button
+                      type="button"
+                      className="us-icon-btn"
+                      aria-label="Dismiss error"
+                      onClick={() => setError(null)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                )}
+                {notice && (
+                  <div className="cm-notice-bar" role="status" aria-live="polite">
+                    {notice}
+                  </div>
+                )}
+                {scanPhase && (
+                  <div
+                    className="cm-scan-banner"
+                    data-state={scanPhase.state}
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <span>
+                      {scanPhase.state === "scanning"
+                        ? `${t.canvas.scanningFile} (${scanPhase.fileName})`
+                        : scanPhase.state === "clean"
+                          ? `✓ ${t.canvas.fileClean} · ${scanPhase.fileName}`
+                          : `${t.canvas.fileBlocked}: ${scanPhase.reasonMn}`}
+                    </span>
+                    <button
+                      type="button"
+                      className="cm-icon-btn"
+                      aria-label="Close notice"
+                      onClick={() => setScanPhase(null)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                )}
 
-            {section === "brief" && <ProjectBriefView />}
-            {section === "elements" && <ElementsView />}
-            {section === "storyboard" && (
-              <StoryboardView
-                onAssemble={() => void assembleFinal()}
-                onExportManifest={exportManifest}
-                assembling={publishing}
-              />
-            )}
-            {section === "director" && <DirectorView />}
-            {section === "chat" && <ChatView />}
-            {section === "settings" && (
-              <SettingsView keyConfigured={keyConfigured} onOpenKeys={() => setKeysOpen(true)} />
-            )}
+                {section === "canvas" && (
+                  <CanvasView
+                    history={history}
+                    latestMasterUrl={latestMasterUrl}
+                    assembling={publishing}
+                    onAssemble={() => void assembleFinal()}
+                    onExportManifest={exportManifest}
+                    onScanStatus={handleScanStatus}
+                    onOpenGallery={() => useWorkspace.getState().setSection("assets")}
+                  />
+                )}
+                {section === "brief" && <ProjectBriefView />}
+                {section === "elements" && <ElementsView />}
+                {section === "storyboard" && (
+                  <StoryboardView
+                    onAssemble={() => void assembleFinal()}
+                    onExportManifest={exportManifest}
+                    assembling={publishing}
+                  />
+                )}
+                {section === "director" && <DirectorView />}
+                {section === "chat" && <ChatView />}
+                {section === "settings" && (
+                  <SettingsView keyConfigured={keyConfigured} onOpenKeys={() => setKeysOpen(true)} />
+                )}
 
             {section === "assets" && (
               <>
@@ -743,11 +824,15 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                 )}
               </>
             )}
-          </main>
+              </main>
 
-          {section === "assets" && activeFolderId !== "trash" && (
-            <CinemaComposer busy={busy} onGenerate={() => void generate()} />
-          )}
+              {(section === "canvas" || (section === "assets" && activeFolderId !== "trash")) && (
+                <CinemaComposer busy={busy} onGenerate={() => void generate()} />
+              )}
+            </div>
+
+            <CopilotDrawer />
+          </div>
         </div>
 
         {viewerItem && (
@@ -822,6 +907,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             }}
           />
         )}
+        <StudioTour />
       </div>
     </div>
   );

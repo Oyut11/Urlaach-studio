@@ -52,8 +52,24 @@ type LoadedPhonetics = {
   numeralInstruction: string;
 };
 
-const DEFAULT_OPENROUTER_TTS_MODEL = "openai/gpt-audio";
+const DEFAULT_OPENROUTER_TTS_MODEL = "openai/gpt-audio-mini";
 const DEFAULT_ELEVENLABS_MODEL = "eleven_v4";
+
+const OPENROUTER_VOICE_MAP: Readonly<Record<string, string>> = {
+  Kore: "coral",
+  Aoede: "shimmer",
+  Vindemiatrix: "sage",
+  Zephyr: "alloy",
+  Sulafat: "coral",
+  Leda: "shimmer",
+  Puck: "alloy",
+  Algieba: "echo",
+  Algenib: "ash",
+  Enceladus: "verse",
+  Charon: "onyx",
+  Orus: "ash",
+  Fenrir: "onyx",
+};
 const MAX_TEXT_CHARS = 2400;
 const REQUEST_TIMEOUT_MS = 90_000;
 const MAX_ATTEMPTS = 3;
@@ -419,7 +435,7 @@ export async function synthesizeSpeech(req: SynthesizeRequest): Promise<Synthesi
   const voice =
     provider === "elevenlabs"
       ? ELEVENLABS_VOICE_MAP[actor.baseVoice] ?? ELEVENLABS_VOICE_MAP.Kore!
-      : actor.baseVoice;
+      : OPENROUTER_VOICE_MAP[actor.baseVoice] ?? (actor.gender === "male" ? "ash" : "coral");
 
   const cacheKey = buildCacheKey({ text, provider, model, voice, instructions });
   const filename = `tts-${cacheKey}.wav`;
@@ -470,7 +486,7 @@ export async function synthesizeSpeech(req: SynthesizeRequest): Promise<Synthesi
     audioBuffer = Buffer.from(await resp.arrayBuffer());
   } else {
     const { apiKey, baseUrl } = await resolveOpenRouterAuth();
-    const url = `${baseUrl.replace(/\/$/, "")}/audio/speech`;
+    const url = `${baseUrl.replace(/\/$/, "")}/chat/completions`;
     const resp = await fetchWithRetry(
       url,
       {
@@ -483,15 +499,59 @@ export async function synthesizeSpeech(req: SynthesizeRequest): Promise<Synthesi
         },
         body: JSON.stringify({
           model,
-          input: text,
-          voice,
-          response_format: "pcm",
-          instructions,
+          stream: true,
+          modalities: ["text", "audio"],
+          audio: {
+            voice,
+            format: "pcm16",
+          },
+          messages: [
+            {
+              role: "system",
+              content:
+                `${instructions}\n\nSpeak ONLY the exact Mongolian dialogue provided by the user. Do not add introductions, explanations, or commentary.`,
+            },
+            {
+              role: "user",
+              content: text,
+            },
+          ],
         }),
       },
       "OpenRouter TTS",
     );
-    audioBuffer = Buffer.from(await resp.arrayBuffer());
+
+    const sseText = await resp.text();
+    const audioChunks: Buffer[] = [];
+    for (const rawLine of sseText.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line.startsWith("data:")) continue;
+      const payload = line.slice(5).trim();
+      if (!payload || payload === "[DONE]") continue;
+      try {
+        const parsed = JSON.parse(payload) as {
+          error?: { message?: string };
+          choices?: Array<{
+            delta?: { audio?: { data?: string } };
+            message?: { audio?: { data?: string } };
+          }>;
+        };
+        if (parsed.error?.message) {
+          throw new Error(`OpenRouter TTS stream error: ${parsed.error.message}`);
+        }
+        const b64 =
+          parsed.choices?.[0]?.delta?.audio?.data ??
+          parsed.choices?.[0]?.message?.audio?.data;
+        if (typeof b64 === "string" && b64.length > 0) {
+          audioChunks.push(Buffer.from(b64, "base64"));
+        }
+      } catch (e) {
+        if (e instanceof Error && e.message.startsWith("OpenRouter TTS stream error")) {
+          throw e;
+        }
+      }
+    }
+    audioBuffer = Buffer.concat(audioChunks);
   }
 
   if (audioBuffer.byteLength <= 100) {
