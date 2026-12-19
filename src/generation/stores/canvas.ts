@@ -26,7 +26,14 @@ type CanvasStoreState = {
   resetNodePositions: (projectId: string) => void;
 };
 
+export const MIN_CANVAS_ZOOM = 0.5;
+export const MAX_CANVAS_ZOOM = 1.5;
+
 const DEFAULT_CANVAS_VIEW: CanvasViewState = { zoom: 1, panX: 0, panY: 0 };
+
+function clampZoom(z: number): number {
+  return Math.min(MAX_CANVAS_ZOOM, Math.max(MIN_CANVAS_ZOOM, z));
+}
 
 /**
  * Dedicated Canvas viewport & node-offset store, isolated from general workspace
@@ -40,7 +47,7 @@ export const useCanvasState = create<CanvasStoreState>()(
       setCanvasView: (view) =>
         set((s) => ({
           canvasView: {
-            zoom: Math.min(1.4, Math.max(0.6, view.zoom ?? s.canvasView.zoom)),
+            zoom: clampZoom(view.zoom ?? s.canvasView.zoom),
             panX: view.panX ?? s.canvasView.panX,
             panY: view.panY ?? s.canvasView.panY,
           },
@@ -82,7 +89,7 @@ export const useCanvasState = create<CanvasStoreState>()(
           canvasView: {
             zoom:
               typeof p.canvasView?.zoom === "number" && Number.isFinite(p.canvasView.zoom)
-                ? Math.min(1.4, Math.max(0.6, p.canvasView.zoom))
+                ? clampZoom(p.canvasView.zoom)
                 : DEFAULT_CANVAS_VIEW.zoom,
             panX:
               typeof p.canvasView?.panX === "number" && Number.isFinite(p.canvasView.panX)
