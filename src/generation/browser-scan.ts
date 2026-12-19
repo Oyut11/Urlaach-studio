@@ -45,7 +45,6 @@ export async function scanFileInBrowser(file: File): Promise<BrowserScanReport> 
     mimeType: file.type,
     sizeBytes: file.size,
     bytes,
-    fullContentAvailable: file.size <= sliceLimit,
   });
 
   // Compute local SHA-256 only for moderately sized files (avoids stalling on 90 MB videos)

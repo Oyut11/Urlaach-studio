@@ -29,7 +29,6 @@ export async function POST(request: Request): Promise<NextResponse> {
       mimeType: file.type || "",
       sizeBytes: bytes.byteLength,
       bytes,
-      fullContentAvailable: true,
     });
 
     if (!check.ok) {

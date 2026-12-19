@@ -361,7 +361,6 @@ export function validateUploadMetaAndBytes(input: {
   mimeType: string;
   sizeBytes: number;
   bytes: Uint8Array;
-  fullContentAvailable?: boolean;
 }): SafetyCheckResult {
   const { fileName, mimeType, sizeBytes, bytes } = input;
   const cleanName = fileName.trim();

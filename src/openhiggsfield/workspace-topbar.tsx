@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 
 import { ACCEPT_UPLOAD_ATTR } from "@/generation/file-safety";
+import { useCanvasState } from "@/generation/stores/canvas";
 import { useActiveProject } from "@/generation/stores/projects";
 import { useTour } from "@/generation/stores/tour";
 import { useWorkspace, type AssetFilter } from "@/generation/stores/workspace";
@@ -51,10 +52,10 @@ export function WorkspaceTopbar({
   const toggleCopilot = useWorkspace((s) => s.toggleCopilot);
   const advancedMode = useWorkspace((s) => s.advancedMode);
   const setAdvancedMode = useWorkspace((s) => s.setAdvancedMode);
-  const canvasView = useWorkspace((s) => s.canvasView);
-  const setCanvasView = useWorkspace((s) => s.setCanvasView);
-  const resetCanvasView = useWorkspace((s) => s.resetCanvasView);
-  const resetNodePositions = useWorkspace((s) => s.resetNodePositions);
+  const canvasView = useCanvasState((s) => s.canvasView);
+  const setCanvasView = useCanvasState((s) => s.setCanvasView);
+  const resetCanvasView = useCanvasState((s) => s.resetCanvasView);
+  const resetNodePositions = useCanvasState((s) => s.resetNodePositions);
 
   const [filterOpen, setFilterOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);

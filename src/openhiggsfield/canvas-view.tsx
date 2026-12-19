@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { auditMongolianLine, checkSyllableFit } from "@/audio/mongolian-guard";
 import { ACTING_STATES, VOICE_CAST } from "@/audio/voice-cast";
@@ -8,149 +8,18 @@ import { estimateGenerationCostUsd, formatUsd } from "@/generation/pricing";
 import { useActive } from "@/generation/stores/active";
 import { useElements, type ElementKind } from "@/generation/stores/elements";
 import { useVideoMedia } from "@/generation/stores/media";
-import { useActiveProject, useProjects, type ContentFormat } from "@/generation/stores/projects";
+import { useActiveProject, useProjects } from "@/generation/stores/projects";
 import { useImagePrompt, useVideoPrompt } from "@/generation/stores/prompt";
 import { EMPTY_SHOTS, useStoryboard, type StoryboardShot } from "@/generation/stores/storyboard";
 import { useWorkspace } from "@/generation/stores/workspace";
 import { uploadMedia, type UploadScanPhase } from "@/generation/upload";
 import { useLocale, useT } from "@/i18n";
 
+import { computeCanvasWires, getShotStage, type WirePath } from "./canvas/canvas-wires";
+import { StarterTemplates, type StarterTemplate } from "./canvas/starter-templates";
+import { useCanvasGestures } from "./canvas/use-canvas-gestures";
 import { saveFile } from "./download";
 import type { RunRecord } from "./history";
-
-type StarterTemplate = {
-  id: string;
-  num: string;
-  format: ContentFormat;
-  aspectRatio: string;
-  titleMn: string;
-  titleEn: string;
-  metaMn: string;
-  metaEn: string;
-  segs: number[];
-  shots: Array<Pick<StoryboardShot, "title" | "duration" | "prompt" | "subtitle">>;
-};
-
-const STARTER_TEMPLATES: StarterTemplate[] = [
-  {
-    id: "ad",
-    num: "I",
-    format: "brand_ad",
-    aspectRatio: "16:9",
-    titleMn: "Богино реклам",
-    titleEn: "Short Brand Ad",
-    metaMn: "3 үзэгдэл · 00:12",
-    metaEn: "3 shots · 00:12",
-    segs: [34, 30, 36],
-    shots: [
-      {
-        title: "Эхлэл",
-        duration: 4,
-        prompt: "Дулаан гэрэлтэй орчинд бүтээгдэхүүн ойрын хүрээнээс тодорч гарна.",
-        subtitle: "Шинэ өдрийн тайван эхлэл.",
-      },
-      {
-        title: "Хэрэглээ",
-        duration: 4,
-        prompt: "Гол дүр инээмсэглэн бүтээгдэхүүнийг ашиглаж буй амьд мөч.",
-        subtitle: "Өдөр бүр таньд ойр.",
-      },
-      {
-        title: "Төгсгөл",
-        duration: 4,
-        prompt: "Цэвэр дэвсгэр дээр брэндийн лого зөөлөн тодорно.",
-        subtitle: "Таны сонголт.",
-      },
-    ],
-  },
-  {
-    id: "anime",
-    num: "II",
-    format: "short_animation",
-    aspectRatio: "16:9",
-    titleMn: "Анимэ үзэгдэл",
-    titleEn: "Anime Scene",
-    metaMn: "2 дүр · Диалог",
-    metaEn: "2 cast · Dialogue",
-    segs: [48, 52],
-    shots: [
-      {
-        title: "Уулзалт",
-        duration: 5,
-        prompt: "Нар жаргах цонхны дэргэд хоёр дүр чимээгүй өөд өөдөөсөө харна.",
-        subtitle: "Чи энд ирнэ гэж мэдэж байлаа.",
-      },
-      {
-        title: "Хариулт",
-        duration: 5,
-        prompt: "Ойрын дүрс, салхинд үс нь зөөлөн хөдөлнө, дулаан гэрэл.",
-        subtitle: "Би амлалтаа мартдаггүй.",
-      },
-    ],
-  },
-  {
-    id: "reel",
-    num: "III",
-    format: "social_content",
-    aspectRatio: "9:16",
-    titleMn: "Сошиал рийл",
-    titleEn: "Social Reel",
-    metaMn: "Босоо · 9:16",
-    metaEn: "Vertical · 9:16",
-    segs: [24, 24, 24, 28],
-    shots: [
-      {
-        title: "Анхаарал татах",
-        duration: 3,
-        prompt: "Эрч хүчтэй нээлтийн дүрс, босоо хүрээ, цэвэр гэрэлтүүлэг.",
-        subtitle: "Энэ аргыг мэдэх үү?",
-      },
-      {
-        title: "Гол санаа",
-        duration: 4,
-        prompt: "Үндсэн алхмыг тодорхой, ойлгомжтой харуулсан дунд дүрс.",
-        subtitle: "Ердөө ганц минутад бэлэн.",
-      },
-      {
-        title: "Дүгнэлт",
-        duration: 3,
-        prompt: "Эцсийн үр дүнг ойрын хүрээнээс тод харуулж төгсгөнө.",
-        subtitle: "Хадгалаад туршаарай.",
-      },
-    ],
-  },
-  {
-    id: "micro",
-    num: "IV",
-    format: "microdrama",
-    aspectRatio: "9:16",
-    titleMn: "Микродрама",
-    titleEn: "Microdrama",
-    metaMn: "Хадмал · Дуу бэлэн",
-    metaEn: "Subtitled · Voiced",
-    segs: [38, 30, 32],
-    shots: [
-      {
-        title: "Зөрчил",
-        duration: 5,
-        prompt: "Оройн хотын гэрэлтэй гудамж, гол дүр гайхширсан харцтай зогсоно.",
-        subtitle: "Тэр захиа энд байх ёсгүй байсан.",
-      },
-      {
-        title: "Нууц",
-        duration: 4,
-        prompt: "Ширээн дээрх хуучин зургийг гараараа зөөлөн эргүүлэн харна.",
-        subtitle: "Бүх зүйл одоо ойлгомжтой боллоо.",
-      },
-      {
-        title: "Дараагийн анги",
-        duration: 4,
-        prompt: "Хаалга аажмаар нээгдэж гэрэл тусах драматик төгсгөл.",
-        subtitle: "Маргааш үргэлжилнэ.",
-      },
-    ],
-  },
-];
 
 function SvgIcon({ d, size = 13 }: { d: string; size?: number }) {
   return (
@@ -237,25 +106,8 @@ export function CanvasView({
   const setShots = useStoryboard((s) => s.setShots);
 
   const advancedMode = useWorkspace((s) => s.advancedMode);
-  const canvasView = useWorkspace((s) => s.canvasView);
-  const setCanvasView = useWorkspace((s) => s.setCanvasView);
-  const nodePositionsByProject = useWorkspace((s) => s.nodePositions);
-  const setNodePosition = useWorkspace((s) => s.setNodePosition);
   const setPendingShotLink = useWorkspace((s) => s.setPendingShotLink);
   const setCopilotTab = useWorkspace((s) => s.setCopilotTab);
-
-  const projectNodePos = useMemo(
-    () => nodePositionsByProject[project.id] ?? {},
-    [nodePositionsByProject, project.id],
-  );
-  const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
-  const nodeDragRef = useRef<{
-    nodeId: string;
-    startX: number;
-    startY: number;
-    origX: number;
-    origY: number;
-  } | null>(null);
 
   const surface = useActive((s) => s.surface);
   const setModel = useActive((s) => s.setModel);
@@ -265,7 +117,21 @@ export function CanvasView({
   const vidPrompt = useVideoPrompt((s) => s.text);
   const addVideoMedia = useVideoMedia((s) => s.add);
 
+  const {
+    canvasView,
+    projectNodePos,
+    spaceDown,
+    draggingNodeId,
+    onViewportPointerDown,
+    onViewportPointerMove,
+    onViewportPointerUp,
+    startNodeDrag,
+    moveNodeDrag,
+    endNodeDrag,
+  } = useCanvasGestures(project.id);
+
   const [selectedHandle, setSelectedHandle] = useState<string | null>(null);
+  const [selectedShotId, setSelectedShotId] = useState<string | null>(null);
   const [addingElement, setAddingElement] = useState(false);
   const [elKind, setElKind] = useState<ElementKind>("character");
   const [elName, setElName] = useState("");
@@ -282,98 +148,19 @@ export function CanvasView({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
 
-  // Pan / Wire measurement refs
   const stageRef = useRef<HTMLDivElement>(null);
-  const svgRef = useRef<SVGSVGElement>(null);
-  const panStateRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
-    active: false,
-    startX: 0,
-    startY: 0,
-    origX: 0,
-    origY: 0,
-  });
-  const [spaceDown, setSpaceDown] = useState(false);
-  const [wirePaths, setWirePaths] = useState<Array<{ d: string; tone: "idle" | "active" | "master" }>>([]);
-
-  useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (e.code === "Space") setSpaceDown(true);
-    }
-    function onKeyUp(e: KeyboardEvent) {
-      if (e.code === "Space") setSpaceDown(false);
-    }
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-    };
-  }, []);
+  const [wirePaths, setWirePaths] = useState<WirePath[]>([]);
 
   const recomputeWires = useCallback(() => {
-    const stage = stageRef.current;
-    if (!stage || shots.length === 0) {
-      setWirePaths([]);
-      return;
-    }
-    const stageRect = stage.getBoundingClientRect();
-    const scale = canvasView.zoom || 1;
-
-    const portCenter = (selector: string): { x: number; y: number } | null => {
-      const node = stage.querySelector<HTMLElement>(selector);
-      if (!node) return null;
-      const r = node.getBoundingClientRect();
-      return {
-        x: (r.left - stageRect.left + r.width / 2) / scale,
-        y: (r.top - stageRect.top + r.height / 2) / scale,
-      };
-    };
-
-    const next: Array<{ d: string; tone: "idle" | "active" | "master" }> = [];
-
-    for (const el of elements) {
-      const p1 = portCenter(`[data-port-el-out="${el.id}"]`);
-      if (!p1) continue;
-      const isActive = selectedHandle === el.handle;
-      for (const sh of shots) {
-        if (!sh.prompt.toLowerCase().includes(`@${el.handle.toLowerCase()}`)) continue;
-        const p2 = portCenter(`[data-port-shot-in="${sh.id}"]`);
-        if (!p2) continue;
-        const dx = Math.max(36, Math.abs(p2.x - p1.x) * 0.5);
-        next.push({
-          d: `M ${p1.x} ${p1.y} C ${p1.x + dx} ${p1.y}, ${p2.x - dx} ${p2.y}, ${p2.x} ${p2.y}`,
-          tone: isActive ? "active" : "idle",
-        });
-      }
-    }
-
-    for (let i = 0; i < shots.length - 1; i++) {
-      const p1 = portCenter(`[data-port-shot-out="${shots[i]!.id}"]`);
-      const p2 = portCenter(`[data-port-shot-in="${shots[i + 1]!.id}"]`);
-      if (!p1 || !p2) continue;
-      const dx = Math.max(24, Math.abs(p2.x - p1.x) * 0.5);
-      next.push({
-        d: `M ${p1.x} ${p1.y} C ${p1.x + dx} ${p1.y}, ${p2.x - dx} ${p2.y}, ${p2.x} ${p2.y}`,
-        tone: "idle",
-      });
-    }
-
-    const lastShot = shots[shots.length - 1];
-    if (lastShot) {
-      const p1 = portCenter(`[data-port-shot-out="${lastShot.id}"]`);
-      const p2 = portCenter(`[data-port-master-in="master"]`);
-      if (p1 && p2) {
-        const dx = Math.max(28, Math.abs(p2.x - p1.x) * 0.5);
-        next.push({
-          d: `M ${p1.x} ${p1.y} C ${p1.x + dx} ${p1.y}, ${p2.x - dx} ${p2.y}, ${p2.x} ${p2.y}`,
-          tone: shots.some((s) => Boolean(s.videoUrl)) ? "master" : "idle",
-        });
-      }
-    }
-
-    setWirePaths(next);
+    setWirePaths(
+      computeCanvasWires({
+        stage: stageRef.current,
+        zoom: canvasView.zoom,
+        elements,
+        shots,
+        selectedHandle,
+      }),
+    );
   }, [canvasView.zoom, elements, selectedHandle, shots]);
 
   useLayoutEffect(() => {
@@ -387,67 +174,6 @@ export function CanvasView({
       window.removeEventListener("resize", recomputeWires);
     };
   }, [recomputeWires, advancedMode, projectNodePos]);
-
-  function startNodeDrag(nodeId: string, e: React.PointerEvent<HTMLElement>) {
-    const tag = (e.target as HTMLElement | null)?.tagName;
-    if (tag === "INPUT" || tag === "BUTTON" || tag === "TEXTAREA" || tag === "SELECT") return;
-    if (e.button !== 0) return;
-    e.stopPropagation();
-    const cur = projectNodePos[nodeId] ?? { x: 0, y: 0 };
-    nodeDragRef.current = {
-      nodeId,
-      startX: e.clientX,
-      startY: e.clientY,
-      origX: cur.x,
-      origY: cur.y,
-    };
-    setDraggingNodeId(nodeId);
-    e.currentTarget.setPointerCapture(e.pointerId);
-  }
-
-  function moveNodeDrag(e: React.PointerEvent<HTMLElement>) {
-    const drag = nodeDragRef.current;
-    if (!drag) return;
-    const scale = canvasView.zoom || 1;
-    const dx = (e.clientX - drag.startX) / scale;
-    const dy = (e.clientY - drag.startY) / scale;
-    setNodePosition(project.id, drag.nodeId, {
-      x: drag.origX + dx,
-      y: drag.origY + dy,
-    });
-  }
-
-  function endNodeDrag() {
-    nodeDragRef.current = null;
-    setDraggingNodeId(null);
-  }
-
-  function onPointerDownViewport(e: React.PointerEvent<HTMLDivElement>) {
-    if (!(spaceDown || e.button === 1)) return;
-    e.preventDefault();
-    panStateRef.current = {
-      active: true,
-      startX: e.clientX,
-      startY: e.clientY,
-      origX: canvasView.panX,
-      origY: canvasView.panY,
-    };
-    e.currentTarget.setPointerCapture(e.pointerId);
-  }
-
-  function onPointerMoveViewport(e: React.PointerEvent<HTMLDivElement>) {
-    if (!panStateRef.current.active) return;
-    const dx = e.clientX - panStateRef.current.startX;
-    const dy = e.clientY - panStateRef.current.startY;
-    setCanvasView({
-      panX: panStateRef.current.origX + dx,
-      panY: panStateRef.current.origY + dy,
-    });
-  }
-
-  function onPointerUpViewport() {
-    panStateRef.current.active = false;
-  }
 
   function applyStarterTemplate(tpl: StarterTemplate) {
     updateActiveProject({ format: tpl.format, aspectRatio: tpl.aspectRatio });
@@ -465,9 +191,22 @@ export function CanvasView({
     setShots(project.id, built);
   }
 
+  /**
+   * Inserts `@handle` directly into the currently selected Shot's prompt if one is selected;
+   * otherwise falls back to the floating bottom Cinema Composer prompt.
+   */
   function insertHandle(handle: string) {
     setSelectedHandle(handle);
     const token = `@${handle}`;
+    const targetShot = selectedShotId ? shots.find((s) => s.id === selectedShotId) : undefined;
+    if (targetShot) {
+      if (!targetShot.prompt.includes(token)) {
+        updateShot(project.id, targetShot.id, {
+          prompt: `${targetShot.prompt.trim()} ${token}`.trim(),
+        });
+      }
+      return;
+    }
     if (surface === "image") {
       if (!imgPrompt.includes(token)) setImagePrompt(`${imgPrompt.trim()} ${token}`.trim());
     } else {
@@ -502,6 +241,7 @@ export function CanvasView({
   }
 
   function launchKeyframeForShot(shot: StoryboardShot) {
+    setSelectedShotId(shot.id);
     setPendingShotLink({
       projectId: project.id,
       shotId: shot.id,
@@ -514,12 +254,12 @@ export function CanvasView({
       // keep current image model
     }
     setImagePrompt(shot.prompt);
-    const el = document.querySelector<HTMLTextAreaElement>(".us-prompt-input");
-    el?.focus();
+    document.querySelector<HTMLTextAreaElement>(".us-prompt-input")?.focus();
   }
 
   function launchVideoForShot(shot: StoryboardShot) {
     if (!shot.keyframeApproved) return;
+    setSelectedShotId(shot.id);
     setPendingShotLink({
       projectId: project.id,
       shotId: shot.id,
@@ -535,8 +275,7 @@ export function CanvasView({
     if (shot.keyframeUrl) {
       addVideoMedia({ id: `kf-${shot.id}`, url: shot.keyframeUrl, role: "start" });
     }
-    const el = document.querySelector<HTMLTextAreaElement>(".us-prompt-input");
-    el?.focus();
+    document.querySelector<HTMLTextAreaElement>(".us-prompt-input")?.focus();
   }
 
   function moveShot(idx: number, dir: -1 | 1) {
@@ -549,6 +288,7 @@ export function CanvasView({
   }
 
   function softDeleteShot(shot: StoryboardShot, idx: number) {
+    if (selectedShotId === shot.id) setSelectedShotId(null);
     setDeletedShot({ shot, index: idx });
     removeShot(project.id, shot.id);
   }
@@ -655,6 +395,13 @@ export function CanvasView({
       .slice(0, 6);
   }, [history, shots]);
 
+  const stageLabelMap = {
+    planned: t.canvas.stagePlanned,
+    review: t.canvas.stageReview,
+    video: t.canvas.stageVideo,
+    done: t.canvas.stageDone,
+  } as const;
+
   const anyVid = readyVideos > 0;
   const masterDone = Boolean(latestMasterUrl);
 
@@ -711,70 +458,23 @@ export function CanvasView({
         </div>
       )}
 
-      {/* Main Stage (Film Grain + Matte Charcoal) */}
+      {/* Main Stage */}
       <div
         className="cm-stage-viewport"
         data-panning={spaceDown}
-        onPointerDown={onPointerDownViewport}
-        onPointerMove={onPointerMoveViewport}
-        onPointerUp={onPointerUpViewport}
+        onPointerDown={(e) => {
+          if (e.target === e.currentTarget) setSelectedShotId(null);
+          onViewportPointerDown(e);
+        }}
+        onPointerMove={onViewportPointerMove}
+        onPointerUp={onViewportPointerUp}
       >
         {shots.length === 0 ? (
-          <div className="cm-empty-wrap">
-            <h2 className="cm-display-title">{t.canvas.starterTitle}</h2>
-            <p className="cm-empty-sub">{t.canvas.starterSubtitle}</p>
-            <div className="cm-template-grid">
-              {STARTER_TEMPLATES.map((tpl) => (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  className="cm-template-card"
-                  onClick={() => applyStarterTemplate(tpl)}
-                >
-                  <div className="cm-tpl-top">
-                    <span className="cm-tpl-num">{tpl.num}</span>
-                    <span className="cm-mono">
-                      {locale === "mn" ? tpl.metaMn : tpl.metaEn}
-                    </span>
-                  </div>
-                  <div className="cm-tpl-bars" aria-hidden="true">
-                    {tpl.segs.map((w, idx) => (
-                      <div
-                        key={idx}
-                        className="cm-tpl-bar"
-                        data-first={idx === 0}
-                        style={{ width: `${w}%` }}
-                      />
-                    ))}
-                  </div>
-                  <div className="cm-tpl-foot">
-                    <span className="cm-tpl-name">
-                      {locale === "mn" ? tpl.titleMn : tpl.titleEn}
-                    </span>
-                    <SvgIcon d={I.right} size={14} />
-                  </div>
-                </button>
-              ))}
-            </div>
-            <div className="cm-empty-actions">
-              <button
-                type="button"
-                className="cm-btn-surface"
-                onClick={() => addShot(project.id)}
-              >
-                <SvgIcon d={I.plus} />
-                <span>{t.canvas.addFirstShot}</span>
-              </button>
-              <button
-                type="button"
-                className="cm-btn-accent-soft"
-                onClick={() => setCopilotTab("director")}
-              >
-                <SvgIcon d={I.spark} />
-                <span>{t.canvas.planWithDirector}</span>
-              </button>
-            </div>
-          </div>
+          <StarterTemplates
+            onSelectTemplate={applyStarterTemplate}
+            onAddFirstShot={() => addShot(project.id)}
+            onOpenDirector={() => setCopilotTab("director")}
+          />
         ) : (
           <div
             ref={stageRef}
@@ -783,21 +483,19 @@ export function CanvasView({
               transform: `translate(${canvasView.panX}px, ${canvasView.panY}px) scale(${canvasView.zoom})`,
             }}
           >
-            {/* Dynamic SVG Bezier Connectors */}
-            <svg ref={svgRef} className="cm-wire-svg" aria-hidden="true">
+            <svg className="cm-wire-svg" aria-hidden="true">
               {wirePaths.map((w, idx) => (
-                <path
-                  key={idx}
-                  d={w.d}
-                  className="cm-wire-path"
-                  data-tone={w.tone}
-                />
+                <path key={idx} d={w.d} className="cm-wire-path" data-tone={w.tone} />
               ))}
             </svg>
 
             <div className="cm-pipeline">
               {/* Lane 1: @Elements */}
-              <section className="cm-lane-elements" aria-label={t.canvas.elementsLane} data-tour="canvas-elements">
+              <section
+                className="cm-lane-elements"
+                aria-label={t.canvas.elementsLane}
+                data-tour="canvas-elements"
+              >
                 <div className="cm-lane-head">
                   <span>{t.canvas.elementsLane}</span>
                   <span className="cm-mono">{elements.length}</span>
@@ -806,11 +504,7 @@ export function CanvasView({
                 {elements.map((el) => {
                   const active = selectedHandle === el.handle;
                   return (
-                    <div
-                      key={el.id}
-                      className="cm-node cm-el-card"
-                      data-active={active}
-                    >
+                    <div key={el.id} className="cm-node cm-el-card" data-active={active}>
                       <button
                         type="button"
                         className="cm-el-hit"
@@ -915,20 +609,17 @@ export function CanvasView({
               </section>
 
               {/* Lane 2: Shot Nodes */}
-              <section className="cm-lane-shots" aria-label={t.canvas.stepShots} data-tour="canvas-shots">
+              <section
+                className="cm-lane-shots"
+                aria-label={t.canvas.stepShots}
+                data-tour="canvas-shots"
+              >
                 {shots.map((shot, idx) => {
-                  const stage = !shot.keyframeUrl
-                    ? "planned"
-                    : !shot.keyframeApproved
-                      ? "review"
-                      : !shot.videoUrl
-                        ? "video"
-                        : "done";
-
+                  const stage = getShotStage(shot);
+                  const isSelected = selectedShotId === shot.id;
                   const estUsd = estimateGenerationCostUsd(shot.modelId, { duration: shot.duration }, 1);
                   const fit = checkSyllableFit(shot.subtitle, shot.duration);
                   const warnings = advancedMode ? auditMongolianLine(shot.subtitle) : [];
-
                   const offset = projectNodePos[shot.id];
                   const nodeStyle = offset
                     ? { transform: `translate3d(${offset.x}px, ${offset.y}px, 0)` }
@@ -938,10 +629,13 @@ export function CanvasView({
                     <article
                       key={shot.id}
                       className="cm-node cm-shot-card"
-                      data-active={stage === "planned" || stage === "video"}
+                      data-active={isSelected || stage === "planned" || stage === "video"}
+                      data-selected={isSelected}
                       data-done={stage === "done"}
                       data-dragging={draggingNodeId === shot.id}
                       style={nodeStyle}
+                      onMouseDown={() => setSelectedShotId(shot.id)}
+                      onFocus={() => setSelectedShotId(shot.id)}
                     >
                       <span data-port-shot-in={shot.id} className="cm-port cm-port-left" aria-hidden="true" />
                       <span
@@ -1002,7 +696,6 @@ export function CanvasView({
                       </div>
 
                       <div className="cm-shot-body">
-                        {/* Dual Preview Frame */}
                         <div className="cm-shot-frame">
                           {shot.videoUrl ? (
                             <video src={shot.videoUrl} controls playsInline preload="metadata" />
@@ -1018,22 +711,13 @@ export function CanvasView({
 
                           <span className="cm-plate cm-stage-badge" data-stage={stage}>
                             {stage === "done" && <SvgIcon d={I.check} size={11} />}
-                            <span>
-                              {stage === "planned"
-                                ? t.canvas.stagePlanned
-                                : stage === "review"
-                                  ? t.canvas.stageReview
-                                  : stage === "video"
-                                    ? t.canvas.stageVideo
-                                    : t.canvas.stageDone}
-                            </span>
+                            <span>{stageLabelMap[stage]}</span>
                           </span>
                           <span className="cm-plate cm-mono cm-dur-badge">
                             00:{String(shot.duration).padStart(2, "0")}
                           </span>
                         </div>
 
-                        {/* Prompt & Subtitle */}
                         <textarea
                           rows={2}
                           aria-label={t.canvas.shotPlaceholder}
@@ -1075,7 +759,6 @@ export function CanvasView({
                           )}
                         </div>
 
-                        {/* Integrated Duut Lab Voice Strip */}
                         <div className="cm-voice-strip">
                           <Waveform active={Boolean(shot.voiceAudioUrl)} />
                           <div className="cm-voice-actions">
@@ -1097,7 +780,11 @@ export function CanvasView({
                             <button
                               type="button"
                               className="cm-icon-btn"
-                              aria-label={recordingShotId === shot.id ? t.canvas.stopRecord : t.canvas.recordVoice}
+                              aria-label={
+                                recordingShotId === shot.id
+                                  ? t.canvas.stopRecord
+                                  : t.canvas.recordVoice
+                              }
                               onClick={() => void toggleMic(shot.id)}
                             >
                               <SvgIcon d={I.mic} size={12} />
@@ -1167,7 +854,6 @@ export function CanvasView({
                           </div>
                         )}
 
-                        {/* Progressive 1-Step Primary Action + Strict Approval Gate */}
                         <div className="cm-shot-actions">
                           {stage === "planned" ? (
                             <>
@@ -1270,7 +956,11 @@ export function CanvasView({
               </section>
 
               {/* Lane 3: Final Master Card */}
-              <section className="cm-lane-master" aria-label={t.canvas.masterTitle} data-tour="canvas-master">
+              <section
+                className="cm-lane-master"
+                aria-label={t.canvas.masterTitle}
+                data-tour="canvas-master"
+              >
                 <div className="cm-lane-head">
                   <span>{t.canvas.masterTitle}</span>
                   {advancedMode && <span className="cm-mono">{targetLufs} LUFS</span>}
@@ -1307,7 +997,6 @@ export function CanvasView({
                     </span>
                   </div>
 
-                  {/* Proportional Filmstrip Sequence Bar */}
                   <div className="cm-filmstrip-wrap">
                     <div className="cm-filmstrip">
                       {shots.map((sh, i) => {
@@ -1408,7 +1097,9 @@ export function CanvasView({
                       className="cm-btn-accent-soft cm-btn-xs"
                       onClick={() => {
                         const url = rec.urls[0]!;
-                        const target = shots[0]!;
+                        const target =
+                          (selectedShotId ? shots.find((s) => s.id === selectedShotId) : undefined) ??
+                          shots[0]!;
                         if (rec.surface === "video") {
                           updateShot(project.id, target.id, { videoUrl: url });
                         } else {
@@ -1419,7 +1110,7 @@ export function CanvasView({
                         }
                       }}
                     >
-                      {t.canvas.assignToShot} 01
+                      {t.canvas.assignToShot}
                     </button>
                   )}
                 </div>
