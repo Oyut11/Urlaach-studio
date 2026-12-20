@@ -12,10 +12,15 @@ import { POLL_DEADLINE_MS, stopWatching, watchRequest } from "@/generation/poll"
 import { useActive } from "@/generation/stores/active";
 import { compileCinemaPrompt, useCinema } from "@/generation/stores/cinema";
 import { useElements } from "@/generation/stores/elements";
-import { useActiveProject, useProjects } from "@/generation/stores/projects";
+import { useActiveProject, useProjects, type ContentFormat } from "@/generation/stores/projects";
 import { useImagePrompt, useVideoPrompt } from "@/generation/stores/prompt";
 import { useSettings } from "@/generation/stores/settings";
-import { EMPTY_SHOTS, buildTimelineManifest, useStoryboard } from "@/generation/stores/storyboard";
+import {
+  EMPTY_SHOTS,
+  buildTimelineManifest,
+  useStoryboard,
+  type StoryboardShot,
+} from "@/generation/stores/storyboard";
 import { useWorkspace } from "@/generation/stores/workspace";
 import type { UploadScanPhase } from "@/generation/upload";
 import { useT } from "@/i18n";
@@ -27,6 +32,14 @@ import { CopilotDrawer } from "./copilot-drawer";
 import { durationBadge, metaOf, ratioToCss } from "./data";
 import { fileNameFor, saveFile } from "./download";
 import { Gallery } from "./gallery";
+import { HomeHub } from "./home-hub";
+import {
+  BrandKitView,
+  CharactersHubView,
+  ChatSplitView,
+  MediaStudioView,
+  VoiceStudioView,
+} from "./tool-studios";
 import {
   loadHistory,
   mergeHistory,
@@ -41,7 +54,6 @@ import type { ActiveRun } from "./openhiggsfield-app";
 import { Sidebar } from "./sidebar";
 import { StudioTour } from "./studio-tour";
 import {
-  ChatView,
   DirectorView,
   ElementsView,
   ProjectBriefView,
@@ -158,6 +170,9 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
   const elements = useElements((s) => s.elements);
   const shots = useStoryboard((s) => s.shotsByProject[project.id] ?? EMPTY_SHOTS);
   const updateShot = useStoryboard((s) => s.updateShot);
+  const setShots = useStoryboard((s) => s.setShots);
+  const updateActiveProject = useProjects((s) => s.updateActiveProject);
+  const setSection = useWorkspace((s) => s.setSection);
   const activeProjectId = useProjects((s) => s.activeProjectId);
   const projectsList = useProjects((s) => s.projects);
   const shotsByProject = useStoryboard((s) => s.shotsByProject);
@@ -174,6 +189,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
   const [keyConfigured, setKeyConfigured] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [directing, setDirecting] = useState(false);
   const [scanPhase, setScanPhase] = useState<UploadScanPhase | null>(null);
   const scanTimerRef = useRef<number | null>(null);
 
@@ -663,6 +679,143 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     [activeFolderId, moveToTrash, restoreFromTrash],
   );
 
+  const startDirectorFromHome = useCallback(
+    async (promptText: string, fmt?: ContentFormat) => {
+      const clean = promptText.trim();
+      if (!clean) return;
+      setDirecting(true);
+      setError(null);
+      if (fmt) updateActiveProject({ format: fmt, concept: clean });
+      else updateActiveProject({ concept: clean });
+
+      try {
+        const res = await fetch("/api/director", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            concept: clean,
+            script: clean,
+            format: fmt ?? project.format,
+            aspectRatio: project.aspectRatio,
+            targetDuration: project.targetDuration,
+          }),
+        });
+        const data = (await res.json().catch(() => null)) as {
+          shots?: Array<{
+            title?: string;
+            duration?: number;
+            prompt?: string;
+            subtitle?: string;
+            modelId?: string;
+          }>;
+        } | null;
+
+        const mapped: StoryboardShot[] =
+          res.ok && Array.isArray(data?.shots) && data.shots.length > 0
+            ? data.shots.map((s, idx) => ({
+                id: `shot-${Date.now().toString(36)}-${idx + 1}`,
+                title: s.title?.trim() || `Үзэгдэл ${idx + 1}`,
+                duration: typeof s.duration === "number" && s.duration > 0 ? s.duration : 5,
+                prompt: s.prompt?.trim() || clean,
+                subtitle: s.subtitle?.trim() || "",
+                modelId: s.modelId?.trim() || "veo-3.1-lite",
+                keyframeApproved: false,
+              }))
+            : [
+                {
+                  id: `shot-${Date.now().toString(36)}-1`,
+                  title: "Үзэгдэл 1",
+                  duration: 5,
+                  prompt: clean,
+                  subtitle: "",
+                  modelId: "veo-3.1-lite",
+                  keyframeApproved: false,
+                },
+              ];
+        setShots(project.id, mapped);
+        setSection("canvas");
+      } catch {
+        setShots(project.id, [
+          {
+            id: `shot-${Date.now().toString(36)}-1`,
+            title: "Үзэгдэл 1",
+            duration: 5,
+            prompt: clean,
+            subtitle: "",
+            modelId: "veo-3.1-lite",
+            keyframeApproved: false,
+          },
+        ]);
+        setSection("canvas");
+      } finally {
+        setDirecting(false);
+      }
+    },
+    [
+      project.aspectRatio,
+      project.format,
+      project.id,
+      project.targetDuration,
+      setSection,
+      setShots,
+      updateActiveProject,
+    ],
+  );
+
+  const startChatFromHome = useCallback(
+    (promptText: string) => {
+      if (promptText.trim()) updateActiveProject({ concept: promptText.trim() });
+      setSection("chat");
+    },
+    [setSection, updateActiveProject],
+  );
+
+  const generateFromHome = useCallback(
+    (targetSurface: "image" | "video") => {
+      setSection(targetSurface);
+      void generate();
+    },
+    [generate, setSection],
+  );
+
+  const galleryElement =
+    visible.length === 0 && runs.length === 0 ? (
+      <div className="us-empty-center">
+        <div className="us-empty-title">
+          {activeFolderId === "trash" ? t.empty.trashTitle : t.empty.title}
+        </div>
+        <div className="us-empty-sub">
+          {activeFolderId === "trash" ? t.empty.trashSubtitle : t.empty.subtitle}
+        </div>
+      </div>
+    ) : (
+      <Gallery
+        view="assets"
+        surface={surface}
+        items={visible}
+        runs={runs}
+        freshIds={freshIds}
+        picked={pickedSet}
+        onOpen={(id) => setViewerId(id)}
+        onPick={(id) =>
+          setSelected((prev) =>
+            prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+          )
+        }
+        onReuse={reuseRun}
+        onFavorite={toggleFavorite}
+        onDownload={async (rec) => {
+          if (rec.urls[0]) await saveFile(rec.urls[0], fileNameFor(rec, 0));
+        }}
+        onDelete={deleteRun}
+        onStarter={(text) => {
+          if (surface === "image") useImagePrompt.getState().setText(text);
+          else useVideoPrompt.getState().setText(text);
+        }}
+        galleryRef={galleryRef}
+      />
+    );
+
   return (
     <div className={`ohf ${fontClassName}`} style={{ "--ohf-grain": GRAIN_URI } as React.CSSProperties}>
       <div className="us-shell">
@@ -685,7 +838,16 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
           <div className="cm-body-split">
             <div className="cm-stage-col">
               <main
-                className={section === "canvas" ? "cm-main-canvas" : "us-canvas"}
+                className={
+                  section === "canvas" ||
+                  section === "home" ||
+                  section === "video" ||
+                  section === "image" ||
+                  section === "audio" ||
+                  section === "chat"
+                    ? "cm-main-canvas"
+                    : "us-canvas"
+                }
                 ref={galleryRef}
               >
                 {error && (
@@ -731,6 +893,38 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                   </div>
                 )}
 
+                {section === "home" && (
+                  <HomeHub
+                    busy={busy}
+                    directing={directing}
+                    onStartDirector={startDirectorFromHome}
+                    onStartChat={startChatFromHome}
+                    onGenerateMedia={generateFromHome}
+                    onScanStatus={handleScanStatus}
+                  />
+                )}
+                {section === "video" && (
+                  <MediaStudioView
+                    surface="video"
+                    busy={busy}
+                    onGenerate={() => void generate()}
+                    onScanStatus={handleScanStatus}
+                    rightGallery={galleryElement}
+                  />
+                )}
+                {section === "image" && (
+                  <MediaStudioView
+                    surface="image"
+                    busy={busy}
+                    onGenerate={() => void generate()}
+                    onScanStatus={handleScanStatus}
+                    rightGallery={galleryElement}
+                  />
+                )}
+                {section === "audio" && <VoiceStudioView />}
+                {section === "chat" && <ChatSplitView rightGallery={galleryElement} />}
+                {section === "characters" && <CharactersHubView />}
+                {section === "brand" && <BrandKitView />}
                 {section === "canvas" && (
                   <CanvasView
                     history={history}
@@ -752,78 +946,36 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                   />
                 )}
                 {section === "director" && <DirectorView />}
-                {section === "chat" && <ChatView />}
                 {section === "settings" && (
                   <SettingsView keyConfigured={keyConfigured} onOpenKeys={() => setKeysOpen(true)} />
                 )}
 
-            {section === "assets" && (
-              <>
-                {activeFolderId === "trash" && trashedIds.length > 0 && (
-                  <div className="us-row" style={{ marginBottom: 14 }}>
-                    <button
-                      type="button"
-                      className="us-btn-cyan"
-                      onClick={() => restoreFromTrash(trashedIds)}
-                    >
-                      ↺ {t.empty.restore}
-                    </button>
-                    <button
-                      type="button"
-                      className="us-btn-ghost"
-                      onClick={() => {
-                        setHistory((prev) => prev.filter((r) => !trashedIds.includes(r.id)));
-                        clearTrash();
-                      }}
-                    >
-                      🗑 {t.empty.emptyTrash}
-                    </button>
-                  </div>
+                {section === "assets" && (
+                  <>
+                    {activeFolderId === "trash" && trashedIds.length > 0 && (
+                      <div className="us-row" style={{ marginBottom: 14 }}>
+                        <button
+                          type="button"
+                          className="us-btn-cyan"
+                          onClick={() => restoreFromTrash(trashedIds)}
+                        >
+                          {t.empty.restore}
+                        </button>
+                        <button
+                          type="button"
+                          className="us-btn-ghost"
+                          onClick={() => {
+                            setHistory((prev) => prev.filter((r) => !trashedIds.includes(r.id)));
+                            clearTrash();
+                          }}
+                        >
+                          {t.empty.emptyTrash}
+                        </button>
+                      </div>
+                    )}
+                    {galleryElement}
+                  </>
                 )}
-
-                {visible.length === 0 && runs.length === 0 ? (
-                  <div className="us-empty-center">
-                    <div className="us-empty-icon">
-                      {activeFolderId === "trash" ? "🗑" : "📁"}
-                    </div>
-                    <div className="us-empty-title">
-                      {activeFolderId === "trash" ? t.empty.trashTitle : t.empty.title}
-                    </div>
-                    <div className="us-empty-sub">
-                      {activeFolderId === "trash" ? t.empty.trashSubtitle : t.empty.subtitle}
-                    </div>
-                  </div>
-                ) : (
-                  <Gallery
-                    view="assets"
-                    surface={surface}
-                    items={visible}
-                    runs={runs}
-                    freshIds={freshIds}
-                    picked={pickedSet}
-                    onOpen={(id) => setViewerId(id)}
-                    onPick={(id) =>
-                      setSelected((prev) =>
-                        prev.includes(id)
-                          ? prev.filter((item) => item !== id)
-                          : [...prev, id],
-                      )
-                    }
-                    onReuse={reuseRun}
-                    onFavorite={toggleFavorite}
-                    onDownload={async (rec) => {
-                      if (rec.urls[0]) await saveFile(rec.urls[0], fileNameFor(rec, 0));
-                    }}
-                    onDelete={deleteRun}
-                    onStarter={(text) => {
-                      if (surface === "image") useImagePrompt.getState().setText(text);
-                      else useVideoPrompt.getState().setText(text);
-                    }}
-                    galleryRef={galleryRef}
-                  />
-                )}
-              </>
-            )}
               </main>
 
               {(section === "canvas" || (section === "assets" && activeFolderId !== "trash")) && (
@@ -831,7 +983,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
               )}
             </div>
 
-            <CopilotDrawer />
+            {section === "canvas" && <CopilotDrawer />}
           </div>
         </div>
 
