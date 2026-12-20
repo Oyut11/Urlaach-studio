@@ -164,6 +164,14 @@ function Ic({ d, size = 15 }: { d: string; size?: number }) {
   );
 }
 
+function deriveProjectTitle(rawPrompt: string, mn: boolean): string {
+  const oneLine = rawPrompt.replace(/\s+/g, " ").trim();
+  if (!oneLine) return mn ? "Шинэ төсөл" : "New Project";
+  if (oneLine.length <= 40) return oneLine;
+  const cut = oneLine.slice(0, 40).replace(/\s+\S*$/, "").trim();
+  return `${cut || oneLine.slice(0, 36)}…`;
+}
+
 export function DirectorModeView({
   directing,
   latestMasterUrl = null,
@@ -200,6 +208,7 @@ export function DirectorModeView({
   const locale = useLocale((s) => s.locale);
   const mn = locale === "mn";
   const project = useActiveProject();
+  const createProject = useProjects((s) => s.createProject);
   const updateActiveProject = useProjects((s) => s.updateActiveProject);
   const runMode = useWorkspace((s) => s.runMode);
   const setRunMode = useWorkspace((s) => s.setRunMode);
@@ -243,6 +252,19 @@ export function DirectorModeView({
       attachedScript?.text.slice(0, 600).trim() ||
       "";
     if (!clean || directing) return;
+
+    // If the currently active project already has work, automatically create a fresh project
+    // so the previous project stays safely saved in the Projects Library (Төслүүд).
+    const activeHasWork =
+      projectShots.length > 0 ||
+      projectChapters.length > 0 ||
+      Boolean(project.concept?.trim());
+    if (activeHasWork) {
+      createProject(deriveProjectTitle(clean, mn));
+    } else if (project.name === "Шинэ төсөл" || project.name === "New Project") {
+      updateActiveProject({ name: deriveProjectTitle(clean, mn) });
+    }
+
     updateActiveProject({
       targetDuration: targetDur,
       concept: clean,
@@ -257,6 +279,8 @@ export function DirectorModeView({
       targetDuration: targetDur,
       conversationMemory,
     });
+    setPrompt("");
+    setAttachedScript(null);
     setForceCanvas(true);
     setShowBriefHero(false);
   }
@@ -310,6 +334,7 @@ export function DirectorModeView({
   if ((hasDirectorWorkspace || forceCanvas) && !showBriefHero) {
     return (
       <DirectorStudioCanvas
+        key={project.id}
         directing={directing}
         latestMasterUrl={latestMasterUrl}
         assembling={assembling}
@@ -323,6 +348,8 @@ export function DirectorModeView({
         onStitchMaster={onStitchMaster}
         onScanStatus={onScanStatus}
         onBackToPrompt={() => {
+          setPrompt("");
+          setAttachedScript(null);
           setShowBriefHero(true);
           setForceCanvas(false);
         }}
@@ -398,6 +425,10 @@ export function DirectorModeView({
                 type="button"
                 className="oa-inline-pill"
                 onClick={() => {
+                  if (showBriefHero && hasDirectorWorkspace) {
+                    const count = useProjects.getState().projects.length + 1;
+                    createProject(mn ? `Шинэ төсөл ${count}` : `New Project ${count}`);
+                  }
                   setForceCanvas(true);
                   setShowBriefHero(false);
                 }}
