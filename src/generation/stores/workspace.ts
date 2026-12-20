@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { DEFAULT_AGENT_MODEL_ID, isAllowedAgentModel } from "@/generation/catalog/agent-models";
 import { browserStorage } from "./browser-storage";
 
 export type StudioSection =
@@ -49,6 +50,8 @@ type WorkspaceState = {
   copilotOpen: boolean;
   copilotTab: CopilotTab;
   advancedMode: boolean;
+  /** Selected OpenRouter Lead Agent model synced across Chat Mode and Director Mode. */
+  agentModelId: string;
   /** Transient link so a render launched from Canvas/Storyboard auto-binds back to its shot. */
   pendingShotLink: PendingShotLink | null;
   setSidebarCollapsed: (v: boolean) => void;
@@ -65,6 +68,7 @@ type WorkspaceState = {
   toggleCopilot: () => void;
   setCopilotTab: (tab: CopilotTab) => void;
   setAdvancedMode: (v: boolean) => void;
+  setAgentModelId: (id: string) => void;
   setPendingShotLink: (link: PendingShotLink | null) => void;
   clearPendingShotLink: () => void;
 };
@@ -79,6 +83,7 @@ const VALID_SECTIONS = new Set<StudioSection>([
   "characters",
   "brand",
   "assets",
+  "director",
   "settings",
 ]);
 
@@ -87,8 +92,8 @@ function normalizeLegacySection(raw: unknown): {
   copilotOpen?: boolean;
   copilotTab?: CopilotTab;
 } {
-  if (raw === "brief" || raw === "director") {
-    return { section: "canvas", copilotOpen: true, copilotTab: raw };
+  if (raw === "brief") {
+    return { section: "canvas", copilotOpen: true, copilotTab: "brief" };
   }
   if (raw === "elements") {
     return { section: "characters" };
@@ -118,13 +123,14 @@ export const useWorkspace = create<WorkspaceState>()(
       copilotOpen: false,
       copilotTab: "brief",
       advancedMode: false,
+      agentModelId: DEFAULT_AGENT_MODEL_ID,
       pendingShotLink: null,
       setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
       toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
       toggleTools: () => set((s) => ({ toolsExpanded: !s.toolsExpanded })),
       setSection: (section) => {
-        if (section === "brief" || section === "director") {
-          set({ section: "canvas", copilotOpen: true, copilotTab: section });
+        if (section === "brief") {
+          set({ section: "canvas", copilotOpen: true, copilotTab: "brief" });
           return;
         }
         if (section === "elements") {
@@ -147,6 +153,8 @@ export const useWorkspace = create<WorkspaceState>()(
       toggleCopilot: () => set((s) => ({ copilotOpen: !s.copilotOpen })),
       setCopilotTab: (copilotTab) => set({ copilotTab, copilotOpen: true }),
       setAdvancedMode: (advancedMode) => set({ advancedMode }),
+      setAgentModelId: (agentModelId) =>
+        set({ agentModelId: isAllowedAgentModel(agentModelId) ? agentModelId : DEFAULT_AGENT_MODEL_ID }),
       setPendingShotLink: (pendingShotLink) => set({ pendingShotLink }),
       clearPendingShotLink: () => set({ pendingShotLink: null }),
     }),
@@ -166,6 +174,7 @@ export const useWorkspace = create<WorkspaceState>()(
         copilotOpen: state.copilotOpen,
         copilotTab: state.copilotTab,
         advancedMode: state.advancedMode,
+        agentModelId: state.agentModelId,
       }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<WorkspaceState>;
@@ -180,6 +189,9 @@ export const useWorkspace = create<WorkspaceState>()(
           copilotOpen: mapped.copilotOpen ?? p.copilotOpen ?? current.copilotOpen,
           copilotTab: mapped.copilotTab ?? p.copilotTab ?? current.copilotTab,
           advancedMode: typeof p.advancedMode === "boolean" ? p.advancedMode : current.advancedMode,
+          agentModelId: isAllowedAgentModel(p.agentModelId)
+            ? p.agentModelId
+            : DEFAULT_AGENT_MODEL_ID,
         };
       },
     },

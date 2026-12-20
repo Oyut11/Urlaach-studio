@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 
 import { VOICE_CAST } from "@/audio/voice-cast";
-import { toAuthorizationHeader } from "@/generation/credentials";
+import { callOpenRouterAgent } from "@/generation/agent-cache";
+import {
+  DEFAULT_AGENT_MODEL_ID,
+  isAllowedAgentModel,
+} from "@/generation/catalog/agent-models";
 import { resolveOpenRouterAuth } from "@/generation/server-auth";
 import type { ElementKind } from "@/generation/stores/elements";
 
@@ -40,12 +44,15 @@ type DirectorElementInput = {
 
 type DirectorRequestBody = {
   mode?: DirectorMode;
+  agentModelId?: string;
   projectName?: string;
   format?: string;
   targetDuration?: number;
   aspectRatio?: string;
   concept?: string;
   script?: string;
+  /** Full conversation memory transferred seamlessly from Chat Mode Assistant. */
+  conversationMemory?: string;
   elements?: DirectorElementInput[];
   lockedElements?: DirectorElementInput[];
   styleNote?: string;
@@ -219,62 +226,34 @@ async function callDirectorLlm(params: {
   model: string;
   systemPrompt: string;
   userMessage: string;
+  cacheScope: string;
+  maxTokens: number;
   repairHint?: string;
-}): Promise<{ ok: true; raw: string } | { ok: false; status: number; error: string }> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), LLM_TIMEOUT_MS);
-  try {
-    const messages = [
-      { role: "system", content: params.systemPrompt },
-      { role: "user", content: params.userMessage },
-      ...(params.repairHint
-        ? [{ role: "user", content: params.repairHint }]
-        : []),
-    ];
-    const res = await fetch(`${params.baseUrl.replace(/\/$/, "")}/chat/completions`, {
-      method: "POST",
-      signal: controller.signal,
-      headers: {
-        Authorization: toAuthorizationHeader(params.apiKey),
-        "Content-Type": "application/json",
-        "HTTP-Referer": "http://localhost:3000",
-        "X-Title": "Urlaach Studio AI Director",
-      },
-      body: JSON.stringify({
-        model: params.model,
-        temperature: params.repairHint ? 0.25 : 0.45,
-        response_format: { type: "json_object" },
-        messages,
-      }),
-    });
-
-    if (!res.ok) {
-      const errText = await res.text();
-      return {
-        ok: false,
-        status: res.status,
-        error: `OpenRouter Director error (${res.status}): ${errText.slice(0, 300)}`,
-      };
-    }
-
-    const payload = (await res.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-    return { ok: true, raw: payload.choices?.[0]?.message?.content ?? "{}" };
-  } catch (caught) {
-    const isAbort = caught instanceof Error && caught.name === "AbortError";
-    return {
-      ok: false,
-      status: isAbort ? 504 : 500,
-      error: isAbort
-        ? "AI Director timed out after 45s. Please try again."
-        : caught instanceof Error
-          ? caught.message
-          : "Director request failed",
-    };
-  } finally {
-    clearTimeout(timer);
+}) {
+  const result = await callOpenRouterAgent({
+    baseUrl: params.baseUrl,
+    apiKey: params.apiKey,
+    requestedModelId: params.model,
+    staticSystemPrompt: params.systemPrompt,
+    turns: [{ role: "user", content: params.userMessage }],
+    temperature: params.repairHint ? 0.25 : 0.45,
+    maxTokens: params.maxTokens,
+    jsonMode: true,
+    timeoutMs: LLM_TIMEOUT_MS,
+    cacheScope: params.cacheScope,
+    repairHint: params.repairHint,
+    title: "Urlaach Studio AI Director",
+  });
+  if (!result.ok) {
+    return { ok: false as const, status: result.status, error: result.error };
   }
+  return {
+    ok: true as const,
+    raw: result.content,
+    model: result.model,
+    usage: result.usage,
+    fallbackUsed: result.fallbackUsed,
+  };
 }
 
 const MONGOLIAN_SUBTITLE_RULES =
@@ -287,7 +266,9 @@ export async function POST(request: Request): Promise<NextResponse> {
     const mode: DirectorMode =
       body.mode === "outline" || body.mode === "chapter_shots" ? body.mode : "shots";
     const locale: "mn" | "en" = body.locale === "en" ? "en" : "mn";
-    const llmModel = process.env.OPENROUTER_LLM_MODEL?.trim() || "google/gemini-2.5-flash";
+    const llmModel = isAllowedAgentModel(body.agentModelId)
+      ? body.agentModelId
+      : DEFAULT_AGENT_MODEL_ID;
 
     const voiceCatalogHint = VOICE_CAST.slice(0, 10)
       .map((v) => `${v.id} (${v.labelEn})`)
@@ -339,6 +320,9 @@ Rules:
         `Target Total Duration: ${targetDuration}s (${chapterCount} chapters)`,
         `Locale: ${locale}`,
         `Core Idea:\n${(body.concept || "").slice(0, 6000)}`,
+        body.conversationMemory
+          ? `Full Chat Mode Conversation Memory (honor every detail, tone, character, and constraint agreed with the user):\n${body.conversationMemory.slice(-12000)}`
+          : "",
         body.script && body.script !== body.concept
           ? `Uploaded Script / Brief:\n${body.script.slice(0, 18000)}`
           : "",
@@ -348,6 +332,7 @@ Rules:
         .join("\n\n");
 
       let parsed: Record<string, unknown> | null = null;
+      let lastMeta: { model: string; usage?: unknown; fallbackUsed?: boolean } = { model: llmModel };
       for (let attempt = 0; attempt < 2; attempt++) {
         const result = await callDirectorLlm({
           baseUrl,
@@ -355,6 +340,8 @@ Rules:
           model: llmModel,
           systemPrompt,
           userMessage,
+          cacheScope: `director-outline-${locale}`,
+          maxTokens: 2400,
           repairHint:
             attempt === 1
               ? "Your previous response was not valid JSON with a non-empty chapters array. Return ONLY a strict JSON object with styleNote, chapters, and suggestedElements."
@@ -363,6 +350,7 @@ Rules:
         if (!result.ok) {
           return NextResponse.json({ error: result.error }, { status: result.status });
         }
+        lastMeta = { model: result.model, usage: result.usage, fallbackUsed: result.fallbackUsed };
         const candidate = parseJsonObject(result.raw);
         if (candidate && Array.isArray(candidate.chapters) && candidate.chapters.length > 0) {
           parsed = candidate;
@@ -390,7 +378,9 @@ Rules:
         chapters: normalized.chapters,
         suggestedElements: normalized.suggestedElements,
         styleNote: normalized.styleNote,
-        model: llmModel,
+        model: lastMeta.model,
+        usage: lastMeta.usage,
+        fallbackUsed: lastMeta.fallbackUsed,
       });
     }
 
@@ -453,12 +443,16 @@ Strict rules:
         body.continuityFromPrev && body.previousLastShotPrompt
           ? `Previous Chapter Final Shot (continue lighting/framing smoothly in Shot 1):\n${body.previousLastShotPrompt}`
           : "",
+        body.conversationMemory
+          ? `Full Chat Mode Conversation Memory:\n${body.conversationMemory.slice(-6000)}`
+          : "",
         body.script ? `Reference Project Concept / Script Excerpt:\n${body.script.slice(0, 6000)}` : "",
       ]
         .filter(Boolean)
         .join("\n\n");
 
       let shots: DirectorShot[] = [];
+      let lastMeta: { model: string; usage?: unknown; fallbackUsed?: boolean } = { model: llmModel };
       for (let attempt = 0; attempt < 2; attempt++) {
         const result = await callDirectorLlm({
           baseUrl,
@@ -466,6 +460,8 @@ Strict rules:
           model: llmModel,
           systemPrompt,
           userMessage,
+          cacheScope: `director-ch-${locale}`,
+          maxTokens: 2600,
           repairHint:
             attempt === 1
               ? "Your previous response was not valid JSON with a non-empty shots array. Output ONLY a JSON object with a valid shots array."
@@ -474,6 +470,7 @@ Strict rules:
         if (!result.ok) {
           return NextResponse.json({ error: result.error }, { status: result.status });
         }
+        lastMeta = { model: result.model, usage: result.usage, fallbackUsed: result.fallbackUsed };
         const candidate = parseJsonObject(result.raw);
         if (candidate) {
           const norm = normalizeShots(candidate.shots, locale);
@@ -491,7 +488,13 @@ Strict rules:
         );
       }
 
-      return NextResponse.json({ mode: "chapter_shots", shots, model: llmModel });
+      return NextResponse.json({
+        mode: "chapter_shots",
+        shots,
+        model: lastMeta.model,
+        usage: lastMeta.usage,
+        fallbackUsed: lastMeta.fallbackUsed,
+      });
     }
 
     // ---------- MODE 3 (Default): Legacy Single-Lane Short Video Shots (<= 180s) ----------
@@ -524,11 +527,15 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
       `Target Total Duration: ${targetDuration}s`,
       `Locale: ${locale}`,
       `Concept: ${body.concept || ""}`,
+      body.conversationMemory
+        ? `Full Chat Mode Conversation Memory (honor every detail, tone, character, and constraint agreed with the user):\n${body.conversationMemory.slice(-12000)}`
+        : "",
       `Script / Voiceover:\n${(body.script || "").slice(0, 10000)}`,
       `Saved @Elements:\n${elementsBlock}`,
     ].join("\n\n");
 
     let shots: DirectorShot[] = [];
+    let lastMeta: { model: string; usage?: unknown; fallbackUsed?: boolean } = { model: llmModel };
     for (let attempt = 0; attempt < 2; attempt++) {
       const result = await callDirectorLlm({
         baseUrl,
@@ -536,6 +543,8 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
         model: llmModel,
         systemPrompt,
         userMessage,
+        cacheScope: `director-shots-${locale}`,
+        maxTokens: 2000,
         repairHint:
           attempt === 1
             ? "Return ONLY a valid JSON object containing a non-empty shots array."
@@ -544,6 +553,7 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
       if (!result.ok) {
         return NextResponse.json({ error: result.error }, { status: result.status });
       }
+      lastMeta = { model: result.model, usage: result.usage, fallbackUsed: result.fallbackUsed };
       const candidate = parseJsonObject(result.raw);
       if (candidate) {
         const norm = normalizeShots(candidate.shots, locale);
@@ -554,7 +564,13 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
       }
     }
 
-    return NextResponse.json({ mode: "shots", shots, model: llmModel });
+    return NextResponse.json({
+      mode: "shots",
+      shots,
+      model: lastMeta.model,
+      usage: lastMeta.usage,
+      fallbackUsed: lastMeta.fallbackUsed,
+    });
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : "Director failed";
     return NextResponse.json({ error: message }, { status: 500 });

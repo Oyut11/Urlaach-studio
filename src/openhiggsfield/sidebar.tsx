@@ -103,11 +103,11 @@ export function Sidebar({
             title={t.brand}
           >
             <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-              <rect width="24" height="24" rx="6" fill="#161920" stroke="rgba(132,240,60,0.45)" />
+              <rect width="24" height="24" rx="6" fill="#161412" stroke="rgba(227,154,92,0.55)" />
               <path
                 d="M8 6.5v6.5a4 4 0 0 0 8 0V6.5"
                 fill="none"
-                stroke="#84f03c"
+                stroke="#e39a5c"
                 strokeWidth="2.1"
                 strokeLinecap="round"
               />
@@ -198,11 +198,11 @@ export function Sidebar({
       <div className="kl-sb-head">
         <button type="button" className="kl-sb-brand" onClick={() => setSection("home")}>
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-            <rect width="24" height="24" rx="5" fill="#161920" stroke="rgba(132,240,60,0.45)" />
+            <rect width="24" height="24" rx="5" fill="#161412" stroke="rgba(227,154,92,0.55)" />
             <path
               d="M8 6.5v6.5a4 4 0 0 0 8 0V6.5"
               fill="none"
-              stroke="#84f03c"
+              stroke="#e39a5c"
               strokeWidth="2.1"
               strokeLinecap="round"
             />
@@ -291,8 +291,8 @@ export function Sidebar({
         <button
           type="button"
           className="kl-sb-card-item"
-          data-active={section === "canvas"}
-          onClick={() => setSection("canvas")}
+          data-active={section === "director"}
+          onClick={() => setSection("director")}
         >
           <NavIcon d={I.director} size={15} />
           <span>{t.hub.navDirectorMode}</span>

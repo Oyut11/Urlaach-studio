@@ -244,7 +244,7 @@ export function WorldLockPanel({
       <section className="wl-section" aria-label={t.chapters.worldLockTitle}>
         <div className="wl-section-head">
           <h3 className="wl-section-title">
-            {t.chapters.worldLockTitle} (@Elements)
+            {t.chapters.worldLockTitle}
           </h3>
           <button
             type="button"

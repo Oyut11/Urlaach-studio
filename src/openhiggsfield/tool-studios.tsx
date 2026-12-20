@@ -5,6 +5,10 @@ import { useMemo, useRef, useState } from "react";
 import { auditMongolianLine, checkSyllableFit } from "@/audio/mongolian-guard";
 import { ACTING_STATES, VOICE_CAST } from "@/audio/voice-cast";
 import { MODELS, getModel, parseSettings, type Surface } from "@/generation/catalog";
+import {
+  buildDurationSwitchPatch,
+  getVideoDurationChoices,
+} from "@/generation/catalog/openrouter-models";
 import { estimateGenerationCostUsd, formatUsd } from "@/generation/pricing";
 import { useActive } from "@/generation/stores/active";
 import {
@@ -336,15 +340,26 @@ export function MediaStudioView({
               <select
                 className="kl-select"
                 value={String(resolved.duration ?? durField.min)}
-                onChange={(e) => setSetting(effectiveModelId, { duration: Number(e.target.value) })}
+                onChange={(e) => {
+                  const sec = Number(e.target.value);
+                  const choice = getVideoDurationChoices(effectiveModelId).find(
+                    (c) => c.seconds === sec,
+                  );
+                  if (choice && !choice.supported && choice.switchToModel) {
+                    const tid = choice.switchToModel.id;
+                    setModel(tid);
+                    setSetting(tid, buildDurationSwitchPatch(tid, sec, resolved));
+                  } else {
+                    setSetting(effectiveModelId, { duration: sec });
+                  }
+                }}
               >
-                {[durField.min, Math.round((durField.min + durField.max) / 2), durField.max]
-                  .filter((v, idx, a) => a.indexOf(v) === idx)
-                  .map((sec) => (
-                    <option key={sec} value={sec}>
-                      {sec} {mn ? "сек" : "s"}
-                    </option>
-                  ))}
+                {getVideoDurationChoices(effectiveModelId).map((choice) => (
+                  <option key={choice.seconds} value={choice.seconds}>
+                    {choice.seconds} {mn ? "сек" : "s"}
+                    {choice.switchToModel ? ` (${choice.switchToModel.label})` : ""}
+                  </option>
+                ))}
               </select>
             </label>
           )}
@@ -459,7 +474,7 @@ export function VoiceStudioView() {
           id: `take-${Date.now().toString(36)}`,
           url: data.url!,
           text: clean,
-          actorName: actor ? (mn ? actor.labelMn : actor.labelEn) : "AI",
+          actorName: actor ? (mn ? actor.labelMn : actor.labelEn) : (mn ? "Дуу хоолой" : "AI"),
           durationSec: data.durationSec ?? null,
           cached: Boolean(data.cached),
         },

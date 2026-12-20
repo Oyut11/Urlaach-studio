@@ -809,8 +809,9 @@ export function CanvasView({
                       <div>
                         <div className="ms-row-title">{ch.title}</div>
                         <div className="ms-row-meta cm-mono">
-                          {chDur}s · {chVidReady}/{chShots.length} video · {chVoReady}/
-                          {chShots.length} vo
+                          {chDur}{locale === "mn" ? "с" : "s"} · {chVidReady}/{chShots.length}{" "}
+                          {locale === "mn" ? "видео" : "video"} · {chVoReady}/
+                          {chShots.length} {locale === "mn" ? "дуу" : "vo"}
                         </div>
                       </div>
                     </div>
@@ -1279,7 +1280,7 @@ export function CanvasView({
                                   className="cm-warn-tag"
                                   title={warnings.map((w) => (locale === "mn" ? w.messageMn : w.messageEn)).join("\n")}
                                 >
-                                  {warnings.length} style
+                                  {warnings.length} {locale === "mn" ? "зөвлөмж" : "style"}
                                 </span>
                               )}
                             </div>
@@ -1556,7 +1557,8 @@ export function CanvasView({
                     <div className="cm-mono cm-filmstrip-meta">
                       <span>00:00</span>
                       <span>
-                        {readyVideos}/{shots.length} video · {readyVoices}/{shots.length} vo
+                        {readyVideos}/{shots.length} {locale === "mn" ? "видео" : "video"} ·{" "}
+                        {readyVoices}/{shots.length} {locale === "mn" ? "дуу" : "vo"}
                       </span>
                     </div>
                   </div>
