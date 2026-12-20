@@ -104,7 +104,7 @@ export function WorkspaceTopbar({
       </div>
 
       {/* Center Canvas / Gallery Toggle when in deep production */}
-      {(isCanvas || isGallery) && (
+      {isCanvas && (
         <div className="kl-seg" role="tablist" aria-label="Workspace view" data-tour="view-toggle">
           <button
             type="button"

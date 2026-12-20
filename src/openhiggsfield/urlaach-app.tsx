@@ -1521,7 +1521,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                 )}
               </main>
 
-              {(section === "canvas" || (section === "assets" && activeFolderId !== "trash")) && (
+              {section === "canvas" && (
                 <CinemaComposer busy={busy} onGenerate={() => void generate()} />
               )}
             </div>
