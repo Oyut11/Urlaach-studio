@@ -221,7 +221,7 @@ export async function callOpenRouterAgent(params: {
     ? { ...knownEntry, id: effectiveRequestedId, realtimeFallbackId: undefined }
     : knownEntry;
   const trimmedTurns = trimConversationForBudget(params.turns);
-  const maxTokens = Math.max(128, Math.min(3600, params.maxTokens ?? 1400));
+  const maxTokens = Math.max(256, Math.min(4096, params.maxTokens ?? 2200));
   const timeoutMs = params.timeoutMs ?? 45_000;
 
   // Check exact-response server cache before spending ANY token
@@ -285,6 +285,10 @@ export async function callOpenRouterAgent(params: {
           model: modelId,
           temperature,
           max_tokens: maxTokens,
+          // Keep reasoning effort bounded on conversational turns so reasoning models
+          // (e.g., MiMo Pro, DeepSeek, GPT-6) never exhaust max_tokens in hidden reasoning
+          // and return an empty visible reply.
+          ...(!params.jsonMode ? { reasoning: { effort: "low" } } : {}),
           ...(params.jsonMode ? { response_format: { type: "json_object" } } : {}),
           messages,
         }),
@@ -304,17 +308,38 @@ export async function callOpenRouterAgent(params: {
       }
 
       const payload = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
+        choices?: Array<{
+          message?: { content?: string | Array<{ type?: string; text?: string }> | null };
+          finish_reason?: string;
+        }>;
         usage?: {
           prompt_tokens?: number;
           completion_tokens?: number;
           prompt_tokens_details?: { cached_tokens?: number };
         };
       };
-      const content = payload.choices?.[0]?.message?.content?.trim() || "";
+      const rawMsgContent = payload.choices?.[0]?.message?.content;
+      const content =
+        typeof rawMsgContent === "string"
+          ? rawMsgContent.trim()
+          : Array.isArray(rawMsgContent)
+            ? rawMsgContent
+                .map((p) => (typeof p?.text === "string" ? p.text : ""))
+                .join("")
+                .trim()
+            : "";
       const usage = computeUsage(modelId, payload.usage);
 
-      if (cacheKey && content) {
+      if (!content) {
+        return {
+          ok: false,
+          status: 502,
+          error:
+            "Загвараас хоосон хариу ирлээ. Дахин оролдох эсвэл өөр удирдагч загвар сонгоно уу.",
+        };
+      }
+
+      if (cacheKey) {
         setCachedAgentResponse(cacheKey, modelId, content, usage);
       }
 

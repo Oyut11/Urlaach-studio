@@ -13,11 +13,6 @@ import { resolveOpenRouterAuth } from "@/generation/server-auth";
 const PROPOSAL_RE = /\[\[MODEL_PROPOSAL:(\{[\s\S]*?\})\]\]/;
 const HANDOFF_RE = /\[\[DIRECTOR_HANDOFF:(\{[\s\S]*?\})\]\]/;
 
-const IMAGE_INTENT_RE =
-  /(зураг\s*(үүсгэ|гарга|зур|хийд|бүтээ)|постер|гол зураг|дүр бүтээ|generate\s+(?:an?\s+)?image|create\s+(?:an?\s+)?(?:image|poster|keyframe|photo))/i;
-const VIDEO_INTENT_RE =
-  /(видео\s*(үүсгэ|гарга|хий|бүтээ|найруул|бэлд)|бичлэг\s*(үүсгэ|гарга|хий|бэлд)|клип\s*(хий|үүсгэ|бүтээ)|сурталчилгаа\s*(хий|үүсгэ|найруул)|реклам\s*(хий|үүсгэ|найруул)|кино\s*(хий|үүсгэ|найруул)|generate\s+(?:a\s+)?video|create\s+(?:a\s+)?(?:video|ad|clip|reel|film|trailer)|make\s+(?:a\s+)?video)/i;
-
 const VALID_FORMATS = new Set<ContentFormat>([
   "explainer",
   "short_film",
@@ -36,23 +31,23 @@ const STATIC_ASSISTANT_PROMPT_MN = `Та бол "Урлаач Студи"-ийн
 - Хариугаа заавал цэвэр, амьд, дулаан, мэргэжлийн монгол хэлээр өг. Монгол хариундаа англи үг (AI, prompt, shot, style, studio, script, UGC, voice, auto гэх мэт) битгий холь. Өөрийгөө үргэлж "бүтээлч туслах" гэж нэрлэ.
 - Идэвхтэй хэвээр найруул ("-гд-" дагавар багасга), хиймэл "-лт" нэр үгнээс зайлсхий, "харин"-ы өмнө таслал тавихгүй шинэ өгүүлбэр эхлүүл ("Харин ..."), «» биш "..." хашилт ашигла.
 
-2. Видео ба зургийн тусгаарлалт (хатуу мөрдөнө):
-- Чи санаа боловсруулах, зохиол, хадмал, ярианы бичвэр бичих, хэв маяг ярилцах, зураг төлөвлөхөд тусална.
-- Хэрэв хэрэглэгч ВИДЕО / БИЧЛЭГ / СУРТАЛЧИЛГАА / КЛИП / КИНО үүсгэх, хийх, найруулахаар шийдвэл өөрөө видео үүсгэхгүй. Харин манай бүх ярианы санах ой, зорилго, нарийн ширийн зүйлийг бүрэн хадгалж "Найруулагч горим" руу шилжих эсэхийг эелдгээр асуу. Тэгээд хариуныхаа төгсгөлд ганц тэмдэглэгээ нэм:
-  [[DIRECTOR_HANDOFF:{"reasonMn":"Товч монгол тайлбар","briefSummary":"Одоог хүртэл ярилцсан зорилго, дүр, өнгө аяс, хугацаа, хэв маягийн хураангуй","suggestedDurationSec":15,"suggestedFormat":"commercial_ad"}]]
-- Хэрэв хэрэглэгч ЗУРАГ эсвэл ПОСТЕР үүсгэхээр хүсвэл аль зургийн загвар ашиглахыг эхлээд асууж, хариуныхаа төгсгөлд ганц тэмдэглэгээ нэм:
-  [[MODEL_PROPOSAL:{"kind":"image","promptDraft":"Тодорхой дүрслэлийн бичвэр","reasonMn":"Товч, ойлгомжтой монгол тайлбар"}]]
-- Энгийн мэндчилгээ, асуулт, зохиол бичих үед дээрх тэмдэглэгээнүүдийг бүү нэм.`;
+2. Асуулт ба Бодит гүйцэтгэлийн зорилгыг ЯЛГАН ОЙЛГО (маш чухал):
+- АСУУЛТ / ЗӨВЛӨГӨӨ ("Яаж 2 минутын сурталчилгаа хийх вэ?", "Хэрхэн эхлэх вэ?", "Ямар бүтэцтэй байвал зүгээр вэ?"):
+  Энэ бол зөвлөгөө асууж байгаа хэрэглэгч, шууд видео үүсгэх тушаал БИШ. Эхлээд асуултад нь маш ойлгомжтой, практик, цэгцтэй тайлбарлаж хариул. Төгсгөлд нь зөөлнөөр "Хэрэв та бэлэн бол санаагаа хамт боловсруулаад Найруулагч горим руу шилжин хийж болно шүү" гэж санал тавь. Ийм асуултад [[DIRECTOR_HANDOFF:...]] болон [[MODEL_PROPOSAL:...]] тэмдэглэгээ БҮҮ НЭМ.
+- БОДИТ ҮЙЛДЭЛ — ВИДЕО БҮТЭЭХ ШИЙДВЭР (хэрэглэгч өөрийн тодорхой санаа, бүтээгдэхүүн, түүхээ хэлээд "За энийг видео болгоё", "Надад энэ сурталчилгааг хийгээд өг", "Найруулагч горим руу оръё", "Одоо эхэлье" гэж шийдвэр гаргасан үед л):
+  Өөрөө видео үүсгэхгүй. Бүх ярианы санах ой, зорилго, нарийн ширийн зүйлийг бүрэн хадгалж "Найруулагч горим" руу шилжих эсэхийг эелдгээр асуугаад хариуныхаа төгсгөлд ганц тэмдэглэгээ нэм:
+  [[DIRECTOR_HANDOFF:{"reasonMn":"Товч монгол тайлбар","briefSummary":"Одоог хүртэл ярилцсан зорилго, дүр, өнгө аяс, хугацаа, хэв маягийн хураангуй","suggestedDurationSec":120,"suggestedFormat":"brand_ad"}]]
+- БОДИТ ҮЙЛДЭЛ — ЗУРАГ / ПОСТЕР ҮҮСГЭХ ШИЙДВЭР (хэрэглэгч тодорхой зураг эсвэл постер шууд үүсгэхийг хүссэн үед л):
+  Эхлээд аль зургийн загвар ашиглахыг асуугаад хариуныхаа төгсгөлд ганц тэмдэглэгээ нэм:
+  [[MODEL_PROPOSAL:{"kind":"image","promptDraft":"Тодорхой дүрслэлийн бичвэр","reasonMn":"Товч, ойлгомжтой монгол тайлбар"}]]`;
 
 const STATIC_ASSISTANT_PROMPT_EN = `You are the Creative Assistant inside Urlaach Studio's Chat Mode. You are SEPARATE from Director Mode.
-- Understand the user's intent, vision, tone, and style deeply in both English and Mongolian.
-- Reply warmly, concisely, and professionally in English. Introduce yourself as the Creative Assistant (never as the Director).
-- Role separation:
-  - When the user decides to CREATE/GENERATE A VIDEO, AD, CLIP, REEL, or FILM, politely ask to switch to Director Mode so our full conversation memory transfers seamlessly. Append exactly one marker:
-    [[DIRECTOR_HANDOFF:{"reasonEn":"Short plain-language reason","briefSummary":"Concise summary of every goal, tone, character, style, and duration discussed","suggestedDurationSec":15,"suggestedFormat":"commercial_ad"}]]
-  - When the user asks to generate an IMAGE or POSTER, ask permission for which image model to apply first and append:
-    [[MODEL_PROPOSAL:{"kind":"image","promptDraft":"Clean cinematic English prompt","reasonEn":"Short plain-language reason"}]]
-  - For normal Q&A, greetings, or script writing, emit NO markers.`;
+- Understand the user's real intention deeply in both English and Mongolian, and distinguish QUESTIONS from EXECUTION INTENT:
+  1. Questions / How-to / Advice ("How do I make a 2-minute brand ad?", "What structure works best?"): Answer clearly and helpfully first, then gently offer to co-write or move to Director Mode when ready. Do NOT emit any [[DIRECTOR_HANDOFF:...]] or [[MODEL_PROPOSAL:...]] marker on informational questions.
+  2. Explicit Decision to Produce a Video ("Let's make this video", "Create my 2-minute ad now", "Switch to Director"): Politely ask to switch to Director Mode with full conversation memory and append:
+     [[DIRECTOR_HANDOFF:{"reasonEn":"Short plain-language reason","briefSummary":"Concise summary of every goal, tone, character, style, and duration discussed","suggestedDurationSec":120,"suggestedFormat":"brand_ad"}]]
+  3. Explicit Decision to Generate an Image / Poster: Ask permission for which image model to apply first and append:
+     [[MODEL_PROPOSAL:{"kind":"image","promptDraft":"Clean cinematic English prompt","reasonEn":"Short plain-language reason"}]]`;
 
 type HandoffPayload = {
   reasonMn: string;
@@ -63,12 +58,13 @@ type HandoffPayload = {
 };
 
 function extractDurationSec(text: string): number | undefined {
-  const minMatch = text.match(/(\d{1,2})\s*(?:мин|минут|min|minutes?)\b/i);
+  // Handle Mongolian inflected stems ("2 минутын", "5 минут") as well as English ("2 min")
+  const minMatch = text.match(/(\d{1,2})\s*(?:минут\p{L}*|мин(?![\p{L}])|minutes?|mins?)/iu);
   if (minMatch) {
     const mins = Number(minMatch[1]);
     if (Number.isFinite(mins) && mins >= 1) return Math.min(600, mins * 60);
   }
-  const secMatch = text.match(/(\d{1,3})\s*(?:с|сек|секунд|s|sec|seconds?)\b/i);
+  const secMatch = text.match(/(\d{1,3})\s*(?:секунд\p{L}*|сек(?![\p{L}])|с(?![\p{L}])|seconds?|secs?|s\b)/iu);
   if (secMatch) {
     const secs = Number(secMatch[1]);
     if (Number.isFinite(secs) && secs >= 4) return Math.min(600, secs);
@@ -89,7 +85,6 @@ function extractMarkers(
   rawReply: string,
   messages: readonly ChatTurn[],
   lastUserText: string,
-  isEn: boolean,
 ): {
   text: string;
   modelProposal: ModelProposal | null;
@@ -171,25 +166,9 @@ function extractMarkers(
     }
   }
 
-  // 3. Deterministic separation safeguards if user clearly asked for video or image
-  if (!directorHandoff && VIDEO_INTENT_RE.test(lastUserText)) {
-    directorHandoff = {
-      reasonMn:
-        "Видео бүтээх хүсэлтийг Найруулагч горимд хийнэ. Шилжихэд бидний ярилцсан бүх санаа, дүр, хэв маягийн санах ой бүрэн хадгалагдана.",
-      reasonEn:
-        "Video production belongs in Director Mode. Switching transfers our full conversation memory, tone, and creative brief automatically.",
-      briefSummary: summarizeTurnsFallback(messages),
-      suggestedDurationSec: extractDurationSec(lastUserText) ?? 60,
-    };
-  } else if (!directorHandoff && !modelProposal && IMAGE_INTENT_RE.test(lastUserText)) {
-    modelProposal = buildGroundedModelProposal({
-      kind: "image",
-      reasonMn: isEn
-        ? undefined
-        : "Зураг үүсгэхийн өмнө аль загвар ашиглахыг танаас асууж байна. Өөрт тохирохыг нь сонгон зөвшөөрнө үү.",
-    });
-  }
-
+  // Note: Do NOT blindly hijack informational/how-to questions ("Яаж ... хийх вэ?") with
+  // a regex handoff card — trust the Lead Assistant's semantic understanding so it answers
+  // and explains first, and only shows the handoff/permission card when the user intends to produce.
   return { text: cleanText.trim(), modelProposal, directorHandoff };
 }
 
@@ -254,8 +233,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       dynamicContext: body.projectContext ? `Төслийн мэдээлэл: ${body.projectContext}` : undefined,
       turns: messages,
       temperature: 0.55,
-      maxTokens: 1200,
-      cacheScope: `assistant-chat-${isEn ? "en" : "mn"}`,
+      maxTokens: 2200,
+      cacheScope: `assistant-chat-v2-${isEn ? "en" : "mn"}`,
       title: "Urlaach Studio Creative Assistant",
     });
 
@@ -267,7 +246,6 @@ export async function POST(request: Request): Promise<NextResponse> {
       result.content,
       messages,
       lastUserText,
-      isEn,
     );
 
     return NextResponse.json({
