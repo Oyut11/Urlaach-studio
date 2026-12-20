@@ -26,7 +26,8 @@ async function extractDocumentText(
     try {
       const appRoot = process.env.URLAACH_APP_ROOT?.trim() || process.cwd();
       const scriptPath = path.join(/*turbopackIgnore: true*/ appRoot, "scripts", "extract_text.py");
-      const { stdout } = await execFileAsync("python", [scriptPath, absPath], {
+      const pythonBin = process.env.URLAACH_PYTHON?.trim() || "python";
+      const { stdout } = await execFileAsync(pythonBin, [scriptPath, absPath], {
         timeout: 12_000,
         maxBuffer: 2 * 1024 * 1024,
       });

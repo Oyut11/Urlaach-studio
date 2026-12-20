@@ -396,7 +396,16 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
       if (firstUrl && draft.shotLink) {
         const link = draft.shotLink;
         if (link.target === "video") {
+          const existingShot = (useStoryboard.getState().shotsByProject[link.projectId] ?? []).find(
+            (s) => s.id === link.shotId,
+          );
           useStoryboard.getState().updateShot(link.projectId, link.shotId, { videoUrl: firstUrl });
+          if (existingShot?.chapterId) {
+            useChapters.getState().updateChapter(link.projectId, existingShot.chapterId, {
+              chapterVideoUrl: undefined,
+            });
+            useChapters.getState().setMasterSettings(link.projectId, { masterVideoUrl: undefined });
+          }
         } else {
           useStoryboard
             .getState()
@@ -612,7 +621,77 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     setTimeout(() => setNotice(null), 3000);
   }, [project.aspectRatio, project.name, projectChapters, shots]);
 
+  const stitchMaster = useCallback(async () => {
+    const orderedUrls = projectChapters
+      .map((c) => c.chapterVideoUrl)
+      .filter((u): u is string => Boolean(u && u.startsWith("/api/media/")));
+    if (orderedUrls.length === 0) {
+      setError(t.chapters.needChapterVideo);
+      return;
+    }
+    const ms = masterSettingsByProject[project.id] ?? DEFAULT_MASTER_SETTINGS;
+    setStitchingMaster(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/assemble", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "master_stitch",
+          chapterVideoUrls: orderedUrls,
+          transition: ms.transition,
+          transitionDurationSec: ms.transitionDurationSec,
+          bgmUrl: project.bgmAudioUrl,
+          targetLufs: ms.targetLufs,
+          aspectRatio: project.aspectRatio,
+        }),
+      });
+      const data = (await res.json()) as { url?: string; error?: string };
+      if (!res.ok || !data.url) throw new Error(data.error || "Master stitch failed");
+      setMasterSettings(project.id, { masterVideoUrl: data.url });
+      const id = `master-${Date.now().toString(36)}`;
+      const masterRec: RunRecord = {
+        id,
+        requestId: id,
+        surface: "video",
+        modelId: "veo-3.1-lite",
+        modelLabel: "Urlaach Full Master (Clean)",
+        prompt: `${project.name} — Full Chapter Master (${orderedUrls.length} ch)`,
+        ratio: ratioToCss(project.aspectRatio, "16 / 9"),
+        meta: `${orderedUrls.length} Chapters · AI Metadata Stripped`,
+        kind: "video",
+        urls: [data.url],
+        status: "completed",
+        art: artFor("video", hueOf(id), id),
+        createdAt: Date.now(),
+      };
+      setHistory((prev) => [masterRec, ...prev]);
+      setNotice(`✓ ${data.url}`);
+      setTimeout(() => setNotice(null), 5000);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setStitchingMaster(false);
+    }
+  }, [
+    masterSettingsByProject,
+    project.aspectRatio,
+    project.bgmAudioUrl,
+    project.id,
+    project.name,
+    projectChapters,
+    setMasterSettings,
+    t.chapters.needChapterVideo,
+  ]);
+
   const assembleFinal = useCallback(async () => {
+    // Route chapter-mode projects through the two-stage chapter stitcher so chapter order,
+    // transitions, and continuous BGM mastering are never bypassed.
+    if (projectChapters.length > 0) {
+      await stitchMaster();
+      return;
+    }
+
     const fromShots = shots
       .filter((s) => Boolean(s.videoUrl && s.videoUrl.startsWith("/api/media/")))
       .map((s) => ({
@@ -686,7 +765,9 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     project.format,
     project.name,
     project.voiceoverAudioUrl,
+    projectChapters.length,
     shots,
+    stitchMaster,
     trashedIds,
   ]);
 
@@ -775,7 +856,8 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             mode: "chapter",
             chapterId,
             shots: chShots,
-            bgmUrl: project.bgmAudioUrl,
+            // Stage A keeps chapter previews BGM-free so Stage B (stitchMaster) mixes
+            // continuous ducked BGM once across the entire stitched master without doubling.
             targetLufs: ms.targetLufs,
             aspectRatio: project.aspectRatio,
           }),
@@ -814,7 +896,6 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     [
       masterSettingsByProject,
       project.aspectRatio,
-      project.bgmAudioUrl,
       project.id,
       project.name,
       projectChapters,
@@ -823,69 +904,6 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
       updateChapter,
     ],
   );
-
-  const stitchMaster = useCallback(async () => {
-    const orderedUrls = projectChapters
-      .map((c) => c.chapterVideoUrl)
-      .filter((u): u is string => Boolean(u && u.startsWith("/api/media/")));
-    if (orderedUrls.length === 0) {
-      setError(t.chapters.needChapterVideo);
-      return;
-    }
-    const ms = masterSettingsByProject[project.id] ?? DEFAULT_MASTER_SETTINGS;
-    setStitchingMaster(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/assemble", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: "master_stitch",
-          chapterVideoUrls: orderedUrls,
-          transition: ms.transition,
-          transitionDurationSec: ms.transitionDurationSec,
-          bgmUrl: project.bgmAudioUrl,
-          targetLufs: ms.targetLufs,
-          aspectRatio: project.aspectRatio,
-        }),
-      });
-      const data = (await res.json()) as { url?: string; error?: string };
-      if (!res.ok || !data.url) throw new Error(data.error || "Master stitch failed");
-      setMasterSettings(project.id, { masterVideoUrl: data.url });
-      const id = `master-${Date.now().toString(36)}`;
-      const masterRec: RunRecord = {
-        id,
-        requestId: id,
-        surface: "video",
-        modelId: "veo-3.1-lite",
-        modelLabel: "Urlaach Full Master (Clean)",
-        prompt: `${project.name} — Full Chapter Master (${orderedUrls.length} ch)`,
-        ratio: ratioToCss(project.aspectRatio, "16 / 9"),
-        meta: `${orderedUrls.length} Chapters · AI Metadata Stripped`,
-        kind: "video",
-        urls: [data.url],
-        status: "completed",
-        art: artFor("video", hueOf(id), id),
-        createdAt: Date.now(),
-      };
-      setHistory((prev) => [masterRec, ...prev]);
-      setNotice(`✓ ${data.url}`);
-      setTimeout(() => setNotice(null), 5000);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
-    } finally {
-      setStitchingMaster(false);
-    }
-  }, [
-    masterSettingsByProject,
-    project.aspectRatio,
-    project.bgmAudioUrl,
-    project.id,
-    project.name,
-    projectChapters,
-    setMasterSettings,
-    t.chapters.needChapterVideo,
-  ]);
 
   const expandChapterShots = useCallback(
     async (chapterId: string) => {
@@ -968,7 +986,11 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
         }));
 
         setChapterShots(project.id, chapterId, built);
-        updateChapter(project.id, chapterId, { status: "shots_ready" });
+        updateChapter(project.id, chapterId, {
+          status: "shots_ready",
+          chapterVideoUrl: undefined,
+        });
+        setMasterSettings(project.id, { masterVideoUrl: undefined });
         setNotice(`✓ ${ch.title} (${built.length} shots)`);
         setTimeout(() => setNotice(null), 4000);
       } catch (caught) {
@@ -988,6 +1010,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
       project.voiceoverScript,
       projectChapters,
       setChapterShots,
+      setMasterSettings,
       shots,
       t.chapters.chapterPrefix,
       updateChapter,

@@ -65,6 +65,34 @@ export async function POST(request: Request): Promise<NextResponse> {
         ? localFileFromMediaUrl(body.bgmUrl)
         : null;
 
+    const pythonBin = process.env.URLAACH_PYTHON?.trim() || "python";
+
+    const execAssembler = async (timeoutMs: number): Promise<{ duration: number | null; metadataClean: boolean }> => {
+      let stdout = "";
+      try {
+        const res = await execFileAsync(pythonBin, [scriptPath, specPath], {
+          timeout: timeoutMs,
+          maxBuffer: 4 * 1024 * 1024,
+        });
+        stdout = res.stdout ?? "";
+      } catch (caught) {
+        const err = caught as { stderr?: string; message?: string };
+        const detail = (err.stderr || err.message || "FFmpeg assembly script failed").trim();
+        throw new Error(detail.slice(-800));
+      }
+      const trimmed = stdout.trim();
+      let result: { duration?: unknown; metadataClean?: unknown };
+      try {
+        result = JSON.parse(trimmed || "{}") as { duration?: unknown; metadataClean?: unknown };
+      } catch {
+        throw new Error(`Invalid assembler output: ${trimmed.slice(0, 300) || "(empty)"}`);
+      }
+      return {
+        duration: typeof result.duration === "number" ? result.duration : null,
+        metadataClean: result.metadataClean === true,
+      };
+    };
+
     // ---------- Stage B: Two-Stage Full Master Stitch ----------
     if (mode === "master_stitch") {
       const rawUrls = (body.chapterVideoUrls ?? []).filter(
@@ -105,17 +133,11 @@ export async function POST(request: Request): Promise<NextResponse> {
       };
 
       await writeFile(specPath, JSON.stringify(spec, null, 2), "utf8");
-      const { stdout } = await execFileAsync("python", [scriptPath, specPath], {
-        timeout: 300_000,
-      });
-      const result = JSON.parse((stdout || "{}").trim()) as {
-        duration?: number;
-        metadataClean?: boolean;
-      };
+      const result = await execAssembler(300_000);
       return NextResponse.json({
         url: `/api/media/outputs/${outName}`,
-        duration: result.duration ?? null,
-        metadataClean: result.metadataClean ?? true,
+        duration: result.duration,
+        metadataClean: result.metadataClean,
       });
     }
 
@@ -166,18 +188,12 @@ export async function POST(request: Request): Promise<NextResponse> {
     };
 
     await writeFile(specPath, JSON.stringify(spec, null, 2), "utf8");
-    const { stdout } = await execFileAsync("python", [scriptPath, specPath], {
-      timeout: 180_000,
-    });
-    const result = JSON.parse((stdout || "{}").trim()) as {
-      duration?: number;
-      metadataClean?: boolean;
-    };
+    const result = await execAssembler(180_000);
 
     return NextResponse.json({
       url: `/api/media/outputs/${outName}`,
-      duration: result.duration ?? null,
-      metadataClean: result.metadataClean ?? true,
+      duration: result.duration,
+      metadataClean: result.metadataClean,
     });
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : "Assembly failed";
