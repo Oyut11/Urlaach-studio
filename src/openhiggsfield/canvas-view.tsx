@@ -28,6 +28,7 @@ import { useLocale, useT } from "@/i18n";
 import { computeCanvasWires, getShotStage, type WirePath } from "./canvas/canvas-wires";
 import { StarterTemplates, type StarterTemplate } from "./canvas/starter-templates";
 import { useCanvasGestures } from "./canvas/use-canvas-gestures";
+import { ChapterCrewBar } from "./chapter-crew-bar";
 import { ChapterStrip } from "./chapter-strip";
 import { saveFile } from "./download";
 import type { RunRecord } from "./history";
@@ -589,6 +590,14 @@ export function CanvasView({
     done: t.canvas.stageDone,
   } as const;
 
+  const prevChapterLastFrameUrl = useMemo(() => {
+    if (!activeChapter || activeChapter.index <= 0) return undefined;
+    const prevChapter = chapters[activeChapter.index - 1];
+    if (!prevChapter) return undefined;
+    const prevShots = allShots.filter((s) => s.chapterId === prevChapter.id && Boolean(s.keyframeUrl));
+    return prevShots[prevShots.length - 1]?.keyframeUrl;
+  }, [activeChapter, chapters, allShots]);
+
   const anyVid = readyVideos > 0;
   const masterDone = Boolean(activeMasterPreviewUrl);
 
@@ -706,6 +715,20 @@ export function CanvasView({
             )}
           </div>
         </div>
+      )}
+
+      {/* Chapter Crew Orchestrator Bar (Batch Voice + Auto-Fit, Keyframes, Approved Videos) */}
+      {isChapterMode && !worldOpen && !masterPanelOpen && activeChapter && shots.length > 0 && (
+        <ChapterCrewBar
+          projectId={project.id}
+          aspectRatio={project.aspectRatio}
+          chapter={activeChapter}
+          shots={shots}
+          elements={visibleElements}
+          worldLock={worldLock}
+          defaultVoiceActorId={defaultChapterVoiceId}
+          prevChapterLastFrameUrl={prevChapterLastFrameUrl}
+        />
       )}
 
       {/* Undo Bar */}
