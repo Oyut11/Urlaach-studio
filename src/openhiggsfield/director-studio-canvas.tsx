@@ -314,19 +314,22 @@ export function DirectorStudioCanvas(props: {
         .slice(0, 20)
         .map((s, i) => `${i + 1}. ${s.title} (${s.duration}с)`)
         .join(", ");
+      const projectContextText = [
+        `Төсөл: ${project.name}`,
+        `Төрөл: ${project.format} · Харьцаа: ${project.aspectRatio} · Зорилтот урт: ${project.targetDuration}с`,
+        project.concept ? `Ерөнхий санаа: ${project.concept}` : "",
+        sceneListSummary ? `Одоо байгаа үзэгдлүүд: ${sceneListSummary}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           agentModelId,
           locale,
-          projectContext: {
-            name: project.name,
-            format: project.format,
-            aspectRatio: project.aspectRatio,
-            targetDuration: project.targetDuration,
-            concept: `${project.concept || ""}\nОдоо байгаа үзэгдлүүд: ${sceneListSummary}`.trim(),
-          },
+          projectContext: projectContextText,
           messages: [
             ...feed.slice(-6).map((m) => ({
               role: m.role === "user" ? ("user" as const) : ("assistant" as const),

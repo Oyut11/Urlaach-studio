@@ -322,6 +322,9 @@ export async function POST(request: Request): Promise<NextResponse> {
               .join("\n")
           : "None";
 
+      const effectiveModelId =
+        shot.modelId && VALID_VIDEO_MODELS.has(shot.modelId) ? shot.modelId : "seedance-2.5";
+
       const systemPrompt = `You are the Lead Film Director for Urlaach Studio (Урлаач Студи).
 The user clicked an exact scene/clip on the studio canvas and left a revision comment.
 Rewrite ONLY this exact scene's visual direction ("prompt"), Mongolian subtitle ("subtitle"), title, and duration to faithfully execute the user's request while keeping all locked @Elements consistent.
@@ -329,7 +332,7 @@ Rewrite ONLY this exact scene's visual direction ("prompt"), Mongolian subtitle 
 Output ONLY valid JSON:
 {
   "title": "Short clean scene title in ${locale === "en" ? "English" : "Mongolian"}",
-  "duration": ${clampShotDuration(shot.duration ?? 8)},
+  "duration": ${clampShotDuration(shot.duration ?? 8, effectiveModelId)},
   "prompt": "Updated detailed cinematic English prompt for image/video generation preserving locked @handles and incorporating the user's exact change.",
   "subtitle": "Updated natural spoken subtitle in ${locale === "en" ? "English" : "Mongolian"} (keep unchanged if user only asked for visual edits).",
   "regenerateTarget": "keyframe" | "video" | "voice",
@@ -374,8 +377,6 @@ Rules:
           : `${shot.prompt || ""} ${comment}`.trim();
       const subtitle =
         typeof parsed.subtitle === "string" ? parsed.subtitle.trim() : (shot.subtitle ?? "");
-      const effectiveModelId =
-        shot.modelId && VALID_VIDEO_MODELS.has(shot.modelId) ? shot.modelId : "seedance-2.5";
       const duration = clampShotDuration(parsed.duration ?? shot.duration ?? 8, effectiveModelId);
       const regenRaw = parsed.regenerateTarget;
       const regenerateTarget: "keyframe" | "video" | "voice" =
