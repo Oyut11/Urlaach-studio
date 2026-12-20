@@ -16,7 +16,10 @@ import {
 import type { ProjectChapter } from "../src/generation/stores/chapters";
 import type { StudioElement } from "../src/generation/stores/elements";
 import type { StoryboardShot } from "../src/generation/stores/storyboard";
-import { buildShotRevisionPatch } from "../src/openhiggsfield/director/director-helpers";
+import {
+  buildShotRevisionPatch,
+  deriveDirectorStage,
+} from "../src/openhiggsfield/director/director-helpers";
 
 async function main() {
   // 1. Voice duration auto-fit & clamping checks
@@ -299,6 +302,24 @@ async function main() {
   // 10. Model-aware clamping: Veo 3.1 Lite stays <= 8s while Seedance 2.5 supports 15s
   assert.equal(clampDurationForModel(15, "veo-3.1-lite").duration, 8);
   assert.equal(clampDurationForModel(15, "seedance-2.5").duration, 15);
+
+  // 11. 4-Stage Co-Working Flow: Conversation -> Plan -> Execution -> Deliver
+  assert.equal(
+    deriveDirectorStage({ hasFinalVideo: false, hasScenesOrChapters: false, hasPendingPlan: false }),
+    "conversation",
+  );
+  assert.equal(
+    deriveDirectorStage({ hasFinalVideo: false, hasScenesOrChapters: false, hasPendingPlan: true }),
+    "plan",
+  );
+  assert.equal(
+    deriveDirectorStage({ hasFinalVideo: false, hasScenesOrChapters: true, hasPendingPlan: true }),
+    "execution",
+  );
+  assert.equal(
+    deriveDirectorStage({ hasFinalVideo: true, hasScenesOrChapters: true, hasPendingPlan: true }),
+    "deliver",
+  );
 
   console.log("ALL_CREW_ORCHESTRATOR_CHECKS_PASSED");
 }

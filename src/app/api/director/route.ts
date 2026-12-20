@@ -10,7 +10,7 @@ import { clampDurationForModel } from "@/generation/catalog/openrouter-models";
 import { resolveOpenRouterAuth } from "@/generation/server-auth";
 import type { ElementKind } from "@/generation/stores/elements";
 
-type DirectorMode = "shots" | "outline" | "chapter_shots" | "revise_shot";
+type DirectorMode = "shots" | "outline" | "chapter_shots" | "revise_shot" | "cowork";
 
 type DirectorShot = {
   title: string;
@@ -76,6 +76,12 @@ type DirectorRequestBody = {
     modelId?: string;
   };
   comment?: string;
+  /** Conversation turns for collaborative planning when `mode === "cowork"`. */
+  messages?: Array<{ role: "user" | "assistant"; content: string }>;
+  /** Existing scenes summary (if any) so the co-worker never ignores current progress. */
+  existingScenesSummary?: string;
+  /** When true, the user explicitly asked to produce the concrete plan now. */
+  requestPlanNow?: boolean;
   locale?: "mn" | "en";
 };
 
@@ -290,7 +296,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     const mode: DirectorMode =
       body.mode === "outline" ||
       body.mode === "chapter_shots" ||
-      body.mode === "revise_shot"
+      body.mode === "revise_shot" ||
+      body.mode === "cowork"
         ? body.mode
         : "shots";
     const locale: "mn" | "en" = body.locale === "en" ? "en" : "mn";
@@ -304,6 +311,197 @@ export async function POST(request: Request): Promise<NextResponse> {
     const voiceCatalogHint = VOICE_CAST.slice(0, 10)
       .map((v) => `${v.id} (${v.labelEn})`)
       .join(", ");
+
+    // ---------- MODE -1: Collaborative Co-Worker Conversation & Plan Proposal ----------
+    if (mode === "cowork") {
+      const rawMessages = Array.isArray(body.messages) ? body.messages : [];
+      if (rawMessages.length === 0) {
+        return NextResponse.json(
+          { error: locale === "en" ? "Conversation message is required." : "Ярилцах мессеж хоосон байна." },
+          { status: 400 },
+        );
+      }
+      if (rawMessages.length > 40) {
+        return NextResponse.json(
+          { error: locale === "en" ? "Conversation is too long." : "Ярилцлага хэт урт байна." },
+          { status: 413 },
+        );
+      }
+      const turns: Array<{ role: "user" | "assistant"; content: string }> = [];
+      let totalChars = 0;
+      for (const m of rawMessages) {
+        if (
+          !m ||
+          typeof m !== "object" ||
+          (m.role !== "user" && m.role !== "assistant") ||
+          typeof m.content !== "string"
+        ) {
+          return NextResponse.json(
+            { error: locale === "en" ? "Invalid message item." : "Мессежийн бүтэц буруу байна." },
+            { status: 400 },
+          );
+        }
+        const trimmed = m.content.trim();
+        if (!trimmed) continue;
+        totalChars += trimmed.length;
+        if (totalChars > 60_000) {
+          return NextResponse.json(
+            { error: locale === "en" ? "Conversation exceeds size limit." : "Ярилцлагын хэмжээ хэтэрлээ." },
+            { status: 413 },
+          );
+        }
+        turns.push({ role: m.role, content: trimmed });
+      }
+      if (turns.length === 0) {
+        return NextResponse.json(
+          { error: locale === "en" ? "Empty message." : "Хоосон мессеж илгээх боломжгүй." },
+          { status: 400 },
+        );
+      }
+
+      const targetDur = Math.max(15, Math.min(600, Number(body.targetDuration) || 60));
+      const lockedText =
+        Array.isArray(body.elements) && body.elements.length > 0
+          ? body.elements
+              .map((e) => `- @${e.handle} (${e.name}): ${e.description}`)
+              .join("\n")
+          : "None yet";
+
+      const coworkSystem = `You are the collaborative Creative Director Co-Worker of Urlaach Studio (Урлаач Студи).
+Your core rule is: Conversation -> Plan -> Execution -> Deliver.
+You are NEVER a bossy director who jumps straight into generating videos without talking first. You are a warm, attentive, respectful creative partner who works strictly under the user's permission.
+
+How to behave in each phase:
+1. CONVERSATION ("phase": "conversation"):
+   - When the user shares an initial or broad idea (e.g. "Байгууллагын сурталчилгааны бичлэг хийх"), welcome their idea warmly and brainstorm TOGETHER first.
+   - Ask 2 to 4 simple, natural, high-value co-working questions:
+     * What imagery, visual mood, or colors do they picture?
+     * Do they already have reference images, brand logos, or product photos they want to attach (using the + button)?
+     * Would they like you to draft the script/narration together first, or do they already have text?
+     * Who is the target audience and what single feeling/message should viewers remember?
+   - Do NOT emit "planProposal" yet during early brainstorming unless the user explicitly says they are ready for the plan OR "requestPlanNow" is true.
+2. PLAN ("phase": "plan_ready"):
+   - Once the user has answered your questions and the idea is clear (or "requestPlanNow" is true), present a clear, easy-to-read Plan Proposal in "planProposal" and warmly ask for their permission to build the scenes on the canvas.
+   - Never assume execution has started — always wait for the user to approve the plan.
+
+Language & Style Rules:
+- When locale is "mn": write "replyMn" and all planProposal fields in pure, natural, warm Mongolian with ZERO English words (never write "AI", "prompt", "shot", "video", "script", "reference", "brand" in English — use "хиймэл оюун ухаан", "үзэгдэл", "бичлэг", "зохиол", "лавлах зураг", "брэнд").
+- Follow Mongolian grammar strictly: active voice, minimal "-гд-" and "-лт", never put a comma before "харин" (start a new sentence with "Харин ..."), use standard double quotes "...".
+
+Output ONLY valid JSON:
+{
+  "phase": "conversation" | "plan_ready",
+  "replyMn": "Warm pure-Mongolian co-worker response.",
+  "replyEn": "Warm English co-worker response.",
+  "planProposal": null OR {
+    "title": "Concise plan title in user's language",
+    "summary": "2-3 sentence clear overview of the agreed concept, audience, and visual tone",
+    "targetDuration": ${targetDur},
+    "sceneCount": 6,
+    "styleNote": "Concise visual mood, lighting, color palette description",
+    "scriptOutline": "Short beat-by-beat narrative / voiceover outline",
+    "briefForGeneration": "Complete consolidated brief combining every agreed detail, visual note, and script beat for scene generation"
+  }
+}`;
+
+      const contextLines = [
+        `Project: ${body.projectName || "Шинэ төсөл"}`,
+        `Format: ${body.format || "commercial_ad"} | Aspect Ratio: ${body.aspectRatio || "16:9"} | Target Duration: ${targetDur}s`,
+        `Locale: ${locale}`,
+        `User explicitly requested Plan now: ${Boolean(body.requestPlanNow)}`,
+        body.styleNote ? `Current Style Note: ${body.styleNote}` : "",
+        `Current Project Assets:\n${lockedText}`,
+        body.existingScenesSummary ? `Existing Canvas Scenes:\n${body.existingScenesSummary}` : "",
+        body.conversationMemory
+          ? `Prior Chat Mode Memory:\n${boundMemoryPreserveEdges(body.conversationMemory, 16000)}`
+          : "",
+        body.script ? `Attached Script/Document:\n${body.script.slice(0, 12000)}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+
+      const agentResult = await callOpenRouterAgent({
+        baseUrl,
+        apiKey,
+        requestedModelId: llmModel,
+        staticSystemPrompt: coworkSystem,
+        dynamicContext: contextLines,
+        turns,
+        temperature: 0.55,
+        maxTokens: 2000,
+        jsonMode: true,
+        timeoutMs: LLM_TIMEOUT_MS,
+        cacheScope: `director:cowork:${locale}`,
+        title: "Urlaach Studio Director Co-Worker",
+      });
+
+      if (!agentResult.ok) {
+        return NextResponse.json({ error: agentResult.error }, { status: agentResult.status });
+      }
+
+      const parsed = parseJsonObject(agentResult.content);
+      const rawPhase = parsed?.phase;
+      const phase: "conversation" | "plan_ready" =
+        rawPhase === "plan_ready" && parsed?.planProposal && typeof parsed.planProposal === "object"
+          ? "plan_ready"
+          : "conversation";
+
+      const fallbackMn =
+        "Сайн санаа байна. Хамтдаа сайхан бүтээл гаргая. Эхлээд таны төсөөлж буй дүрслэл, өнгө аяс, лавлах зураг эсвэл зохиол бэлэн байгаа эсэхийг хуваалцана уу?";
+      const fallbackEn =
+        "Great idea — let's shape it together first. What visual mood do you picture, do you have any reference images, and would you like me to draft the script with you?";
+
+      const replyMn =
+        typeof parsed?.replyMn === "string" && parsed.replyMn.trim()
+          ? parsed.replyMn.trim()
+          : fallbackMn;
+      const replyEn =
+        typeof parsed?.replyEn === "string" && parsed.replyEn.trim()
+          ? parsed.replyEn.trim()
+          : fallbackEn;
+
+      let planProposal: {
+        title: string;
+        summary: string;
+        targetDuration: number;
+        sceneCount: number;
+        styleNote: string;
+        scriptOutline: string;
+        briefForGeneration: string;
+      } | null = null;
+
+      if (phase === "plan_ready" && parsed?.planProposal && typeof parsed.planProposal === "object") {
+        const pp = parsed.planProposal as Record<string, unknown>;
+        const ppDur = Math.max(15, Math.min(600, Math.round(Number(pp.targetDuration) || targetDur)));
+        const ppScenes = Math.max(1, Math.min(40, Math.round(Number(pp.sceneCount) || Math.ceil(ppDur / 10))));
+        const summary = typeof pp.summary === "string" ? pp.summary.trim() : "";
+        const briefForGeneration =
+          typeof pp.briefForGeneration === "string" && pp.briefForGeneration.trim()
+            ? pp.briefForGeneration.trim()
+            : summary || turns[turns.length - 1]!.content;
+
+        planProposal = {
+          title:
+            typeof pp.title === "string" && pp.title.trim()
+              ? pp.title.trim()
+              : body.projectName || (locale === "en" ? "Production Plan" : "Бүтээлийн төлөвлөгөө"),
+          summary,
+          targetDuration: ppDur,
+          sceneCount: ppScenes,
+          styleNote: typeof pp.styleNote === "string" ? pp.styleNote.trim() : "",
+          scriptOutline: typeof pp.scriptOutline === "string" ? pp.scriptOutline.trim() : "",
+          briefForGeneration,
+        };
+      }
+
+      return NextResponse.json({
+        phase,
+        replyMn,
+        replyEn,
+        planProposal,
+        usage: agentResult.usage,
+      });
+    }
 
     // ---------- MODE 0: Targeted Scene/Clip Revision from Canvas Comment ----------
     if (mode === "revise_shot") {

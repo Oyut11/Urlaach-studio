@@ -12,7 +12,24 @@ import type { StoryboardShot } from "@/generation/stores/storyboard";
 import { AgentModelPicker } from "../agent-model-picker";
 import { AttachmentMenuButton } from "../attachment-menu-button";
 import { AudioIcon, CheckIcon, CloseIcon, ImageIcon, VideoIcon } from "../icons";
-import type { DirectorFeedItem, PermissionGate } from "./director-helpers";
+import type {
+  DirectorFeedItem,
+  DirectorPlanProposal,
+  DirectorWorkflowStage,
+  PermissionGate,
+} from "./director-helpers";
+
+const STAGE_STEPS: ReadonlyArray<{
+  id: DirectorWorkflowStage;
+  num: number;
+  mn: string;
+  en: string;
+}> = [
+  { id: "conversation", num: 1, mn: "Ярилцлага", en: "Talk" },
+  { id: "plan", num: 2, mn: "Төлөвлөгөө", en: "Plan" },
+  { id: "execution", num: 3, mn: "Гүйцэтгэл", en: "Execute" },
+  { id: "deliver", num: 4, mn: "Хүлээлгэх", en: "Deliver" },
+];
 
 const DURATION_PRESETS = [
   { sec: 15, mn: "15с", en: "15s" },
@@ -26,8 +43,12 @@ const DURATION_PRESETS = [
 export function DirectorAgentPane(props: {
   mn: boolean;
   isBusy: boolean;
+  workflowStage: DirectorWorkflowStage;
+  hasScenes: boolean;
   targetDuration: number;
   onTargetDurationChange: (sec: number) => void;
+  onRequestPlanNow: () => void;
+  onApprovePlan: (plan: DirectorPlanProposal) => void;
   crewStage: CrewStage;
   progress: CrewProgress | null;
   onDismissProgress: () => void;
@@ -70,8 +91,12 @@ export function DirectorAgentPane(props: {
   const {
     mn,
     isBusy,
+    workflowStage,
+    hasScenes,
     targetDuration,
     onTargetDurationChange,
+    onRequestPlanNow,
+    onApprovePlan,
     crewStage,
     progress,
     onDismissProgress,
@@ -125,6 +150,26 @@ export function DirectorAgentPane(props: {
         </div>
       </div>
 
+      {/* 4-Stage Co-Working Flow Indicator: Conversation -> Plan -> Execution -> Deliver */}
+      <div className="ds-stage-bar" role="status" aria-label={mn ? "Ажлын үе шат" : "Workflow stage"}>
+        {STAGE_STEPS.map((st, idx) => {
+          const curIdx = STAGE_STEPS.findIndex((x) => x.id === workflowStage);
+          const isDone = idx < curIdx;
+          const isActive = idx === curIdx;
+          return (
+            <span
+              key={st.id}
+              className="ds-stage-step"
+              data-active={isActive}
+              data-done={isDone}
+            >
+              <span className="ds-stage-num">{isDone ? "✓" : st.num}</span>
+              <span>{mn ? st.mn : st.en}</span>
+            </span>
+          );
+        })}
+      </div>
+
       {/* Subagent Crew Compact Controls */}
       <div className="ds-crew-panel">
         <div className="ds-model-row">
@@ -170,57 +215,70 @@ export function DirectorAgentPane(props: {
           </div>
         </div>
 
-        <div className="ds-crew-btns">
-          <button
-            type="button"
-            className="ds-step-btn"
-            disabled={isBusy || stats.pendingVoice === 0}
-            onClick={onRunVoice}
-          >
-            <AudioIcon size={12} />
-            <span>
-              {mn ? "1. Дуу хоолой" : "1. Voice"} ({stats.voiced}/{stats.voiceTotal})
-            </span>
-          </button>
-
-          <button
-            type="button"
-            className="ds-step-btn"
-            disabled={isBusy || stats.pendingKeyframes === 0}
-            onClick={onRunKeyframes}
-          >
-            <ImageIcon size={12} />
-            <span>
-              {mn ? "2. Гол зураг" : "2. Keyframes"} ({stats.keyframes}/{visibleShots.length})
-            </span>
-          </button>
-
-          {stats.unapproved > 0 && (
+        {hasScenes ? (
+          <div className="ds-crew-btns">
             <button
               type="button"
-              className="ds-step-btn ds-step-approve"
-              disabled={isBusy}
-              onClick={onApproveAllKeyframes}
+              className="ds-step-btn"
+              disabled={isBusy || stats.pendingVoice === 0}
+              onClick={onRunVoice}
             >
-              <CheckIcon size={12} />
+              <AudioIcon size={12} />
               <span>
-                {mn ? `Батлах (${stats.unapproved})` : `Approve (${stats.unapproved})`}
+                {mn ? "1. Дуу хоолой" : "1. Voice"} ({stats.voiced}/{stats.voiceTotal})
               </span>
             </button>
-          )}
 
+            <button
+              type="button"
+              className="ds-step-btn"
+              disabled={isBusy || stats.pendingKeyframes === 0}
+              onClick={onRunKeyframes}
+            >
+              <ImageIcon size={12} />
+              <span>
+                {mn ? "2. Гол зураг" : "2. Keyframes"} ({stats.keyframes}/{visibleShots.length})
+              </span>
+            </button>
+
+            {stats.unapproved > 0 && (
+              <button
+                type="button"
+                className="ds-step-btn ds-step-approve"
+                disabled={isBusy}
+                onClick={onApproveAllKeyframes}
+              >
+                <CheckIcon size={12} />
+                <span>
+                  {mn ? `Батлах (${stats.unapproved})` : `Approve (${stats.unapproved})`}
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="ds-step-btn ds-step-primary"
+              disabled={isBusy || stats.approvedReady === 0}
+              onClick={onRunVideos}
+            >
+              <VideoIcon size={12} />
+              <span>
+                {mn ? "3. Видео" : "3. Videos"} ({stats.videos}/{visibleShots.length})
+              </span>
+            </button>
+          </div>
+        ) : (
           <button
             type="button"
-            className="ds-step-btn ds-step-primary"
-            disabled={isBusy || stats.approvedReady === 0}
-            onClick={onRunVideos}
+            className="ds-step-btn ds-step-plan-cta"
+            disabled={isBusy || feed.length < 2}
+            onClick={onRequestPlanNow}
           >
-            <VideoIcon size={12} />
             <span>
-              {mn ? "3. Видео" : "3. Videos"} ({stats.videos}/{visibleShots.length})
+              {mn ? "Ярилцлагаа нэгтгэж төлөвлөгөө гаргах" : "Draft Production Plan"}
             </span>
           </button>
-        </div>
+        )}
 
         {/* Live Progress Bar */}
         {progress &&
@@ -349,7 +407,44 @@ export function DirectorAgentPane(props: {
         {feed.map((msg) => (
           <div key={msg.id} className="ds-msg" data-role={msg.role}>
             {msg.shotTitle && <span className="ds-msg-tag">{msg.shotTitle}</span>}
-            <p>{msg.text}</p>
+            <p className="ds-msg-text">{msg.text}</p>
+            {msg.planProposal && (
+              <div className="ds-plan-card">
+                <div className="ds-plan-card-head">
+                  <strong>{msg.planProposal.title}</strong>
+                  <span className="ds-plan-meta">
+                    {msg.planProposal.sceneCount} {mn ? "үзэгдэл" : "scenes"} ·{" "}
+                    {msg.planProposal.targetDuration >= 60
+                      ? `${Math.round(msg.planProposal.targetDuration / 60)} ${mn ? "мин" : "min"}`
+                      : `${msg.planProposal.targetDuration}${mn ? "с" : "s"}`}
+                  </span>
+                </div>
+                {msg.planProposal.summary && (
+                  <p className="ds-plan-summary">{msg.planProposal.summary}</p>
+                )}
+                {msg.planProposal.styleNote && (
+                  <p className="ds-plan-detail">
+                    <strong>{mn ? "Дүрслэл:" : "Visuals:"}</strong> {msg.planProposal.styleNote}
+                  </p>
+                )}
+                {msg.planProposal.scriptOutline && (
+                  <p className="ds-plan-detail">
+                    <strong>{mn ? "Зохиол:" : "Script:"}</strong> {msg.planProposal.scriptOutline}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className="ds-plan-approve-btn"
+                  disabled={isBusy}
+                  onClick={() => onApprovePlan(msg.planProposal!)}
+                >
+                  <CheckIcon size={12} />
+                  <span>
+                    {mn ? "Төлөвлөгөөг батлах — Үзэгдэл үүсгэх" : "Approve Plan — Build Scenes"}
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
         ))}
       </div>

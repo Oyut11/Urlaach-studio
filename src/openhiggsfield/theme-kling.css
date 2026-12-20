@@ -3498,6 +3498,138 @@
   cursor: not-allowed;
 }
 
+/* 4-Stage Co-Working Flow Bar & Plan Approval Card */
+.ds-stage-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 7px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.ds-stage-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 4px;
+  border-radius: 7px;
+  font-size: 10px;
+  color: #6b7280;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ds-stage-num {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.08);
+  color: #9ca3af;
+  flex-shrink: 0;
+}
+
+.ds-stage-step[data-active="true"] {
+  background: rgba(196, 114, 52, 0.16);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.ds-stage-step[data-active="true"] .ds-stage-num {
+  background: var(--accent-strong);
+  color: #ffffff;
+}
+
+.ds-stage-step[data-done="true"] {
+  color: #d1d5db;
+}
+
+.ds-stage-step[data-done="true"] .ds-stage-num {
+  background: #ffffff;
+  color: #111111;
+}
+
+.ds-step-plan-cta {
+  width: 100%;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.ds-msg-text {
+  white-space: pre-wrap;
+}
+
+.ds-plan-card {
+  margin-top: 8px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: #171412;
+  border: 1px solid rgba(196, 114, 52, 0.5);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ds-plan-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  color: #ffffff;
+}
+
+.ds-plan-meta {
+  font-size: 10.5px;
+  color: var(--accent-strong);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ds-plan-summary,
+.ds-plan-detail {
+  margin: 0;
+  font-size: 11px;
+  color: #d1d5db;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.ds-plan-approve-btn {
+  margin-top: 4px;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--accent-solid);
+  border: 1px solid var(--accent-strong);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.ds-plan-approve-btn:hover:not(:disabled) {
+  background: var(--accent-strong);
+}
+
+.ds-plan-approve-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .ds-crew-btns {
   display: grid;
   grid-template-columns: 1fr 1fr;

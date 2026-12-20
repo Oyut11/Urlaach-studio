@@ -1,13 +1,37 @@
 import type { ElementKind } from "@/generation/stores/elements";
 import type { StoryboardShot } from "@/generation/stores/storyboard";
 
+export type DirectorWorkflowStage = "conversation" | "plan" | "execution" | "deliver";
+
+export type DirectorPlanProposal = {
+  title: string;
+  summary: string;
+  targetDuration: number;
+  sceneCount: number;
+  styleNote: string;
+  scriptOutline: string;
+  briefForGeneration: string;
+};
+
 export type DirectorFeedItem = {
   id: string;
   role: "agent" | "user";
   text: string;
   shotTitle?: string;
+  planProposal?: DirectorPlanProposal | null;
   ts: number;
 };
+
+export function deriveDirectorStage(params: {
+  hasFinalVideo: boolean;
+  hasScenesOrChapters: boolean;
+  hasPendingPlan: boolean;
+}): DirectorWorkflowStage {
+  if (params.hasFinalVideo) return "deliver";
+  if (params.hasScenesOrChapters) return "execution";
+  if (params.hasPendingPlan) return "plan";
+  return "conversation";
+}
 
 export type PermissionGate = {
   kind: "image" | "video";

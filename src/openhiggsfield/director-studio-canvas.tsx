@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   DEFAULT_MASTER_SETTINGS,
@@ -22,8 +22,10 @@ import { DirectorAgentPane } from "./director/director-agent-pane";
 import {
   VISUAL_ELEMENT_KINDS,
   buildShotRevisionPatch,
+  deriveDirectorStage,
   formatClock,
   type DirectorFeedItem,
+  type DirectorPlanProposal,
 } from "./director/director-helpers";
 import { ProjectVaultPane } from "./director/project-vault-pane";
 import { SceneCommentDock } from "./director/scene-comment-dock";
@@ -36,6 +38,14 @@ export function DirectorStudioCanvas(props: {
   latestMasterUrl: string | null;
   assembling: boolean;
   expandingChapterId: string | null;
+  initialIdea?: {
+    id: string;
+    prompt: string;
+    script?: string;
+    targetDuration: number;
+    conversationMemory?: string;
+  } | null;
+  onConsumeInitialIdea?: () => void;
   onStartDirector: (
     prompt: string,
     format?: ContentFormat,
@@ -58,6 +68,9 @@ export function DirectorStudioCanvas(props: {
     latestMasterUrl,
     assembling,
     expandingChapterId,
+    initialIdea,
+    onConsumeInitialIdea,
+    onStartDirector,
     onExpandChapter,
     onAssembleChapter,
     onAssembleFinal,
@@ -159,7 +172,12 @@ export function DirectorStudioCanvas(props: {
     },
   ]);
 
-  function pushFeed(role: "agent" | "user", text: string, shotTitle?: string) {
+  function pushFeed(
+    role: "agent" | "user",
+    text: string,
+    shotTitle?: string,
+    planProposal?: DirectorPlanProposal | null,
+  ) {
     setFeed((prev) => [
       ...prev.slice(-24),
       {
@@ -167,10 +185,15 @@ export function DirectorStudioCanvas(props: {
         role,
         text,
         shotTitle,
+        ...(planProposal ? { planProposal } : {}),
         ts: Date.now(),
       },
     ]);
   }
+
+  const consumedIdeaRef = useRef<string | null>(null);
+  const feedRef = useRef(feed);
+  feedRef.current = feed;
 
   const crew = useDirectorCrew({
     projectId: project.id,
@@ -314,76 +337,173 @@ export function DirectorStudioCanvas(props: {
     }
   }
 
+  const sendCoworkTurn = useCallback(
+    async (opts: {
+      userText: string;
+      scriptText?: string;
+      conversationMemory?: string;
+      targetDurationOverride?: number;
+      requestPlanNow?: boolean;
+    }) => {
+      const clean = opts.userText.trim();
+      if (!clean) return;
+      setConsulting(true);
+      pushFeed("user", clean);
+
+      try {
+        const sceneListSummary = orderedAllShots
+          .slice(0, 20)
+          .map((s, i) => `${i + 1}. ${s.title} (${s.duration}с)`)
+          .join(", ");
+
+        const priorTurns = feedRef.current
+          .filter((m) => m.id !== "welcome")
+          .slice(-10)
+          .map((m) => ({
+            role: m.role === "user" ? ("user" as const) : ("assistant" as const),
+            content: m.text,
+          }));
+
+        const res = await fetch("/api/director", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode: "cowork",
+            agentModelId,
+            locale,
+            projectName: project.name,
+            format: project.format,
+            aspectRatio: project.aspectRatio,
+            targetDuration: opts.targetDurationOverride ?? project.targetDuration,
+            styleNote: worldLock.styleNote,
+            elements: projectElements.map((e) => ({
+              kind: e.kind,
+              name: e.name,
+              handle: e.handle,
+              description: e.description,
+            })),
+            existingScenesSummary: sceneListSummary || undefined,
+            conversationMemory: opts.conversationMemory,
+            script: opts.scriptText,
+            requestPlanNow: Boolean(opts.requestPlanNow),
+            messages: [...priorTurns, { role: "user" as const, content: clean }],
+          }),
+        });
+
+        const data = (await res.json().catch(() => null)) as {
+          phase?: "conversation" | "plan_ready";
+          replyMn?: string;
+          replyEn?: string;
+          planProposal?: DirectorPlanProposal | null;
+          error?: string;
+        } | null;
+
+        if (!res.ok || (!data?.replyMn && !data?.replyEn)) {
+          throw new Error(
+            data?.error || (mn ? "Найруулагч хариу өгч чадсангүй." : "Director Agent could not reply."),
+          );
+        }
+
+        const reply = mn
+          ? data.replyMn || data.replyEn || ""
+          : data.replyEn || data.replyMn || "";
+        pushFeed("agent", reply, undefined, data.planProposal ?? null);
+      } catch (err) {
+        pushFeed(
+          "agent",
+          err instanceof Error ? err.message : mn ? "Холболтын алдаа гарлаа." : "Request failed.",
+        );
+      } finally {
+        setConsulting(false);
+      }
+    },
+    [
+      agentModelId,
+      locale,
+      mn,
+      orderedAllShots,
+      project.aspectRatio,
+      project.format,
+      project.name,
+      project.targetDuration,
+      projectElements,
+      worldLock.styleNote,
+    ],
+  );
+
+  useEffect(() => {
+    if (!initialIdea || consumedIdeaRef.current === initialIdea.id) return;
+    consumedIdeaRef.current = initialIdea.id;
+    onConsumeInitialIdea?.();
+    void sendCoworkTurn({
+      userText: initialIdea.prompt,
+      scriptText: initialIdea.script,
+      conversationMemory: initialIdea.conversationMemory,
+      targetDurationOverride: initialIdea.targetDuration,
+    });
+  }, [initialIdea, onConsumeInitialIdea, sendCoworkTurn]);
+
+  /**
+   * Explicit user permission gate: ONLY called when the user clicks
+   * "Төлөвлөгөөг батлах — Үзэгдэл үүсгэх" on a Plan Proposal card.
+   */
+  async function handleApprovePlan(plan: DirectorPlanProposal) {
+    if (directing || consulting) return;
+    updateActiveProject({
+      targetDuration: plan.targetDuration,
+      concept: plan.briefForGeneration,
+    });
+    const transcriptMemory = feedRef.current
+      .filter((m) => m.id !== "welcome")
+      .map((m) => `${m.role === "user" ? "User" : "Director"}: ${m.text}`)
+      .join("\n");
+
+    pushFeed(
+      "agent",
+      mn
+        ? "Төлөвлөгөө батлагдлаа. Одоо голын самбар дээр үзэгдлүүдийг эмх цэгцтэй бэлтгэж байна..."
+        : "Plan approved. Organizing your scenes on the center canvas now...",
+    );
+
+    await onStartDirector(plan.briefForGeneration, project.format, {
+      targetDuration: plan.targetDuration,
+      uploadedScript: plan.scriptOutline || undefined,
+      conversationMemory: transcriptMemory || undefined,
+      stayInDirector: true,
+    });
+  }
+
   /**
    * Non-destructive sidebar input:
    * - If a scene is selected, edits ONLY that exact scene via `revise_shot`.
-   * - If no scene is selected, consults the Director Agent via `/api/chat` without ever
-   *   wiping or replacing existing shots/clips.
+   * - If no scene is selected, brainstorms and plans with the user via `mode: "cowork"`
+   *   without ever wiping or auto-generating scenes/videos.
    */
   async function handleAgentSidebarSend() {
     const clean = agentInput.trim();
     if (!clean || consulting || revisingShot) return;
-    const attachmentContext = attachedFile?.text
-      ? `\n\n[Хавсаргасан файл: ${attachedFile.name}]\n${attachedFile.text.slice(0, 6000)}`
-      : attachedFile
-        ? `\n\n[Хавсаргасан медиа: ${attachedFile.name}]`
+    const scriptText = attachedFile?.text;
+    const mediaNote =
+      attachedFile && !attachedFile.text
+        ? mn
+          ? `\n[Хавсаргасан медиа: ${attachedFile.name}]`
+          : `\n[Attached media: ${attachedFile.name}]`
         : "";
     setAgentInput("");
     setAttachedFile(null);
 
     if (selectedShot) {
+      const attachmentContext = scriptText
+        ? `\n\n[Хавсаргасан файл: ${attachedFile?.name}]\n${scriptText.slice(0, 6000)}`
+        : mediaNote;
       await submitShotComment(selectedShot, `${clean}${attachmentContext}`.trim());
       return;
     }
 
-    setConsulting(true);
-    pushFeed("user", clean);
-    try {
-      const sceneListSummary = orderedAllShots
-        .slice(0, 20)
-        .map((s, i) => `${i + 1}. ${s.title} (${s.duration}с)`)
-        .join(", ");
-      const projectContextText = [
-        `Төсөл: ${project.name}`,
-        `Төрөл: ${project.format} · Харьцаа: ${project.aspectRatio} · Зорилтот урт: ${project.targetDuration}с`,
-        project.concept ? `Ерөнхий санаа: ${project.concept}` : "",
-        sceneListSummary ? `Одоо байгаа үзэгдлүүд: ${sceneListSummary}` : "",
-        attachmentContext.trim(),
-      ]
-        .filter(Boolean)
-        .join("\n");
-
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          agentModelId,
-          locale,
-          projectContext: projectContextText,
-          messages: [
-            ...feed.slice(-6).map((m) => ({
-              role: m.role === "user" ? ("user" as const) : ("assistant" as const),
-              content: m.text,
-            })),
-            { role: "user" as const, content: clean },
-          ],
-        }),
-      });
-      const data = (await res.json().catch(() => null)) as { reply?: string; error?: string } | null;
-      if (!res.ok || !data?.reply) {
-        throw new Error(
-          data?.error || (mn ? "Найруулагч хариу өгч чадсангүй." : "Director Agent could not reply."),
-        );
-      }
-      pushFeed("agent", data.reply);
-    } catch (err) {
-      pushFeed(
-        "agent",
-        err instanceof Error ? err.message : mn ? "Холболтын алдаа гарлаа." : "Request failed.",
-      );
-    } finally {
-      setConsulting(false);
-    }
+    await sendCoworkTurn({
+      userText: `${clean}${mediaNote}`.trim(),
+      scriptText,
+    });
   }
 
   const isBusy = crew.crewStage !== "idle" || directing || revisingShot || consulting;
@@ -407,6 +527,17 @@ export function DirectorStudioCanvas(props: {
   const vaultOpen =
     vaultPref === "open" ? true : vaultPref === "closed" ? false : hasVaultContent;
   const totalVaultCount = projectElements.length + projectRenderedClips.length;
+
+  const hasPendingPlan = useMemo(
+    () => feed.some((m) => Boolean(m.planProposal)),
+    [feed],
+  );
+  const hasScenesOrChapters = orderedAllShots.length > 0 || chapters.length > 0;
+  const workflowStage = deriveDirectorStage({
+    hasFinalVideo: Boolean(finalVideoUrl),
+    hasScenesOrChapters,
+    hasPendingPlan,
+  });
 
   const canAssemble = isChapterMode
     ? chapters.some((c) => Boolean(c.chapterVideoUrl)) || projectRenderedClips.length > 0
@@ -621,21 +752,24 @@ export function DirectorStudioCanvas(props: {
               <div className="ds-slate-icon">
                 <VideoIcon size={28} />
               </div>
-              <h3>{mn ? "Үзэгдлийн самбар хоосон байна" : "Your Director Canvas is ready"}</h3>
+              <h3>
+                {workflowStage === "plan"
+                  ? mn
+                    ? "Төлөвлөгөө бэлэн боллоо — таны зөвшөөрлийг хүлээж байна"
+                    : "Plan ready — awaiting your approval"
+                  : mn
+                    ? "Эхлээд хамтран ярилцаж, төлөвлөе"
+                    : "Let's talk and plan together first"}
+              </h3>
               <p>
-                {mn
-                  ? "Баруун талын найруулагчаас санаагаа эхлүүлэх эсвэл дээрх \"Шинэ\" товчоор видео зохиолоо төлөвлөөрэй."
-                  : "Start your video concept from the Director Agent on the right or click New."}
+                {workflowStage === "plan"
+                  ? mn
+                    ? "Баруун талын төлөвлөгөөтэй танилцаад \"Төлөвлөгөөг батлах\" товч дарснаар үзэгдлүүд энд эмх цэгцтэй үүснэ."
+                    : "Review the plan on the right and click Approve Plan to organize your scenes here."
+                  : mn
+                    ? "Баруун талын найруулагчтай дүрслэл, лавлах зураг, зохиолоо хамт ярилцаж тохиролцоно уу. Та зөвшөөрөөгүй байхад ямар ч бичлэг автоматаар үүсэхгүй."
+                    : "Brainstorm visuals, reference photos, and script with your Director Co-Worker on the right. Nothing generates until you approve the plan."}
               </p>
-              {onBackToPrompt && (
-                <button
-                  type="button"
-                  className="ds-assemble-btn"
-                  onClick={onBackToPrompt}
-                >
-                  {mn ? "Шинэ санаа бичих" : "Write New Concept"}
-                </button>
-              )}
             </div>
           ) : (
             <div
@@ -783,8 +917,19 @@ export function DirectorStudioCanvas(props: {
         <DirectorAgentPane
           mn={mn}
           isBusy={isBusy}
+          workflowStage={workflowStage}
+          hasScenes={hasScenesOrChapters}
           targetDuration={project.targetDuration}
           onTargetDurationChange={(sec) => updateActiveProject({ targetDuration: sec })}
+          onRequestPlanNow={() =>
+            void sendCoworkTurn({
+              userText: mn
+                ? "Бидний ярилцсан санаануудыг нэгтгээд бүтээлийн тодорхой төлөвлөгөө гаргаж өгнө үү."
+                : "Please summarize what we discussed into a concrete production plan.",
+              requestPlanNow: true,
+            })
+          }
+          onApprovePlan={(plan) => void handleApprovePlan(plan)}
           crewStage={crew.crewStage}
           progress={crew.progress}
           onDismissProgress={() => crew.setProgress(null)}

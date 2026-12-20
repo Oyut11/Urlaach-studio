@@ -208,6 +208,13 @@ export function DirectorModeView({
   const projectChapters = useChapters((s) => s.chaptersByProject[project.id] ?? EMPTY_CHAPTERS);
   const [showBriefHero, setShowBriefHero] = useState(false);
   const [forceCanvas, setForceCanvas] = useState(false);
+  const [pendingIdea, setPendingIdea] = useState<{
+    id: string;
+    prompt: string;
+    script?: string;
+    targetDuration: number;
+    conversationMemory?: string;
+  } | null>(null);
 
   const directorMemory = useAgentHandoff((s) => s.directorMemory);
 
@@ -229,21 +236,28 @@ export function DirectorModeView({
     DIRECTOR_DURATIONS.find((d) => d.sec === targetDur)?.[mn ? "labelMn" : "labelEn"] ??
     `${targetDur}${mn ? "с" : "s"}`;
 
-  async function handleSubmit() {
+  function handleSubmit() {
     const clean =
       prompt.trim() ||
       directorMemory?.briefSummary?.trim() ||
       attachedScript?.text.slice(0, 600).trim() ||
       "";
     if (!clean || directing) return;
-    updateActiveProject({ targetDuration: targetDur });
-    const conversationMemory = formatMemoryForDirector(directorMemory);
-    await onStartDirector(clean, directorMemory?.suggestedFormat ?? project.format, {
+    updateActiveProject({
       targetDuration: targetDur,
-      uploadedScript: attachedScript?.text || undefined,
-      conversationMemory: conversationMemory || undefined,
-      stayInDirector: true,
+      concept: clean,
+      ...(directorMemory?.suggestedFormat ? { format: directorMemory.suggestedFormat } : {}),
     });
+    const conversationMemory = formatMemoryForDirector(directorMemory) || undefined;
+    // Never auto-generate scenes/videos on initial idea submit — enter Conversation -> Plan first!
+    setPendingIdea({
+      id: `idea-${Date.now().toString(36)}`,
+      prompt: clean,
+      script: attachedScript?.text || undefined,
+      targetDuration: targetDur,
+      conversationMemory,
+    });
+    setForceCanvas(true);
     setShowBriefHero(false);
   }
 
@@ -300,6 +314,8 @@ export function DirectorModeView({
         latestMasterUrl={latestMasterUrl}
         assembling={assembling}
         expandingChapterId={expandingChapterId}
+        initialIdea={pendingIdea}
+        onConsumeInitialIdea={() => setPendingIdea(null)}
         onStartDirector={onStartDirector}
         onExpandChapter={onExpandChapter}
         onAssembleChapter={onAssembleChapter}
