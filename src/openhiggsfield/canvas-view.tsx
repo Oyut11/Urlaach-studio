@@ -6,8 +6,18 @@ import { auditMongolianLine, checkSyllableFit } from "@/audio/mongolian-guard";
 import { ACTING_STATES, VOICE_CAST } from "@/audio/voice-cast";
 import { estimateGenerationCostUsd, formatUsd } from "@/generation/pricing";
 import { useActive } from "@/generation/stores/active";
-import { useElements, type ElementKind } from "@/generation/stores/elements";
-import { useVideoMedia } from "@/generation/stores/media";
+import {
+  DEFAULT_MASTER_SETTINGS,
+  DEFAULT_WORLD_LOCK,
+  EMPTY_CHAPTERS,
+  deriveChapterStatus,
+  useChapters,
+  type MasterTransition,
+  type ProjectChapter,
+} from "@/generation/stores/chapters";
+import { resolveScopedElements } from "@/generation/stores/cinema";
+import { useElements, type ElementKind, type StudioElement } from "@/generation/stores/elements";
+import { useImageMedia, useVideoMedia } from "@/generation/stores/media";
 import { useActiveProject, useProjects } from "@/generation/stores/projects";
 import { useImagePrompt, useVideoPrompt } from "@/generation/stores/prompt";
 import { EMPTY_SHOTS, useStoryboard, type StoryboardShot } from "@/generation/stores/storyboard";
@@ -18,8 +28,10 @@ import { useLocale, useT } from "@/i18n";
 import { computeCanvasWires, getShotStage, type WirePath } from "./canvas/canvas-wires";
 import { StarterTemplates, type StarterTemplate } from "./canvas/starter-templates";
 import { useCanvasGestures } from "./canvas/use-canvas-gestures";
+import { ChapterStrip } from "./chapter-strip";
 import { saveFile } from "./download";
 import type { RunRecord } from "./history";
+import { WorldLockPanel } from "./world-lock-panel";
 
 function SvgIcon({ d, size = 13 }: { d: string; size?: number }) {
   return (
@@ -78,7 +90,12 @@ export function CanvasView({
   history,
   latestMasterUrl,
   assembling,
+  expandingChapterId,
+  stitchingMaster,
   onAssemble,
+  onAssembleChapter,
+  onExpandChapter,
+  onStitchMaster,
   onExportManifest,
   onScanStatus,
   onOpenGallery,
@@ -86,7 +103,12 @@ export function CanvasView({
   history: RunRecord[];
   latestMasterUrl: string | null;
   assembling: boolean;
+  expandingChapterId: string | null;
+  stitchingMaster: boolean;
   onAssemble: () => void;
+  onAssembleChapter: (chapterId: string) => void;
+  onExpandChapter: (chapterId: string) => void;
+  onStitchMaster: () => void;
   onExportManifest: () => void;
   onScanStatus: (phase: UploadScanPhase) => void;
   onOpenGallery: () => void;
@@ -98,12 +120,61 @@ export function CanvasView({
 
   const elements = useElements((s) => s.elements);
   const addElement = useElements((s) => s.addElement);
+  const updateElement = useElements((s) => s.updateElement);
 
-  const shots = useStoryboard((s) => s.shotsByProject[project.id] ?? EMPTY_SHOTS);
+  const allShots = useStoryboard((s) => s.shotsByProject[project.id] ?? EMPTY_SHOTS);
   const addShot = useStoryboard((s) => s.addShot);
   const updateShot = useStoryboard((s) => s.updateShot);
   const removeShot = useStoryboard((s) => s.removeShot);
   const setShots = useStoryboard((s) => s.setShots);
+  const setChapterShots = useStoryboard((s) => s.setChapterShots);
+
+  const chapters = useChapters((s) => s.chaptersByProject[project.id] ?? EMPTY_CHAPTERS);
+  const activeChapterId = useChapters((s) => s.activeChapterByProject[project.id] ?? null);
+  const worldLock = useChapters((s) => s.worldLockByProject[project.id] ?? DEFAULT_WORLD_LOCK);
+  const masterSettings = useChapters(
+    (s) => s.masterSettingsByProject[project.id] ?? DEFAULT_MASTER_SETTINGS,
+  );
+  const setActiveChapter = useChapters((s) => s.setActiveChapter);
+  const addChapter = useChapters((s) => s.addChapter);
+  const updateChapter = useChapters((s) => s.updateChapter);
+  const removeChapter = useChapters((s) => s.removeChapter);
+  const reorderChapter = useChapters((s) => s.reorderChapter);
+  const patchWorldLock = useChapters((s) => s.patchWorldLock);
+  const attachElementToWorld = useChapters((s) => s.attachElementToWorld);
+  const detachElementFromWorld = useChapters((s) => s.detachElementFromWorld);
+  const setMasterSettings = useChapters((s) => s.setMasterSettings);
+
+  const isChapterMode = chapters.length > 0;
+  const activeChapter: ProjectChapter | null = useMemo(() => {
+    if (!isChapterMode) return null;
+    return chapters.find((c) => c.id === activeChapterId) ?? chapters[0] ?? null;
+  }, [activeChapterId, chapters, isChapterMode]);
+
+  const shots = useMemo(() => {
+    if (!isChapterMode || !activeChapter) return allShots;
+    return allShots.filter((s) => s.chapterId === activeChapter.id);
+  }, [activeChapter, allShots, isChapterMode]);
+
+  const worldElements = useMemo(() => {
+    if (!isChapterMode) return elements;
+    if (worldLock.elementIds.length > 0) {
+      const idSet = new Set(worldLock.elementIds);
+      return elements.filter((e) => idSet.has(e.id));
+    }
+    const scoped = elements.filter((e) => !e.projectId || e.projectId === project.id);
+    return scoped.length > 0 ? scoped : elements;
+  }, [elements, isChapterMode, project.id, worldLock.elementIds]);
+
+  const visibleElements = useMemo(() => {
+    if (!isChapterMode || !activeChapter) return elements;
+    return resolveScopedElements(worldElements, activeChapter.index);
+  }, [activeChapter, elements, isChapterMode, worldElements]);
+
+  const [worldPanelOverride, setWorldPanelOverride] = useState<boolean | null>(null);
+  const [masterPanelOpen, setMasterPanelOpen] = useState(false);
+  const worldOpen =
+    isChapterMode && !masterPanelOpen && (worldPanelOverride !== null ? worldPanelOverride : !worldLock.locked);
 
   const advancedMode = useWorkspace((s) => s.advancedMode);
   const setPendingShotLink = useWorkspace((s) => s.setPendingShotLink);
@@ -115,6 +186,7 @@ export function CanvasView({
   const imgPrompt = useImagePrompt((s) => s.text);
   const setVideoPrompt = useVideoPrompt((s) => s.setText);
   const vidPrompt = useVideoPrompt((s) => s.text);
+  const addImageMedia = useImageMedia((s) => s.add);
   const addVideoMedia = useVideoMedia((s) => s.add);
 
   const {
@@ -156,12 +228,12 @@ export function CanvasView({
       computeCanvasWires({
         stage: stageRef.current,
         zoom: canvasView.zoom,
-        elements,
+        elements: visibleElements,
         shots,
         selectedHandle,
       }),
     );
-  }, [canvasView.zoom, elements, selectedHandle, shots]);
+  }, [canvasView.zoom, visibleElements, selectedHandle, shots]);
 
   useLayoutEffect(() => {
     recomputeWires();
@@ -217,19 +289,42 @@ export function CanvasView({
   function handleSaveElement(e: React.FormEvent) {
     e.preventDefault();
     if (!elName.trim()) return;
-    addElement({
+    const created = addElement({
       kind: elKind,
       name: elName.trim(),
       handle: elHandle.trim() || elName.trim(),
       description: elDesc.trim(),
       imageUrl: elImg,
+      ...(isChapterMode && activeChapter
+        ? {
+            projectId: project.id,
+            locked: worldLock.locked,
+            ...(activeChapter.index > 0 ? { startChapterIndex: activeChapter.index } : {}),
+          }
+        : {}),
     });
+    if (isChapterMode) {
+      attachElementToWorld(project.id, created.id);
+    }
     setElName("");
     setElHandle("");
     setElDesc("");
     setElImg(undefined);
     setAddingElement(false);
   }
+
+  const prevChapterLastKeyframe = useMemo(() => {
+    if (!isChapterMode || !activeChapter || activeChapter.index === 0 || !activeChapter.continuityFromPrev) {
+      return null;
+    }
+    const prevChapter = chapters[activeChapter.index - 1];
+    if (!prevChapter) return null;
+    const prevShots = allShots.filter((s) => s.chapterId === prevChapter.id);
+    for (let i = prevShots.length - 1; i >= 0; i--) {
+      if (prevShots[i]?.keyframeUrl) return prevShots[i]!.keyframeUrl!;
+    }
+    return null;
+  }, [activeChapter, allShots, chapters, isChapterMode]);
 
   async function uploadSafe(file: File): Promise<string | null> {
     try {
@@ -240,7 +335,7 @@ export function CanvasView({
     }
   }
 
-  function launchKeyframeForShot(shot: StoryboardShot) {
+  function launchKeyframeForShot(shot: StoryboardShot, shotIdx?: number) {
     setSelectedShotId(shot.id);
     setPendingShotLink({
       projectId: project.id,
@@ -254,6 +349,13 @@ export function CanvasView({
       // keep current image model
     }
     setImagePrompt(shot.prompt);
+    if (shotIdx === 0 && prevChapterLastKeyframe) {
+      addImageMedia({
+        id: `prev-ch-anchor-${shot.id}`,
+        url: prevChapterLastKeyframe,
+        role: "reference",
+      });
+    }
     document.querySelector<HTMLTextAreaElement>(".us-prompt-input")?.focus();
   }
 
@@ -278,13 +380,46 @@ export function CanvasView({
     document.querySelector<HTMLTextAreaElement>(".us-prompt-input")?.focus();
   }
 
+  function generateRefImageForElement(el: StudioElement) {
+    setPendingShotLink(null);
+    try {
+      setModel("seedream-5.5");
+    } catch {
+      // keep current image model
+    }
+    const base = [el.name, el.description, worldLock.styleNote].filter(Boolean).join(". ");
+    setImagePrompt(`${base}. Clean reference sheet, zero text, zero watermarks.`);
+    document.querySelector<HTMLTextAreaElement>(".us-prompt-input")?.focus();
+  }
+
+  function handleLockAndStart() {
+    for (const el of worldElements) {
+      updateElement(el.id, { locked: true });
+    }
+    const firstChapter = chapters[0];
+    patchWorldLock(project.id, {
+      locked: true,
+      lockedAt: Date.now(),
+      elementIds: worldElements.map((e) => e.id),
+    });
+    setWorldPanelOverride(false);
+    setMasterPanelOpen(false);
+    if (firstChapter) {
+      setActiveChapter(project.id, firstChapter.id);
+    }
+  }
+
   function moveShot(idx: number, dir: -1 | 1) {
     const target = idx + dir;
     if (target < 0 || target >= shots.length) return;
     const copy = [...shots];
     const [item] = copy.splice(idx, 1);
     copy.splice(target, 0, item!);
-    setShots(project.id, copy);
+    if (isChapterMode && activeChapter) {
+      setChapterShots(project.id, activeChapter.id, copy);
+    } else {
+      setShots(project.id, copy);
+    }
   }
 
   function softDeleteShot(shot: StoryboardShot, idx: number) {
@@ -297,7 +432,11 @@ export function CanvasView({
     if (!deletedShot) return;
     const copy = [...shots];
     copy.splice(Math.min(deletedShot.index, copy.length), 0, deletedShot.shot);
-    setShots(project.id, copy);
+    if (isChapterMode && activeChapter) {
+      setChapterShots(project.id, activeChapter.id, copy);
+    } else {
+      setShots(project.id, copy);
+    }
     setDeletedShot(null);
   }
 
@@ -382,18 +521,66 @@ export function CanvasView({
   const totalSec = useMemo(() => shots.reduce((s, sh) => s + sh.duration, 0), [shots]);
   const readyVideos = useMemo(() => shots.filter((s) => Boolean(s.videoUrl)).length, [shots]);
   const readyVoices = useMemo(() => shots.filter((s) => Boolean(s.voiceAudioUrl)).length, [shots]);
-  const targetLufs = project.format === "short_film" || project.format === "microdrama" ? -16 : -14;
+  const targetLufs = isChapterMode
+    ? masterSettings.targetLufs
+    : project.format === "short_film" || project.format === "microdrama"
+      ? -16
+      : -14;
+
+  const chapterEstUsd = useMemo(() => {
+    if (!isChapterMode || !activeChapter) return null;
+    if (shots.length > 0) {
+      return shots.reduce(
+        (sum, sh) => sum + (estimateGenerationCostUsd(sh.modelId, { duration: sh.duration }, 1) ?? 0.3),
+        0,
+      );
+    }
+    return (activeChapter.targetDuration / 5) * 0.3;
+  }, [activeChapter, isChapterMode, shots]);
+
+  const projectEstUsd = useMemo(() => {
+    if (!isChapterMode) return null;
+    return chapters.reduce((sum, ch) => {
+      const chShots = allShots.filter((s) => s.chapterId === ch.id);
+      if (chShots.length > 0) {
+        return (
+          sum +
+          chShots.reduce(
+            (s, sh) => s + (estimateGenerationCostUsd(sh.modelId, { duration: sh.duration }, 1) ?? 0.3),
+            0,
+          )
+        );
+      }
+      return sum + (ch.targetDuration / 5) * 0.3;
+    }, 0);
+  }, [allShots, chapters, isChapterMode]);
+
+  const activeMasterPreviewUrl = isChapterMode
+    ? (activeChapter?.chapterVideoUrl ?? null)
+    : latestMasterUrl;
+
+  const assembledChaptersCount = useMemo(
+    () => chapters.filter((c) => Boolean(c.chapterVideoUrl)).length,
+    [chapters],
+  );
 
   const unboundItems = useMemo(() => {
     const used = new Set<string>();
-    for (const s of shots) {
+    for (const s of allShots) {
       if (s.keyframeUrl) used.add(s.keyframeUrl);
       if (s.videoUrl) used.add(s.videoUrl);
     }
     return history
       .filter((r) => r.status === "completed" && r.urls[0] && !used.has(r.urls[0]))
       .slice(0, 6);
-  }, [history, shots]);
+  }, [allShots, history]);
+
+  const defaultChapterVoiceId = useMemo(() => {
+    const narrator = visibleElements.find((e) => e.kind === "narrator" && e.voiceActorId);
+    if (narrator?.voiceActorId) return narrator.voiceActorId;
+    const char = visibleElements.find((e) => e.kind === "character" && e.voiceActorId);
+    return char?.voiceActorId ?? worldLock.defaultVoiceActorId ?? VOICE_CAST[0]?.id;
+  }, [visibleElements, worldLock.defaultVoiceActorId]);
 
   const stageLabelMap = {
     planned: t.canvas.stagePlanned,
@@ -403,42 +590,123 @@ export function CanvasView({
   } as const;
 
   const anyVid = readyVideos > 0;
-  const masterDone = Boolean(latestMasterUrl);
+  const masterDone = Boolean(activeMasterPreviewUrl);
 
   return (
     <div className="cm-canvas-shell">
-      {/* Calm 3-Step Self-Paced Guide Track */}
-      <div className="cm-guide-bar">
-        <div className="cm-guide-steps">
-          <span className="cm-step" data-done={elements.length > 0}>
-            <span className="cm-step-dot">
-              {elements.length > 0 ? <SvgIcon d={I.check} size={11} /> : "1"}
+      {/* Kling-Styled Chapter Stepper Bar (Shown Automatically for 2+ min Chapter Projects) */}
+      {isChapterMode && (
+        <ChapterStrip
+          chapters={chapters}
+          shots={allShots}
+          activeChapterId={activeChapter?.id ?? null}
+          worldLock={worldLock}
+          worldElementCount={worldElements.length}
+          worldOpen={worldOpen}
+          masterOpen={masterPanelOpen}
+          onSelectChapter={(chId) => {
+            setActiveChapter(project.id, chId);
+            setWorldPanelOverride(false);
+            setMasterPanelOpen(false);
+            setSelectedShotId(null);
+          }}
+          onToggleWorld={() => {
+            setMasterPanelOpen(false);
+            setWorldPanelOverride(!worldOpen);
+          }}
+          onToggleMaster={() => {
+            setWorldPanelOverride(false);
+            setMasterPanelOpen((v) => !v);
+          }}
+          onAddChapter={() => {
+            const created = addChapter(project.id);
+            setActiveChapter(project.id, created.id);
+          }}
+        />
+      )}
+
+      {/* Calm 3-Step Self-Paced Guide Track (Short-Video Mode) */}
+      {!isChapterMode && (
+        <div className="cm-guide-bar">
+          <div className="cm-guide-steps">
+            <span className="cm-step" data-done={elements.length > 0}>
+              <span className="cm-step-dot">
+                {elements.length > 0 ? <SvgIcon d={I.check} size={11} /> : "1"}
+              </span>
+              <span>{t.canvas.stepElements}</span>
             </span>
-            <span>{t.canvas.stepElements}</span>
-          </span>
-          <span className="cm-step-sep" aria-hidden="true">
-            <SvgIcon d={I.right} size={12} />
-          </span>
-          <span className="cm-step" data-active={!anyVid} data-done={anyVid}>
-            <span className="cm-step-dot">
-              {anyVid ? <SvgIcon d={I.check} size={11} /> : "2"}
+            <span className="cm-step-sep" aria-hidden="true">
+              <SvgIcon d={I.right} size={12} />
             </span>
-            <span>{t.canvas.stepShots}</span>
-          </span>
-          <span className="cm-step-sep" aria-hidden="true">
-            <SvgIcon d={I.right} size={12} />
-          </span>
-          <span className="cm-step" data-active={anyVid && !masterDone} data-done={masterDone}>
-            <span className="cm-step-dot">
-              {masterDone ? <SvgIcon d={I.check} size={11} /> : "3"}
+            <span className="cm-step" data-active={!anyVid} data-done={anyVid}>
+              <span className="cm-step-dot">
+                {anyVid ? <SvgIcon d={I.check} size={11} /> : "2"}
+              </span>
+              <span>{t.canvas.stepShots}</span>
             </span>
-            <span>{t.canvas.stepMaster}</span>
+            <span className="cm-step-sep" aria-hidden="true">
+              <SvgIcon d={I.right} size={12} />
+            </span>
+            <span className="cm-step" data-active={anyVid && !masterDone} data-done={masterDone}>
+              <span className="cm-step-dot">
+                {masterDone ? <SvgIcon d={I.check} size={11} /> : "3"}
+              </span>
+              <span>{t.canvas.stepMaster}</span>
+            </span>
+          </div>
+          <span className="cm-guide-hint">
+            {advancedMode ? t.canvas.advancedHint : t.canvas.calmHint}
           </span>
         </div>
-        <span className="cm-guide-hint">
-          {advancedMode ? t.canvas.advancedHint : t.canvas.calmHint}
-        </span>
-      </div>
+      )}
+
+      {/* Active Chapter Context Bar (Cost Meter + Continuity Handoff + Re-plan) */}
+      {isChapterMode && !worldOpen && !masterPanelOpen && activeChapter && (
+        <div className="ch-context-bar">
+          <div className="ch-context-left">
+            <span className="ch-context-title">{activeChapter.title}</span>
+            {activeChapter.summary && (
+              <span className="ch-context-sum" title={activeChapter.summary}>
+                {activeChapter.summary}
+              </span>
+            )}
+          </div>
+          <div className="ch-context-right">
+            {activeChapter.index > 0 && (
+              <label className="ch-handoff-toggle" title={t.chapters.continuityActive}>
+                <input
+                  type="checkbox"
+                  checked={activeChapter.continuityFromPrev}
+                  onChange={(e) =>
+                    updateChapter(project.id, activeChapter.id, {
+                      continuityFromPrev: e.target.checked,
+                    })
+                  }
+                />
+                <span>{t.chapters.continuityToggle}</span>
+              </label>
+            )}
+            {chapterEstUsd !== null && projectEstUsd !== null && (
+              <span className="ch-cost-meter cm-mono">
+                {t.chapters.chapterCost}: ~{formatUsd(chapterEstUsd)} · {t.chapters.projectCost}: ~
+                {formatUsd(projectEstUsd)}
+              </span>
+            )}
+            {shots.length > 0 && (
+              <button
+                type="button"
+                className="cm-btn-ghost cm-btn-xs"
+                disabled={expandingChapterId === activeChapter.id}
+                onClick={() => onExpandChapter(activeChapter.id)}
+              >
+                {expandingChapterId === activeChapter.id
+                  ? t.chapters.expandingChapter
+                  : t.chapters.reExpandChapter}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Undo Bar */}
       {deletedShot && (
@@ -458,7 +726,206 @@ export function CanvasView({
         </div>
       )}
 
-      {/* Main Stage */}
+      {/* Step 2: Universal Continuity Lock Panel */}
+      {worldOpen ? (
+        <div className="wl-scroll-wrap">
+          <WorldLockPanel
+            projectId={project.id}
+            chapters={chapters}
+            worldLock={worldLock}
+            worldElements={worldElements}
+            onUpdateChapter={(chId, patch) => updateChapter(project.id, chId, patch)}
+            onReorderChapter={(chId, dir) => reorderChapter(project.id, chId, dir)}
+            onRemoveChapter={(chId) => {
+              removeChapter(project.id, chId);
+              setShots(
+                project.id,
+                allShots.filter((s) => s.chapterId !== chId),
+              );
+              setMasterSettings(project.id, { masterVideoUrl: undefined });
+            }}
+            onAddChapter={() => addChapter(project.id)}
+            onUpdateStyleNote={(styleNote) => patchWorldLock(project.id, { styleNote })}
+            onAttachElement={(elementId) => attachElementToWorld(project.id, elementId)}
+            onDetachElement={(elementId) => detachElementFromWorld(project.id, elementId)}
+            onLockAndStart={handleLockAndStart}
+            onGenerateRefImage={generateRefImageForElement}
+            onScanStatus={onScanStatus}
+          />
+        </div>
+      ) : isChapterMode && masterPanelOpen ? (
+        /* Step 4: Two-Stage Full Master Stitch Summary Panel */
+        <div className="wl-scroll-wrap">
+          <div className="wl-panel">
+            <div className="wl-head">
+              <div>
+                <div className="wl-eyebrow">
+                  <span>{t.chapters.modeLabel}</span>
+                  <span className="cm-mono">
+                    · {assembledChaptersCount}/{chapters.length} {t.chapters.statusAssembled}
+                  </span>
+                </div>
+                <h2 className="wl-title">{t.chapters.fullMasterTitle}</h2>
+                <p className="wl-sub">{t.chapters.fullMasterSub}</p>
+              </div>
+              <div className="wl-head-actions">
+                <button
+                  type="button"
+                  className="cm-btn-surface"
+                  onClick={onExportManifest}
+                >
+                  {t.canvas.davinciManifest} (v2)
+                </button>
+                <button
+                  type="button"
+                  className="kl-generate-cta wl-lock-cta"
+                  disabled={stitchingMaster || assembledChaptersCount === 0}
+                  onClick={onStitchMaster}
+                >
+                  <span>
+                    {stitchingMaster ? t.chapters.stitchingNow : t.chapters.stitchNow}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* Chapter Readiness List */}
+            <div className="ms-grid">
+              {chapters.map((ch) => {
+                const chShots = allShots.filter((s) => s.chapterId === ch.id);
+                const chVidReady = chShots.filter((s) => Boolean(s.videoUrl)).length;
+                const chVoReady = chShots.filter((s) => Boolean(s.voiceAudioUrl)).length;
+                const chDur =
+                  chShots.length > 0
+                    ? chShots.reduce((s, sh) => s + sh.duration, 0)
+                    : ch.targetDuration;
+                const st = deriveChapterStatus(ch, allShots);
+                return (
+                  <div key={ch.id} className="ms-row" data-assembled={Boolean(ch.chapterVideoUrl)}>
+                    <div className="ms-row-info">
+                      <span className="cm-mono wl-ch-num">
+                        {String(ch.index + 1).padStart(2, "0")}
+                      </span>
+                      <div>
+                        <div className="ms-row-title">{ch.title}</div>
+                        <div className="ms-row-meta cm-mono">
+                          {chDur}s · {chVidReady}/{chShots.length} video · {chVoReady}/
+                          {chShots.length} vo
+                        </div>
+                      </div>
+                    </div>
+                    <div className="ms-row-actions">
+                      <span className="ms-status-pill" data-status={st}>
+                        {st === "assembled"
+                          ? `✓ ${t.chapters.statusAssembled}`
+                          : st === "videos_ready"
+                            ? t.chapters.statusVideos
+                            : st === "keyframes_approved"
+                              ? t.chapters.statusKeyframes
+                              : st === "shots_ready"
+                                ? t.chapters.statusShots
+                                : t.chapters.statusOutline}
+                      </span>
+                      <button
+                        type="button"
+                        className="cm-btn-ghost cm-btn-xs"
+                        onClick={() => {
+                          setActiveChapter(project.id, ch.id);
+                          setMasterPanelOpen(false);
+                        }}
+                      >
+                        {t.hub.openCanvas}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Transition & Loudness Controls */}
+            <div className="ms-controls">
+              <div className="ms-ctrl-group">
+                <span className="wl-section-title">{t.chapters.transitionLabel}</span>
+                <div className="kl-set-chips">
+                  {(
+                    [
+                      { id: "cut", label: t.chapters.transCut },
+                      { id: "fade", label: t.chapters.transFade },
+                      { id: "dip_black", label: t.chapters.transDipBlack },
+                    ] as Array<{ id: MasterTransition; label: string }>
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className="kl-chip"
+                      data-active={masterSettings.transition === opt.id}
+                      onClick={() =>
+                        setMasterSettings(project.id, { transition: opt.id })
+                      }
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="ms-ctrl-group">
+                <span className="wl-section-title">{t.chapters.loudnessLabel}</span>
+                <div className="kl-set-chips">
+                  {(
+                    [
+                      { val: -14, label: t.chapters.lufsSocial },
+                      { val: -16, label: t.chapters.lufsFilm },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.val}
+                      type="button"
+                      className="kl-chip"
+                      data-active={masterSettings.targetLufs === opt.val}
+                      onClick={() =>
+                        setMasterSettings(project.id, { targetLufs: opt.val })
+                      }
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {assembledChaptersCount === 0 && (
+              <p className="cm-master-note">{t.chapters.needChapterVideo}</p>
+            )}
+
+            {(masterSettings.masterVideoUrl || latestMasterUrl) && (
+              <div className="ms-preview-box">
+                <video
+                  className="ms-master-video"
+                  src={masterSettings.masterVideoUrl || latestMasterUrl || ""}
+                  controls
+                  playsInline
+                  preload="metadata"
+                />
+                <button
+                  type="button"
+                  className="cm-btn-sage"
+                  onClick={() =>
+                    void saveFile(
+                      masterSettings.masterVideoUrl || latestMasterUrl || "",
+                      `${project.name}-full-master.mp4`,
+                    )
+                  }
+                >
+                  <SvgIcon d={I.download} size={13} />
+                  <span>{t.canvas.downloadMp4}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+      /* Main Stage */
       <div
         className="cm-stage-viewport"
         data-panning={spaceDown}
@@ -470,11 +937,60 @@ export function CanvasView({
         onPointerUp={onViewportPointerUp}
       >
         {shots.length === 0 ? (
-          <StarterTemplates
-            onSelectTemplate={applyStarterTemplate}
-            onAddFirstShot={() => addShot(project.id)}
-            onOpenDirector={() => setCopilotTab("director")}
-          />
+          isChapterMode && activeChapter ? (
+            <div className="ch-empty-expand">
+              <div className="wl-eyebrow">
+                <span>
+                  {t.chapters.chapterPrefix} {activeChapter.index + 1} / {chapters.length}
+                </span>
+                <span className="cm-mono">· ~{activeChapter.targetDuration}s</span>
+              </div>
+              <h2 className="wl-title">{activeChapter.title}</h2>
+              {activeChapter.summary && <p className="ch-empty-sum">{activeChapter.summary}</p>}
+              {visibleElements.length > 0 && (
+                <div className="ch-locked-chips">
+                  <span className="ch-locked-label">🔒 {t.chapters.lockedBadge}:</span>
+                  {visibleElements.map((el) => (
+                    <span key={el.id} className="cm-mono wl-handle-pill">
+                      @{el.handle}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div className="ch-empty-actions">
+                <button
+                  type="button"
+                  className="kl-generate-cta"
+                  disabled={expandingChapterId === activeChapter.id}
+                  onClick={() => onExpandChapter(activeChapter.id)}
+                >
+                  <span>
+                    {expandingChapterId === activeChapter.id
+                      ? t.chapters.expandingChapter
+                      : t.chapters.expandChapter}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="cm-btn-surface"
+                  onClick={() =>
+                    addShot(project.id, {
+                      chapterId: activeChapter.id,
+                      voiceActorId: defaultChapterVoiceId,
+                    })
+                  }
+                >
+                  + {t.canvas.addFirstShot}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <StarterTemplates
+              onSelectTemplate={applyStarterTemplate}
+              onAddFirstShot={() => addShot(project.id)}
+              onOpenDirector={() => setCopilotTab("director")}
+            />
+          )
         ) : (
           <div
             ref={stageRef}
@@ -497,11 +1013,14 @@ export function CanvasView({
                 data-tour="canvas-elements"
               >
                 <div className="cm-lane-head">
-                  <span>{t.canvas.elementsLane}</span>
-                  <span className="cm-mono">{elements.length}</span>
+                  <span>
+                    {isChapterMode && worldLock.locked ? "🔒 " : ""}
+                    {t.canvas.elementsLane}
+                  </span>
+                  <span className="cm-mono">{visibleElements.length}</span>
                 </div>
 
-                {elements.map((el) => {
+                {visibleElements.map((el) => {
                   const active = selectedHandle === el.handle;
                   return (
                     <div key={el.id} className="cm-node cm-el-card" data-active={active}>
@@ -520,6 +1039,11 @@ export function CanvasView({
                             </span>
                           )}
                           <span className="cm-plate cm-mono cm-el-handle">@{el.handle}</span>
+                          {el.locked && (
+                            <span className="cm-plate ch-el-lock-badge" title={t.chapters.lockedBadge}>
+                              🔒
+                            </span>
+                          )}
                         </div>
                         <div className="cm-el-meta">
                           <div className="cm-el-name">{el.name}</div>
@@ -546,6 +1070,9 @@ export function CanvasView({
                     >
                       <option value="character">{t.elements.typeCharacter}</option>
                       <option value="location">{t.elements.typeLocation}</option>
+                      <option value="prop">{t.elements.typeProp}</option>
+                      <option value="style">{t.elements.typeStyle}</option>
+                      <option value="narrator">{t.elements.typeNarrator}</option>
                       <option value="brand">{t.elements.typeBrand}</option>
                     </select>
                     <input
@@ -861,7 +1388,7 @@ export function CanvasView({
                                 <button
                                   type="button"
                                   className="cm-btn-accent cm-grow"
-                                  onClick={() => launchKeyframeForShot(shot)}
+                                  onClick={() => launchKeyframeForShot(shot, idx)}
                                 >
                                   <SvgIcon d={I.spark} size={12} />
                                   <span>{t.canvas.createKeyframe}</span>
@@ -948,7 +1475,14 @@ export function CanvasView({
                 <button
                   type="button"
                   className="cm-add-shot-slot"
-                  onClick={() => addShot(project.id)}
+                  onClick={() =>
+                    addShot(
+                      project.id,
+                      isChapterMode && activeChapter
+                        ? { chapterId: activeChapter.id, voiceActorId: defaultChapterVoiceId }
+                        : undefined,
+                    )
+                  }
                 >
                   <SvgIcon d={I.plus} size={16} />
                   <span>{t.canvas.addShot}</span>
@@ -991,9 +1525,14 @@ export function CanvasView({
                     onPointerUp={endNodeDrag}
                     onPointerCancel={endNodeDrag}
                   >
-                    <h2 className="cm-display-sub">{t.canvas.masterTitle}</h2>
+                    <h2 className="cm-display-sub">
+                      {isChapterMode && activeChapter
+                        ? `${t.chapters.chapterPrefix} ${activeChapter.index + 1}`
+                        : t.canvas.masterTitle}
+                    </h2>
                     <span className="cm-mono cm-master-dur">
-                      00:{String(totalSec).padStart(2, "0")}
+                      {String(Math.floor(totalSec / 60)).padStart(2, "0")}:
+                      {String(totalSec % 60).padStart(2, "0")}
                     </span>
                   </div>
 
@@ -1022,10 +1561,10 @@ export function CanvasView({
                     </div>
                   </div>
 
-                  {latestMasterUrl && (
+                  {activeMasterPreviewUrl && (
                     <video
                       className="cm-master-video"
-                      src={latestMasterUrl}
+                      src={activeMasterPreviewUrl}
                       controls
                       playsInline
                       preload="metadata"
@@ -1036,17 +1575,53 @@ export function CanvasView({
                     type="button"
                     className="cm-btn-accent cm-full"
                     disabled={assembling || readyVideos === 0}
-                    onClick={onAssemble}
+                    onClick={() => {
+                      if (isChapterMode && activeChapter) {
+                        onAssembleChapter(activeChapter.id);
+                      } else {
+                        onAssemble();
+                      }
+                    }}
                   >
                     <SvgIcon d={I.film} size={13} />
-                    <span>{assembling ? t.canvas.assemblingBtn : t.canvas.assembleBtn}</span>
+                    <span>
+                      {assembling
+                        ? isChapterMode
+                          ? t.chapters.assemblingChapter
+                          : t.canvas.assemblingBtn
+                        : isChapterMode
+                          ? t.chapters.assembleChapter
+                          : t.canvas.assembleBtn}
+                    </span>
                   </button>
 
-                  {latestMasterUrl && (
+                  {isChapterMode && (
+                    <button
+                      type="button"
+                      className="cm-btn-surface cm-full"
+                      onClick={() => {
+                        setWorldPanelOverride(false);
+                        setMasterPanelOpen(true);
+                      }}
+                    >
+                      <span>
+                        🎬 {t.chapters.fullMasterTab} ({assembledChaptersCount}/{chapters.length})
+                      </span>
+                    </button>
+                  )}
+
+                  {activeMasterPreviewUrl && (
                     <button
                       type="button"
                       className="cm-btn-sage cm-full"
-                      onClick={() => void saveFile(latestMasterUrl, `${project.name}-master.mp4`)}
+                      onClick={() =>
+                        void saveFile(
+                          activeMasterPreviewUrl,
+                          isChapterMode && activeChapter
+                            ? `${project.name}-ch-${activeChapter.index + 1}.mp4`
+                            : `${project.name}-master.mp4`,
+                        )
+                      }
                     >
                       <SvgIcon d={I.download} size={13} />
                       <span>{t.canvas.downloadMp4}</span>
@@ -1054,8 +1629,10 @@ export function CanvasView({
                   )}
 
                   <p className="cm-master-note">
-                    {latestMasterUrl
-                      ? t.canvas.masterReadyNote
+                    {activeMasterPreviewUrl
+                      ? isChapterMode
+                        ? t.chapters.chapterPreviewReady
+                        : t.canvas.masterReadyNote
                       : readyVideos > 0
                         ? t.canvas.masterWaitNote
                         : t.canvas.masterNeedVideo}
@@ -1073,6 +1650,7 @@ export function CanvasView({
           </div>
         )}
       </div>
+      )}
 
       {/* Collapsible Recent Unbound Strip */}
       {unboundItems.length > 0 && (

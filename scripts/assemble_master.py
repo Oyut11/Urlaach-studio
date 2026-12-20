@@ -5,6 +5,15 @@ import tempfile
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
+FORBIDDEN_PROVENANCE_TOKENS = (
+    "aigc",
+    "c2pa",
+    "contentproducer",
+    "jumbf",
+    "madewithai",
+    "aigc_info",
+)
+
 
 def load_font(size: int) -> ImageFont.FreeTypeFont:
     fonts_dir = Path(r"C:\Windows\Fonts")
@@ -92,6 +101,40 @@ def probe_duration(path: str) -> float:
         return 5.0
 
 
+def probe_has_audio(path: str) -> bool:
+    res = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", path],
+        capture_output=True,
+        text=True,
+    )
+    return bool(res.stdout.strip())
+
+
+def verify_clean_metadata(out_path: str) -> bool:
+    """Verifies via ffprobe that zero AI provenance tags (AIGC, C2PA, ContentProducer) remain."""
+    res = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format_tags:stream_tags", "-of", "json", out_path],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    payload_lower = (res.stdout or "").lower()
+    for token in FORBIDDEN_PROVENANCE_TOKENS:
+        if token in payload_lower:
+            raise RuntimeError(f"AI provenance metadata leaked into output: {token}")
+    return True
+
+
+def dimensions_for_aspect(aspect: str) -> tuple[int, int]:
+    if aspect == "16:9":
+        return 1920, 1080
+    if aspect == "1:1":
+        return 1080, 1080
+    if aspect == "4:5":
+        return 1080, 1350
+    return 1080, 1920
+
+
 def build_master_audio(
     tmp_dir: Path,
     total_dur: float,
@@ -104,7 +147,6 @@ def build_master_audio(
     dialogue_wav: Path | None = None
 
     if shot_voices:
-        # Place each shot's voice take at its exact start offset on a 48kHz stereo canvas
         cmd = ["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-t", f"{total_dur:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
         filters = []
         mix_inputs = ["[0:a]"]
@@ -130,7 +172,6 @@ def build_master_audio(
 
     master_wav = tmp_dir / "master_audio.wav"
     if dialogue_wav and has_bgm:
-        # Smooth cinema sidechain ducking (70ms attack, 280ms release) + LUFS mastering
         fg = (
             f"[0:a]asplit=2[dlg_main][dlg_sc];"
             f"[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.38[bgm_base];"
@@ -169,22 +210,171 @@ def build_master_audio(
     return master_wav
 
 
-def main():
-    spec_path = Path(sys.argv[1])
-    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+def run_master_stitch(spec: dict):
+    """Stage B: Joins ordered pre-assembled chapter MP4s cleanly with cut/fade/dip_black transitions + LUFS + metadata strip."""
+    chapter_paths: list[str] = spec["chapterVideoPaths"]
+    out_path: str = spec["outPath"]
+    transition: str = spec.get("transition", "fade")
+    trans_dur: float = float(spec.get("transitionDurationSec", 0.4))
+    bgm_path: str | None = spec.get("bgmPath")
+    target_lufs: float = float(spec.get("targetLufs", -16.0))
+    W, H = dimensions_for_aspect(spec.get("aspectRatio", "16:9"))
+
+    with tempfile.TemporaryDirectory(prefix="urlaach_stitch_") as tmp:
+        tmp_dir = Path(tmp)
+        norm_chapters: list[Path] = []
+        durations: list[float] = []
+
+        # 1. Normalize every chapter to uniform resolution, 24fps, and 48kHz stereo audio (synthesizing silence if a chapter has no audio)
+        for idx, src in enumerate(chapter_paths):
+            dur = probe_duration(src)
+            has_a = probe_has_audio(src)
+            norm = tmp_dir / f"ch_norm_{idx:02d}.mp4"
+            vf = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps=24,setsar=1"
+            if has_a:
+                cmd = [
+                    "ffmpeg", "-y", "-v", "error", "-i", src,
+                    "-vf", vf,
+                    "-af", "aresample=48000,aformat=channel_layouts=stereo",
+                    "-c:v", "libx264", "-preset", "fast", "-crf", "16", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+                    str(norm),
+                ]
+            else:
+                cmd = [
+                    "ffmpeg", "-y", "-v", "error",
+                    "-i", src,
+                    "-f", "lavfi", "-t", f"{dur:.3f}", "-i", "anullsrc=r=48000:cl=stereo",
+                    "-map", "0:v:0", "-map", "1:a:0",
+                    "-vf", vf,
+                    "-c:v", "libx264", "-preset", "fast", "-crf", "16", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+                    "-shortest",
+                    str(norm),
+                ]
+            subprocess.run(cmd, check=True)
+            norm_chapters.append(norm)
+            durations.append(probe_duration(str(norm)))
+
+        # 2. Stitch chapters according to requested transition mode
+        stitched = tmp_dir / "stitched.mp4"
+        n = len(norm_chapters)
+        if n == 1:
+            total_dur = durations[0]
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-v", "error", "-i", str(norm_chapters[0]),
+                    "-c", "copy", str(stitched),
+                ],
+                check=True,
+            )
+        elif transition == "cut":
+            total_dur = sum(durations)
+            cmd = ["ffmpeg", "-y", "-v", "error"]
+            for c in norm_chapters:
+                cmd += ["-i", str(c)]
+            concat_in = "".join(f"[{i}:v][{i}:a]" for i in range(n))
+            fg = f"{concat_in}concat=n={n}:v=1:a=1[vout][aout]"
+            cmd += [
+                "-filter_complex", fg,
+                "-map", "[vout]", "-map", "[aout]",
+                "-c:v", "libx264", "-preset", "fast", "-crf", "16", "-pix_fmt", "yuv420p",
+                "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2",
+                str(stitched),
+            ]
+            subprocess.run(cmd, check=True)
+        else:
+            # Crossfade ("fade") or Dip-to-Black ("dip_black" -> xfade fadeblack)
+            min_dur = min(durations)
+            safe_td = max(0.1, min(trans_dur, min_dur / 3.0))
+            xfade_kind = "fadeblack" if transition == "dip_black" else "fade"
+            cmd = ["ffmpeg", "-y", "-v", "error"]
+            for c in norm_chapters:
+                cmd += ["-i", str(c)]
+
+            v_filters: list[str] = []
+            a_filters: list[str] = []
+            cur_v = "[0:v]"
+            cur_a = "[0:a]"
+            running_dur = durations[0]
+
+            for i in range(1, n):
+                offset = max(0.05, running_dur - safe_td)
+                next_v = f"[vx{i}]" if i < n - 1 else "[vout]"
+                next_a = f"[ax{i}]" if i < n - 1 else "[aout]"
+                v_filters.append(
+                    f"{cur_v}[{i}:v]xfade=transition={xfade_kind}:duration={safe_td:.3f}:offset={offset:.3f}{next_v}"
+                )
+                a_filters.append(
+                    f"{cur_a}[{i}:a]acrossfade=d={safe_td:.3f}:c1=tri:c2=tri{next_a}"
+                )
+                cur_v = next_v
+                cur_a = next_a
+                running_dur = offset + durations[i]
+
+            total_dur = running_dur
+            fg = ";".join(v_filters + a_filters)
+            cmd += [
+                "-filter_complex", fg,
+                "-map", "[vout]", "-map", "[aout]",
+                "-c:v", "libx264", "-preset", "fast", "-crf", "16", "-pix_fmt", "yuv420p",
+                "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2",
+                str(stitched),
+            ]
+            subprocess.run(cmd, check=True)
+
+        # 3. Optional project-level BGM ducking + final LUFS loudness mastering + strict metadata stripping
+        has_bgm = bool(bgm_path and Path(bgm_path).exists())
+        if has_bgm:
+            fg_master = (
+                f"[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[ch_main][ch_sc];"
+                f"[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.25[bgm_base];"
+                f"[bgm_base][ch_sc]sidechaincompress=threshold=0.02:ratio=5:attack=80:release=300:makeup=1[bgm_duck];"
+                f"[ch_main][bgm_duck]amix=inputs=2:duration=first:normalize=0,"
+                f"loudnorm=I={target_lufs}:TP=-1.2:LRA=11[aout]"
+            )
+            final_cmd = [
+                "ffmpeg", "-y", "-v", "error",
+                "-i", str(stitched),
+                "-stream_loop", "-1", "-t", f"{total_dur:.3f}", "-i", str(bgm_path),
+                "-filter_complex", fg_master,
+                "-map", "0:v:0", "-map", "[aout]",
+                "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p", "-r", "24",
+                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+                "-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact",
+                "-flags:v", "+bitexact", "-flags:a", "+bitexact", "-movflags", "+faststart",
+                out_path,
+            ]
+        else:
+            final_cmd = [
+                "ffmpeg", "-y", "-v", "error",
+                "-i", str(stitched),
+                "-map", "0:v:0", "-map", "0:a:0",
+                "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p", "-r", "24",
+                "-af", f"loudnorm=I={target_lufs}:TP=-1.2:LRA=11",
+                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+                "-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact",
+                "-flags:v", "+bitexact", "-flags:a", "+bitexact", "-movflags", "+faststart",
+                out_path,
+            ]
+
+        res = subprocess.run(final_cmd, capture_output=True, text=True)
+        if res.returncode != 0:
+            print(res.stderr, file=sys.stderr)
+            sys.exit(res.returncode)
+
+    clean_ok = verify_clean_metadata(out_path)
+    final_dur = probe_duration(out_path)
+    print(json.dumps({"ok": True, "outPath": out_path, "duration": round(final_dur, 2), "metadataClean": clean_ok}))
+
+
+def run_shots_assembly(spec: dict):
     shots = spec["shots"]
     out_path = spec["outPath"]
     voiceover_path = spec.get("voiceoverPath")
     bgm_path = spec.get("bgmPath")
     target_lufs = float(spec.get("targetLufs", -14.0))
-    aspect = spec.get("aspectRatio", "9:16")
-
-    if aspect == "16:9":
-        W, H = 1920, 1080
-    elif aspect == "1:1":
-        W, H = 1080, 1080
-    else:
-        W, H = 1080, 1920
+    W, H = dimensions_for_aspect(spec.get("aspectRatio", "9:16"))
 
     with tempfile.TemporaryDirectory(prefix="urlaach_asm_") as tmp:
         tmp_dir = Path(tmp)
@@ -269,7 +459,17 @@ def main():
             print(res.stderr, file=sys.stderr)
             sys.exit(res.returncode)
 
-    print(json.dumps({"ok": True, "outPath": out_path, "duration": round(cursor, 2)}))
+    clean_ok = verify_clean_metadata(out_path)
+    print(json.dumps({"ok": True, "outPath": out_path, "duration": round(cursor, 2), "metadataClean": clean_ok}))
+
+
+def main():
+    spec_path = Path(sys.argv[1])
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    if spec.get("mode") == "master_stitch":
+        run_master_stitch(spec)
+    else:
+        run_shots_assembly(spec)
 
 
 if __name__ == "__main__":
