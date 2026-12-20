@@ -138,6 +138,8 @@ export function DirectorStudioCanvas(props: {
   );
 
   const [zoom, setZoom] = useState(100);
+  const [vaultPref, setVaultPref] = useState<"auto" | "open" | "closed">("auto");
+  const [agentOpen, setAgentOpen] = useState(true);
   const [selectedShotId, setSelectedShotId] = useState<string | null>(null);
   const [commentText, setCommentText] = useState("");
   const [revisingShot, setRevisingShot] = useState(false);
@@ -372,43 +374,74 @@ export function DirectorStudioCanvas(props: {
     [orderedAllShots],
   );
 
+  const hasVaultContent =
+    projectElements.length > 0 || projectRenderedClips.length > 0 || projectKeyframes.length > 0;
+  const vaultOpen =
+    vaultPref === "open" ? true : vaultPref === "closed" ? false : hasVaultContent;
+  const totalVaultCount = projectElements.length + projectRenderedClips.length;
+
   const canAssemble = isChapterMode
     ? chapters.some((c) => Boolean(c.chapterVideoUrl)) || projectRenderedClips.length > 0
     : projectRenderedClips.length > 0;
 
   return (
-    <div className="ds-shell">
-      <ProjectVaultPane
-        mn={mn}
-        projectName={project.name}
-        styleNote={worldLock.styleNote}
-        isBusy={isBusy}
-        projectElements={projectElements}
-        missingElementCount={missingVisualElements.length}
-        renderedClips={projectRenderedClips}
-        keyframes={projectKeyframes}
-        voices={projectVoices}
-        onAddElement={(el) => {
-          const created = addElement({
-            kind: el.kind,
-            name: el.name,
-            handle: el.name,
-            description: el.description,
-            imageUrl: el.imageUrl,
-            projectId: project.id,
-            locked: true,
-          });
-          attachElementToWorld(project.id, created.id);
-        }}
-        onGenerateMissingSheets={() => crew.requestGatedRun("image", { type: "elements" })}
-        onSelectShot={(shotId) => setSelectedShotId(shotId)}
-        onScanStatus={onScanStatus}
-      />
+    <div
+      className="ds-shell"
+      data-vault-open={vaultOpen}
+      data-agent-open={agentOpen}
+    >
+      {vaultOpen && (
+        <ProjectVaultPane
+          mn={mn}
+          projectName={project.name}
+          styleNote={worldLock.styleNote}
+          isBusy={isBusy}
+          projectElements={projectElements}
+          missingElementCount={missingVisualElements.length}
+          renderedClips={projectRenderedClips}
+          keyframes={projectKeyframes}
+          voices={projectVoices}
+          onAddElement={(el) => {
+            const created = addElement({
+              kind: el.kind,
+              name: el.name,
+              handle: el.name,
+              description: el.description,
+              imageUrl: el.imageUrl,
+              projectId: project.id,
+              locked: true,
+            });
+            attachElementToWorld(project.id, created.id);
+          }}
+          onGenerateMissingSheets={() => crew.requestGatedRun("image", { type: "elements" })}
+          onSelectShot={(shotId) => setSelectedShotId(shotId)}
+          onScanStatus={onScanStatus}
+          onCollapse={() => setVaultPref("closed")}
+        />
+      )}
 
       {/* CENTER: Clean Dot-Grid Visual Canvas */}
       <section className="ds-center-canvas" aria-label={mn ? "Үзэгдлийн самбар" : "Director Canvas"}>
         <header className="ds-canvas-topbar">
           <div className="ds-canvas-title-group">
+            <button
+              type="button"
+              className="ds-panel-toggle"
+              data-active={vaultOpen}
+              onClick={() => setVaultPref(vaultOpen ? "closed" : "open")}
+              title={
+                vaultOpen
+                  ? mn
+                    ? "Дүр ба сангийн самбарыг нуух"
+                    : "Hide Elements & Vault"
+                  : mn
+                    ? "Дүр, орчин ба төслийн санг нээх"
+                    : "Open Elements & Vault"
+              }
+            >
+              <span>{mn ? "Дүр ба сан" : "Assets"}</span>
+              {totalVaultCount > 0 && <em>{totalVaultCount}</em>}
+            </button>
             <strong className="ds-project-name">{project.name}</strong>
             <span className="ds-meta-pill">
               {orderedAllShots.length} {mn ? "үзэгдэл" : "clips"} · {formatClock(totalDurationSec)}
@@ -452,6 +485,24 @@ export function DirectorStudioCanvas(props: {
                 : mn
                   ? "Эцсийн видео угсрах"
                   : "Assemble Final Video"}
+            </button>
+
+            <button
+              type="button"
+              className="ds-panel-toggle"
+              data-active={agentOpen}
+              onClick={() => setAgentOpen((v) => !v)}
+              title={
+                agentOpen
+                  ? mn
+                    ? "Найруулагч агентыг нуух"
+                    : "Hide Director Agent"
+                  : mn
+                    ? "Найруулагч агентыг нээх"
+                    : "Show Director Agent"
+              }
+            >
+              <span>{mn ? "Найруулагч" : "Director"}</span>
             </button>
           </div>
         </header>
@@ -679,48 +730,50 @@ export function DirectorStudioCanvas(props: {
         )}
       </section>
 
-      <DirectorAgentPane
-        mn={mn}
-        isBusy={isBusy}
-        crewStage={crew.crewStage}
-        progress={crew.progress}
-        onDismissProgress={() => crew.setProgress(null)}
-        onStopCrew={crew.stopCrew}
-        imageModelLabel={crew.imageModelLabel}
-        videoModelLabel={crew.videoModelLabel}
-        imageConfirmed={crew.imageConfirmed}
-        videoConfirmed={crew.videoConfirmed}
-        permissionGate={crew.permissionGate}
-        activeProposal={crew.activeProposal}
-        onOpenPermission={crew.setPermissionGate}
-        onConfirmPermission={crew.confirmPermission}
-        visibleShots={visibleShots}
-        missingElementCount={missingVisualElements.length}
-        stats={stats}
-        onRunVoice={() => void crew.runVoiceBatch(stats.pendingVoice)}
-        onRunKeyframes={() => crew.requestGatedRun("image", { type: "keyframes" })}
-        onApproveAllKeyframes={() => {
-          for (const sh of visibleShots) {
-            if (sh.keyframeUrl && !sh.keyframeApproved) {
-              updateShot(project.id, sh.id, { keyframeApproved: true });
+      {agentOpen && (
+        <DirectorAgentPane
+          mn={mn}
+          isBusy={isBusy}
+          crewStage={crew.crewStage}
+          progress={crew.progress}
+          onDismissProgress={() => crew.setProgress(null)}
+          onStopCrew={crew.stopCrew}
+          imageModelLabel={crew.imageModelLabel}
+          videoModelLabel={crew.videoModelLabel}
+          imageConfirmed={crew.imageConfirmed}
+          videoConfirmed={crew.videoConfirmed}
+          permissionGate={crew.permissionGate}
+          activeProposal={crew.activeProposal}
+          onOpenPermission={crew.setPermissionGate}
+          onConfirmPermission={crew.confirmPermission}
+          visibleShots={visibleShots}
+          missingElementCount={missingVisualElements.length}
+          stats={stats}
+          onRunVoice={() => void crew.runVoiceBatch(stats.pendingVoice)}
+          onRunKeyframes={() => crew.requestGatedRun("image", { type: "keyframes" })}
+          onApproveAllKeyframes={() => {
+            for (const sh of visibleShots) {
+              if (sh.keyframeUrl && !sh.keyframeApproved) {
+                updateShot(project.id, sh.id, { keyframeApproved: true });
+              }
             }
-          }
-          pushFeed(
-            "agent",
-            mn
-              ? `${stats.unapproved} гол зургийг баталлаа. Одоо "3. Видео" товчоор хөдөлгөөнт клипүүдээ үүсгэе.`
-              : `Approved ${stats.unapproved} keyframes. Ready to render videos.`,
-          );
-        }}
-        onRunVideos={() => crew.requestGatedRun("video", { type: "videos" })}
-        feed={feed}
-        selectedShot={selectedShot}
-        onClearSelectedShot={() => setSelectedShotId(null)}
-        agentInput={agentInput}
-        onAgentInputChange={setAgentInput}
-        onSendAgentInput={() => void handleAgentSidebarSend()}
-        onBackToPrompt={onBackToPrompt}
-      />
+            pushFeed(
+              "agent",
+              mn
+                ? `${stats.unapproved} гол зургийг баталлаа. Одоо "3. Видео" товчоор хөдөлгөөнт клипүүдээ үүсгэе.`
+                : `Approved ${stats.unapproved} keyframes. Ready to render videos.`,
+            );
+          }}
+          onRunVideos={() => crew.requestGatedRun("video", { type: "videos" })}
+          feed={feed}
+          selectedShot={selectedShot}
+          onClearSelectedShot={() => setSelectedShotId(null)}
+          agentInput={agentInput}
+          onAgentInputChange={setAgentInput}
+          onSendAgentInput={() => void handleAgentSidebarSend()}
+          onBackToPrompt={onBackToPrompt}
+        />
+      )}
     </div>
   );
 }

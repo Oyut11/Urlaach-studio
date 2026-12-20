@@ -8,7 +8,7 @@ import type { StoryboardShot } from "@/generation/stores/storyboard";
 import { uploadMedia, type UploadScanPhase } from "@/generation/upload";
 
 import { saveFile } from "../download";
-import { CheckIcon, ImageIcon } from "../icons";
+import { CheckIcon, CloseIcon, ImageIcon } from "../icons";
 
 export function ProjectVaultPane(props: {
   mn: boolean;
@@ -29,6 +29,7 @@ export function ProjectVaultPane(props: {
   onGenerateMissingSheets: () => void;
   onSelectShot: (shotId: string) => void;
   onScanStatus: (phase: UploadScanPhase) => void;
+  onCollapse?: () => void;
 }) {
   const {
     mn,
@@ -44,6 +45,7 @@ export function ProjectVaultPane(props: {
     onGenerateMissingSheets,
     onSelectShot,
     onScanStatus,
+    onCollapse,
   } = props;
 
   const [rightTab, setRightTab] = useState<"elements" | "vault">("elements");
@@ -79,23 +81,36 @@ export function ProjectVaultPane(props: {
 
   return (
     <aside className="ds-right-pane" aria-label={mn ? "Дүр, орчин ба төслийн сан" : "Project Assets"}>
-      <div className="ds-right-tabs">
-        <button
-          type="button"
-          className="ds-rtab"
-          data-active={rightTab === "elements"}
-          onClick={() => setRightTab("elements")}
-        >
-          {mn ? `Дүр ба орчин (${projectElements.length})` : `Elements (${projectElements.length})`}
-        </button>
-        <button
-          type="button"
-          className="ds-rtab"
-          data-active={rightTab === "vault"}
-          onClick={() => setRightTab("vault")}
-        >
-          {mn ? `Төслийн сан (${renderedClips.length})` : `Project Clips (${renderedClips.length})`}
-        </button>
+      <div className="ds-right-tabs-bar">
+        <div className="ds-right-tabs">
+          <button
+            type="button"
+            className="ds-rtab"
+            data-active={rightTab === "elements"}
+            onClick={() => setRightTab("elements")}
+          >
+            {mn ? `Дүр ба орчин (${projectElements.length})` : `Elements (${projectElements.length})`}
+          </button>
+          <button
+            type="button"
+            className="ds-rtab"
+            data-active={rightTab === "vault"}
+            onClick={() => setRightTab("vault")}
+          >
+            {mn ? `Төслийн сан (${renderedClips.length})` : `Project Clips (${renderedClips.length})`}
+          </button>
+        </div>
+        {onCollapse && (
+          <button
+            type="button"
+            className="ds-collapse-btn"
+            onClick={onCollapse}
+            title={mn ? "Самбарыг нуух" : "Hide panel"}
+            aria-label={mn ? "Самбарыг нуух" : "Hide panel"}
+          >
+            <CloseIcon size={12} />
+          </button>
+        )}
       </div>
 
       {rightTab === "elements" ? (
