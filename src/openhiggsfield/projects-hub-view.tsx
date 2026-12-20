@@ -11,6 +11,7 @@ import { useLocale } from "@/i18n";
 
 import { formatClock } from "./director/director-helpers";
 import { VideoIcon } from "./icons";
+import { ProjectDetailView } from "./project-detail-view";
 
 const ASPECT_OPTIONS = ["16:9", "9:16", "1:1", "4:5"] as const;
 const DURATION_OPTIONS = [
@@ -54,15 +55,26 @@ export function ProjectsHubView() {
 
   // Inline safe delete confirmation state
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  // Selected project for full Project Detail screen
+  const [detailProjectId, setDetailProjectId] = useState<string | null>(null);
 
   const sortedProjects = useMemo(
     () => [...projects].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)),
     [projects],
   );
 
-  function openProject(proj: StudioProject) {
+  const detailProject = useMemo(
+    () => (detailProjectId ? projects.find((p) => p.id === detailProjectId) ?? null : null),
+    [detailProjectId, projects],
+  );
+
+  function openProjectDetail(proj: StudioProject) {
     if (editingId === proj.id || confirmDeleteId === proj.id) return;
-    setActiveProject(proj.id);
+    setDetailProjectId(proj.id);
+  }
+
+  function openProjectInDirector(projId: string) {
+    setActiveProject(projId);
     setSection("director");
   }
 
@@ -111,10 +123,27 @@ export function ProjectsHubView() {
     deleteProject(projId);
     setConfirmDeleteId(null);
     if (editingId === projId) setEditingId(null);
+    if (detailProjectId === projId) setDetailProjectId(null);
+  }
+
+  if (detailProject) {
+    return (
+      <div className="proj-hub-scroll">
+        <ProjectDetailView
+          project={detailProject}
+          isActive={detailProject.id === activeProjectId}
+          onBack={() => setDetailProjectId(null)}
+          onOpenInDirector={() => openProjectInDirector(detailProject.id)}
+          onUpdate={(patch) => updateProject(detailProject.id, patch)}
+          onDelete={() => executeDelete(detailProject.id)}
+        />
+      </div>
+    );
   }
 
   return (
-    <div className="proj-hub">
+    <div className="proj-hub-scroll">
+      <div className="proj-hub">
       <header className="proj-hub-head">
         <div>
           <h1 className="proj-hub-title">{mn ? "Миний төслүүд" : "My Projects"}</h1>
@@ -201,13 +230,13 @@ export function ProjectsHubView() {
               className="proj-card"
               data-active={isActive}
               data-editing={isEditing}
-              onClick={() => openProject(proj)}
+              onClick={() => openProjectDetail(proj)}
               role="button"
               tabIndex={isEditing ? -1 : 0}
               onKeyDown={(e) => {
                 if (!isEditing && (e.key === "Enter" || e.key === " ")) {
                   e.preventDefault();
-                  openProject(proj);
+                  openProjectDetail(proj);
                 }
               }}
             >
@@ -362,6 +391,20 @@ export function ProjectsHubView() {
                     >
                       <button
                         type="button"
+                        className="proj-act-btn proj-act-save"
+                        onClick={() => openProjectInDirector(proj.id)}
+                      >
+                        {mn ? "Нээх" : "Open"}
+                      </button>
+                      <button
+                        type="button"
+                        className="proj-act-btn"
+                        onClick={() => setDetailProjectId(proj.id)}
+                      >
+                        {mn ? "Дэлгэрэнгүй" : "Details"}
+                      </button>
+                      <button
+                        type="button"
                         className="proj-act-btn"
                         onClick={() => startEdit(proj)}
                       >
@@ -384,6 +427,7 @@ export function ProjectsHubView() {
             </article>
           );
         })}
+      </div>
       </div>
     </div>
   );
