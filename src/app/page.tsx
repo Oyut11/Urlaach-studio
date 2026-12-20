@@ -6,6 +6,7 @@ import { UrlaachApp } from "@/openhiggsfield/urlaach-app";
 import "@/openhiggsfield/openhiggsfield.css";
 import "@/openhiggsfield/urlaach-studio.css";
 import "@/openhiggsfield/theme-monograph.css";
+import "@/openhiggsfield/theme-kling.css";
 
 const inter = Inter({
   subsets: ["latin", "cyrillic", "cyrillic-ext"],

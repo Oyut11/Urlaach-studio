@@ -6,15 +6,24 @@ import { persist } from "zustand/middleware";
 import { browserStorage } from "./browser-storage";
 
 export type StudioSection =
+  | "home"
   | "canvas"
+  | "video"
+  | "image"
+  | "audio"
+  | "chat"
+  | "characters"
+  | "brand"
   | "assets"
   | "brief"
   | "elements"
   | "storyboard"
   | "director"
-  | "chat"
   | "settings";
 
+export type HomeTab = "agents" | "tools";
+export type AgentMode = "director" | "chat";
+export type RunMode = "ask" | "direct";
 export type CopilotTab = "brief" | "director" | "chat";
 
 export type AssetFilter = "all" | "image" | "video" | "favorites";
@@ -31,6 +40,9 @@ type WorkspaceState = {
   sidebarCollapsed: boolean;
   toolsExpanded: boolean;
   section: StudioSection;
+  homeTab: HomeTab;
+  agentMode: AgentMode;
+  runMode: RunMode;
   activeFolderId: string; // "all" | "trash" | folder.id
   filter: AssetFilter;
   viewMode: AssetViewMode;
@@ -43,6 +55,9 @@ type WorkspaceState = {
   toggleSidebar: () => void;
   toggleTools: () => void;
   setSection: (section: StudioSection) => void;
+  setHomeTab: (tab: HomeTab) => void;
+  setAgentMode: (mode: AgentMode) => void;
+  setRunMode: (mode: RunMode) => void;
   setActiveFolder: (folderId: string) => void;
   setFilter: (filter: AssetFilter) => void;
   setViewMode: (mode: AssetViewMode) => void;
@@ -54,29 +69,49 @@ type WorkspaceState = {
   clearPendingShotLink: () => void;
 };
 
+const VALID_SECTIONS = new Set<StudioSection>([
+  "home",
+  "canvas",
+  "video",
+  "image",
+  "audio",
+  "chat",
+  "characters",
+  "brand",
+  "assets",
+  "settings",
+]);
+
 function normalizeLegacySection(raw: unknown): {
   section: StudioSection;
   copilotOpen?: boolean;
   copilotTab?: CopilotTab;
 } {
-  if (raw === "brief" || raw === "director" || raw === "chat") {
+  if (raw === "brief" || raw === "director") {
     return { section: "canvas", copilotOpen: true, copilotTab: raw };
   }
-  if (raw === "elements" || raw === "storyboard") {
+  if (raw === "elements") {
+    return { section: "characters" };
+  }
+  if (raw === "storyboard") {
     return { section: "canvas" };
   }
-  if (raw === "assets" || raw === "settings" || raw === "canvas") {
-    return { section: raw };
+  if (typeof raw === "string" && VALID_SECTIONS.has(raw as StudioSection)) {
+    return { section: raw as StudioSection };
   }
-  return { section: "canvas" };
+  return { section: "home" };
 }
 
 export const useWorkspace = create<WorkspaceState>()(
   persist(
     (set) => ({
-      sidebarCollapsed: false,
+      // Default to Kling's airy 68px icon rail; users can expand to OpenArt's 232px grouped rail anytime
+      sidebarCollapsed: true,
       toolsExpanded: true,
-      section: "canvas",
+      section: "home",
+      homeTab: "agents",
+      agentMode: "director",
+      runMode: "ask",
       activeFolderId: "all",
       filter: "all",
       viewMode: "masonry",
@@ -88,16 +123,23 @@ export const useWorkspace = create<WorkspaceState>()(
       toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
       toggleTools: () => set((s) => ({ toolsExpanded: !s.toolsExpanded })),
       setSection: (section) => {
-        if (section === "brief" || section === "director" || section === "chat") {
+        if (section === "brief" || section === "director") {
           set({ section: "canvas", copilotOpen: true, copilotTab: section });
           return;
         }
-        if (section === "elements" || section === "storyboard") {
+        if (section === "elements") {
+          set({ section: "characters" });
+          return;
+        }
+        if (section === "storyboard") {
           set({ section: "canvas" });
           return;
         }
         set({ section });
       },
+      setHomeTab: (homeTab) => set({ homeTab }),
+      setAgentMode: (agentMode) => set({ agentMode }),
+      setRunMode: (runMode) => set({ runMode }),
       setActiveFolder: (activeFolderId) => set({ activeFolderId, section: "assets" }),
       setFilter: (filter) => set({ filter }),
       setViewMode: (viewMode) => set({ viewMode }),
@@ -115,6 +157,9 @@ export const useWorkspace = create<WorkspaceState>()(
         sidebarCollapsed: state.sidebarCollapsed,
         toolsExpanded: state.toolsExpanded,
         section: state.section,
+        homeTab: state.homeTab,
+        agentMode: state.agentMode,
+        runMode: state.runMode,
         activeFolderId: state.activeFolderId,
         filter: state.filter,
         viewMode: state.viewMode,
@@ -129,6 +174,9 @@ export const useWorkspace = create<WorkspaceState>()(
           ...current,
           ...p,
           section: mapped.section,
+          homeTab: p.homeTab === "tools" ? "tools" : "agents",
+          agentMode: p.agentMode === "chat" ? "chat" : "director",
+          runMode: p.runMode === "direct" ? "direct" : "ask",
           copilotOpen: mapped.copilotOpen ?? p.copilotOpen ?? current.copilotOpen,
           copilotTab: mapped.copilotTab ?? p.copilotTab ?? current.copilotTab,
           advancedMode: typeof p.advancedMode === "boolean" ? p.advancedMode : current.advancedMode,

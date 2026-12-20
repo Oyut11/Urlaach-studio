@@ -14,15 +14,15 @@ type TourStepMeta = {
 };
 
 const TOUR_STEPS: readonly TourStepMeta[] = [
-  { target: null, section: "canvas" },
-  { target: "copilot-btn", section: "canvas" },
+  { target: null, section: "home" },
+  { target: "composer", section: "home" },
   { target: "canvas-elements", section: "canvas" },
   { target: "canvas-shots", section: "canvas" },
   { target: "copilot-btn", section: "canvas" },
   { target: "composer", section: "canvas" },
   { target: "folders", section: "canvas" },
   { target: "canvas-master", section: "canvas" },
-  { target: null, section: "canvas" },
+  { target: null, section: "home" },
 ];
 
 const FORMAT_OPTIONS: readonly { key: ContentFormat; icon: string }[] = [
@@ -147,7 +147,7 @@ export function StudioTour() {
 
   const goNext = useCallback(() => {
     if (stepIndex + 1 >= TOUR_STEPS.length) {
-      setSection("canvas");
+      setSection("home");
       closeTour(true);
     } else {
       setStep(stepIndex + 1);
