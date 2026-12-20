@@ -41,7 +41,9 @@ type ProjectsState = {
   trashedIds: string[];
   setActiveProject: (id: string) => void;
   createProject: (name: string) => void;
+  updateProject: (id: string, patch: Partial<Omit<StudioProject, "id" | "folders">>) => void;
   updateActiveProject: (patch: Partial<Omit<StudioProject, "id" | "folders">>) => void;
+  deleteProject: (id: string) => void;
   addFolder: (name: string) => string;
   deleteFolder: (folderId: string) => void;
   assignRunToFolder: (runId: string, folderId: string) => void;
@@ -52,7 +54,7 @@ type ProjectsState = {
 
 const DEFAULT_PROJECT: StudioProject = {
   id: "proj-default",
-  name: "Ази спа — Рийл",
+  name: "Шинэ төсөл",
   format: "commercial_ad",
   targetDuration: 8,
   aspectRatio: "9:16",
@@ -86,13 +88,41 @@ export const useProjects = create<ProjectsState>()(
         };
         set((s) => ({ projects: [proj, ...s.projects], activeProjectId: proj.id }));
       },
+      updateProject: (id, patch) => {
+        set((s) => ({
+          projects: s.projects.map((p) => {
+            if (p.id !== id) return p;
+            const nextName =
+              typeof patch.name === "string" ? patch.name.trim() || p.name : p.name;
+            return { ...p, ...patch, name: nextName, updatedAt: Date.now() };
+          }),
+        }));
+      },
       updateActiveProject: (patch) => {
         const activeId = get().activeProjectId;
-        set((s) => ({
-          projects: s.projects.map((p) =>
-            p.id === activeId ? { ...p, ...patch, updatedAt: Date.now() } : p,
-          ),
-        }));
+        get().updateProject(activeId, patch);
+      },
+      deleteProject: (id) => {
+        set((s) => {
+          const remaining = s.projects.filter((p) => p.id !== id);
+          if (remaining.length === 0) {
+            const fresh: StudioProject = {
+              id: `proj-${Date.now().toString(36)}`,
+              name: "Шинэ төсөл",
+              format: "commercial_ad",
+              targetDuration: 60,
+              aspectRatio: "16:9",
+              concept: "",
+              voiceoverScript: "",
+              folders: [{ id: `folder-start-${Date.now().toString(36)}`, name: "Эхлэл" }],
+              updatedAt: Date.now(),
+            };
+            return { projects: [fresh], activeProjectId: fresh.id };
+          }
+          const nextActive =
+            s.activeProjectId === id ? remaining[0]!.id : s.activeProjectId;
+          return { projects: remaining, activeProjectId: nextActive };
+        });
       },
       addFolder: (name) => {
         const clean = name.trim();

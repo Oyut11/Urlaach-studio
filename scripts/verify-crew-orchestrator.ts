@@ -15,6 +15,7 @@ import {
 } from "../src/generation/crew-orchestrator";
 import type { ProjectChapter } from "../src/generation/stores/chapters";
 import type { StudioElement } from "../src/generation/stores/elements";
+import { useProjects } from "../src/generation/stores/projects";
 import type { StoryboardShot } from "../src/generation/stores/storyboard";
 import {
   buildShotRevisionPatch,
@@ -320,6 +321,42 @@ async function main() {
     deriveDirectorStage({ hasFinalVideo: true, hasScenesOrChapters: true, hasPendingPlan: true }),
     "deliver",
   );
+
+  // 12. Projects store edit & delete lifecycle checks
+  useProjects.getState().createProject("Төсөл А");
+  const projA = useProjects.getState().projects[0]!;
+  useProjects.getState().updateProject(projA.id, {
+    name: "Төсөл А — Шинэчилсэн",
+    aspectRatio: "16:9",
+    targetDuration: 300,
+    concept: "5 минутын баримтат кино",
+  });
+  const editedA = useProjects.getState().projects.find((p) => p.id === projA.id)!;
+  assert.equal(editedA.name, "Төсөл А — Шинэчилсэн");
+  assert.equal(editedA.aspectRatio, "16:9");
+  assert.equal(editedA.targetDuration, 300);
+  // Blank name must preserve existing title
+  useProjects.getState().updateProject(projA.id, { name: "   " });
+  assert.equal(
+    useProjects.getState().projects.find((p) => p.id === projA.id)!.name,
+    "Төсөл А — Шинэчилсэн",
+  );
+  // Deleting active project switches activeProjectId to a surviving project
+  useProjects.getState().deleteProject(projA.id);
+  assert.equal(useProjects.getState().projects.some((p) => p.id === projA.id), false);
+  assert.ok(useProjects.getState().projects.length >= 1);
+  assert.ok(
+    useProjects
+      .getState()
+      .projects.some((p) => p.id === useProjects.getState().activeProjectId),
+    "activeProjectId must always point to an existing project after deletion",
+  );
+  // Deleting the very last remaining project creates a fresh fallback project
+  for (const p of [...useProjects.getState().projects]) {
+    useProjects.getState().deleteProject(p.id);
+  }
+  assert.equal(useProjects.getState().projects.length, 1);
+  assert.equal(useProjects.getState().projects[0]!.id, useProjects.getState().activeProjectId);
 
   console.log("ALL_CREW_ORCHESTRATOR_CHECKS_PASSED");
 }
