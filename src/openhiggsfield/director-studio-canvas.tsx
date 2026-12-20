@@ -12,7 +12,7 @@ import {
 } from "@/generation/stores/chapters";
 import { useCinema } from "@/generation/stores/cinema";
 import { useElements } from "@/generation/stores/elements";
-import { useActiveProject, type ContentFormat } from "@/generation/stores/projects";
+import { useActiveProject, useProjects, type ContentFormat } from "@/generation/stores/projects";
 import { EMPTY_SHOTS, useStoryboard, type StoryboardShot } from "@/generation/stores/storyboard";
 import { useWorkspace } from "@/generation/stores/workspace";
 import { uploadMedia, type UploadScanPhase } from "@/generation/upload";
@@ -69,6 +69,7 @@ export function DirectorStudioCanvas(props: {
   const locale = useLocale((s) => s.locale);
   const mn = locale === "mn";
   const project = useActiveProject();
+  const updateActiveProject = useProjects((s) => s.updateActiveProject);
   const agentModelId = useWorkspace((s) => s.agentModelId);
 
   const chapters = useChapters((s) => s.chaptersByProject[project.id] ?? EMPTY_CHAPTERS);
@@ -782,6 +783,8 @@ export function DirectorStudioCanvas(props: {
         <DirectorAgentPane
           mn={mn}
           isBusy={isBusy}
+          targetDuration={project.targetDuration}
+          onTargetDurationChange={(sec) => updateActiveProject({ targetDuration: sec })}
           crewStage={crew.crewStage}
           progress={crew.progress}
           onDismissProgress={() => crew.setProgress(null)}

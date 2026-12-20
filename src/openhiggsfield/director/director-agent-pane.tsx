@@ -14,9 +14,20 @@ import { AttachmentMenuButton } from "../attachment-menu-button";
 import { AudioIcon, CheckIcon, CloseIcon, ImageIcon, VideoIcon } from "../icons";
 import type { DirectorFeedItem, PermissionGate } from "./director-helpers";
 
+const DURATION_PRESETS = [
+  { sec: 15, mn: "15с", en: "15s" },
+  { sec: 30, mn: "30с", en: "30s" },
+  { sec: 60, mn: "1 мин", en: "1 min" },
+  { sec: 180, mn: "3 мин", en: "3 min" },
+  { sec: 300, mn: "5 мин", en: "5 min" },
+  { sec: 600, mn: "10 мин", en: "10 min" },
+] as const;
+
 export function DirectorAgentPane(props: {
   mn: boolean;
   isBusy: boolean;
+  targetDuration: number;
+  onTargetDurationChange: (sec: number) => void;
   crewStage: CrewStage;
   progress: CrewProgress | null;
   onDismissProgress: () => void;
@@ -59,6 +70,8 @@ export function DirectorAgentPane(props: {
   const {
     mn,
     isBusy,
+    targetDuration,
+    onTargetDurationChange,
     crewStage,
     progress,
     onDismissProgress,
@@ -137,6 +150,24 @@ export function DirectorAgentPane(props: {
             <strong>{videoModelLabel}</strong>
             {videoConfirmed && <CheckIcon size={10} />}
           </button>
+        </div>
+
+        <div className="ds-dur-row" role="group" aria-label={mn ? "Видеоны урт" : "Video duration"}>
+          <span className="ds-dur-lbl">{mn ? "Урт:" : "Length:"}</span>
+          <div className="ds-dur-pills">
+            {DURATION_PRESETS.map((opt) => (
+              <button
+                key={opt.sec}
+                type="button"
+                className="ds-dur-pill"
+                data-active={targetDuration === opt.sec}
+                disabled={isBusy}
+                onClick={() => onTargetDurationChange(opt.sec)}
+              >
+                {mn ? opt.mn : opt.en}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="ds-crew-btns">
