@@ -8,6 +8,7 @@ import { browserStorage } from "./browser-storage";
 
 export type StudioSection =
   | "home"
+  | "projects"
   | "canvas"
   | "video"
   | "image"
@@ -75,6 +76,7 @@ type WorkspaceState = {
 
 const VALID_SECTIONS = new Set<StudioSection>([
   "home",
+  "projects",
   "canvas",
   "video",
   "image",

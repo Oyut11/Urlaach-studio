@@ -137,8 +137,8 @@ export function Sidebar({
           <button
             type="button"
             className="kl-rail-item"
-            data-active={section === "canvas"}
-            onClick={() => setSection("canvas")}
+            data-active={section === "projects"}
+            onClick={() => setSection("projects")}
           >
             <NavIcon d={I.canvas} size={18} />
             <span>{t.hub.railCanvas}</span>
@@ -344,8 +344,8 @@ export function Sidebar({
         <button
           type="button"
           className="kl-sb-item"
-          data-active={section === "canvas"}
-          onClick={() => setSection("canvas")}
+          data-active={section === "projects"}
+          onClick={() => setSection("projects")}
         >
           <NavIcon d={I.canvas} size={14} />
           <span>{t.hub.navProjects}</span>

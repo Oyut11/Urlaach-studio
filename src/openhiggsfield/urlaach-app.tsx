@@ -43,6 +43,7 @@ import { ChatModeView } from "./chat-mode-view";
 import { CinemaComposer } from "./cinema-composer";
 import { CopilotDrawer } from "./copilot-drawer";
 import { DirectorModeView } from "./director-mode-view";
+import { ProjectsHubView } from "./projects-hub-view";
 import { durationBadge, metaOf, ratioToCss } from "./data";
 import { fileNameFor, saveFile } from "./download";
 import { Gallery } from "./gallery";
@@ -1360,7 +1361,8 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                   section === "image" ||
                   section === "audio" ||
                   section === "chat" ||
-                  section === "director"
+                  section === "director" ||
+                  section === "projects"
                     ? "cm-main-canvas"
                     : "us-canvas"
                 }
@@ -1445,6 +1447,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                     onScanStatus={handleScanStatus}
                   />
                 )}
+                {section === "projects" && <ProjectsHubView />}
                 {section === "characters" && <CharactersHubView />}
                 {section === "brand" && <BrandKitView />}
                 {section === "canvas" && (
