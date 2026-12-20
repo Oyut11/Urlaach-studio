@@ -615,6 +615,27 @@ export function DirectorStudioCanvas(props: {
                     : "Generate Chapter Scenes"}
               </button>
             </div>
+          ) : visibleShots.length === 0 ? (
+            <div className="ds-empty-slate">
+              <div className="ds-slate-icon">
+                <VideoIcon size={28} />
+              </div>
+              <h3>{mn ? "Үзэгдлийн самбар хоосон байна" : "Your Director Canvas is ready"}</h3>
+              <p>
+                {mn
+                  ? "Баруун талын найруулагчаас санаагаа эхлүүлэх эсвэл дээрх \"Шинэ\" товчоор видео зохиолоо төлөвлөөрэй."
+                  : "Start your video concept from the Director Agent on the right or click New."}
+              </p>
+              {onBackToPrompt && (
+                <button
+                  type="button"
+                  className="ds-assemble-btn"
+                  onClick={onBackToPrompt}
+                >
+                  {mn ? "Шинэ санаа бичих" : "Write New Concept"}
+                </button>
+              )}
+            </div>
           ) : (
             <div
               className="ds-scene-grid"

@@ -203,11 +203,11 @@ export function DirectorModeView({
   const updateActiveProject = useProjects((s) => s.updateActiveProject);
   const runMode = useWorkspace((s) => s.runMode);
   const setRunMode = useWorkspace((s) => s.setRunMode);
-  const setSection = useWorkspace((s) => s.setSection);
 
   const projectShots = useStoryboard((s) => s.shotsByProject[project.id] ?? EMPTY_SHOTS);
   const projectChapters = useChapters((s) => s.chaptersByProject[project.id] ?? EMPTY_CHAPTERS);
   const [showBriefHero, setShowBriefHero] = useState(false);
+  const [forceCanvas, setForceCanvas] = useState(false);
 
   const directorMemory = useAgentHandoff((s) => s.directorMemory);
 
@@ -293,7 +293,7 @@ export function DirectorModeView({
 
   const hasDirectorWorkspace = projectShots.length > 0 || projectChapters.length > 0;
 
-  if (hasDirectorWorkspace && !showBriefHero) {
+  if ((hasDirectorWorkspace || forceCanvas) && !showBriefHero) {
     return (
       <DirectorStudioCanvas
         directing={directing}
@@ -306,7 +306,10 @@ export function DirectorModeView({
         onAssembleFinal={onAssembleFinal}
         onStitchMaster={onStitchMaster}
         onScanStatus={onScanStatus}
-        onBackToPrompt={() => setShowBriefHero(true)}
+        onBackToPrompt={() => {
+          setShowBriefHero(true);
+          setForceCanvas(false);
+        }}
       />
     );
   }
@@ -378,7 +381,10 @@ export function DirectorModeView({
               <button
                 type="button"
                 className="oa-inline-pill"
-                onClick={() => setSection("canvas")}
+                onClick={() => {
+                  setForceCanvas(true);
+                  setShowBriefHero(false);
+                }}
               >
                 <span>{t.hub.openCanvas}</span>
               </button>
