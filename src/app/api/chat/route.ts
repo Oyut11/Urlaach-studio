@@ -207,10 +207,27 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (messages.length === 0) {
       return NextResponse.json({ error: "Хоосон зурвас байна." }, { status: 400 });
     }
+    if (messages.length > 40) {
+      return NextResponse.json(
+        { error: "Нэг дор илгээх зурвасын тоо хэтэрсэн байна (дээд тал нь 40)." },
+        { status: 413 },
+      );
+    }
+    const totalChars = messages.reduce(
+      (sum, m) => sum + (typeof m?.content === "string" ? m.content.length : 0),
+      0,
+    );
+    if (totalChars > 60_000) {
+      return NextResponse.json(
+        { error: "Ярилцлагын хэмжээ хэт урт байна. Шинэ ярилцлага эхлүүлнэ үү." },
+        { status: 413 },
+      );
+    }
 
+    const envModel = process.env.OPENROUTER_LLM_MODEL?.trim();
     const requestedModelId = isAllowedAgentModel(body.agentModelId)
       ? body.agentModelId
-      : DEFAULT_AGENT_MODEL_ID;
+      : envModel || DEFAULT_AGENT_MODEL_ID;
     const isEn = body.locale === "en";
     const lastUserText =
       [...messages].reverse().find((m) => m.role === "user")?.content ?? "";

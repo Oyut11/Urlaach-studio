@@ -38,7 +38,7 @@ function pruneCache() {
   }
 }
 
-export function buildCacheKey(parts: Record<string, unknown>): string {
+export function buildAgentCacheKey(parts: Record<string, unknown>): string {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
 }
 
@@ -202,18 +202,26 @@ export async function callOpenRouterAgent(params: {
     }
   | { ok: false; status: number; error: string }
 > {
-  const entry = getAgentModel(params.requestedModelId);
+  const knownEntry = getAgentModel(params.requestedModelId);
+  const effectiveRequestedId = params.requestedModelId?.trim() || knownEntry.id;
+  const isEnvCustom = effectiveRequestedId !== knownEntry.id;
+  const entry = isEnvCustom
+    ? { ...knownEntry, id: effectiveRequestedId, realtimeFallbackId: undefined }
+    : knownEntry;
   const trimmedTurns = trimConversationForBudget(params.turns);
   const maxTokens = Math.max(128, Math.min(3600, params.maxTokens ?? 1400));
   const timeoutMs = params.timeoutMs ?? 45_000;
 
   // Check exact-response server cache before spending ANY token
+  const temperature = params.temperature ?? 0.5;
   const cacheKey = params.repairHint
     ? null
-    : buildCacheKey({
+    : buildAgentCacheKey({
         scope: params.cacheScope ?? "chat",
         model: entry.id,
         json: Boolean(params.jsonMode),
+        temperature,
+        maxTokens,
         sys: createHash("sha1").update(params.staticSystemPrompt).digest("hex").slice(0, 12),
         ctx: params.dynamicContext ?? "",
         turns: trimmedTurns,
@@ -263,7 +271,7 @@ export async function callOpenRouterAgent(params: {
         },
         body: JSON.stringify({
           model: modelId,
-          temperature: params.temperature ?? 0.5,
+          temperature,
           max_tokens: maxTokens,
           ...(params.jsonMode ? { response_format: { type: "json_object" } } : {}),
           messages,

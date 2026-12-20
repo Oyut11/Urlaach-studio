@@ -266,9 +266,12 @@ export async function POST(request: Request): Promise<NextResponse> {
     const mode: DirectorMode =
       body.mode === "outline" || body.mode === "chapter_shots" ? body.mode : "shots";
     const locale: "mn" | "en" = body.locale === "en" ? "en" : "mn";
+    const envModel = process.env.OPENROUTER_LLM_MODEL?.trim();
+    // Explicit UI picker choice takes precedence when allowlisted; otherwise honor
+    // operator env override `OPENROUTER_LLM_MODEL` before falling back to studio default.
     const llmModel = isAllowedAgentModel(body.agentModelId)
       ? body.agentModelId
-      : DEFAULT_AGENT_MODEL_ID;
+      : envModel || DEFAULT_AGENT_MODEL_ID;
 
     const voiceCatalogHint = VOICE_CAST.slice(0, 10)
       .map((v) => `${v.id} (${v.labelEn})`)
@@ -321,7 +324,7 @@ Rules:
         `Locale: ${locale}`,
         `Core Idea:\n${(body.concept || "").slice(0, 6000)}`,
         body.conversationMemory
-          ? `Full Chat Mode Conversation Memory (honor every detail, tone, character, and constraint agreed with the user):\n${body.conversationMemory.slice(-12000)}`
+          ? `Chat Mode Conversation Memory (honor every detail, tone, character, and constraint agreed with the user):\n${body.conversationMemory.slice(0, 32000)}`
           : "",
         body.script && body.script !== body.concept
           ? `Uploaded Script / Brief:\n${body.script.slice(0, 18000)}`
@@ -444,7 +447,7 @@ Strict rules:
           ? `Previous Chapter Final Shot (continue lighting/framing smoothly in Shot 1):\n${body.previousLastShotPrompt}`
           : "",
         body.conversationMemory
-          ? `Full Chat Mode Conversation Memory:\n${body.conversationMemory.slice(-6000)}`
+          ? `Chat Mode Conversation Memory:\n${body.conversationMemory.slice(0, 16000)}`
           : "",
         body.script ? `Reference Project Concept / Script Excerpt:\n${body.script.slice(0, 6000)}` : "",
       ]
@@ -528,7 +531,7 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
       `Locale: ${locale}`,
       `Concept: ${body.concept || ""}`,
       body.conversationMemory
-        ? `Full Chat Mode Conversation Memory (honor every detail, tone, character, and constraint agreed with the user):\n${body.conversationMemory.slice(-12000)}`
+        ? `Chat Mode Conversation Memory (honor every detail, tone, character, and constraint agreed with the user):\n${body.conversationMemory.slice(0, 32000)}`
         : "",
       `Script / Voiceover:\n${(body.script || "").slice(0, 10000)}`,
       `Saved @Elements:\n${elementsBlock}`,
