@@ -1,7 +1,9 @@
 "use client";
 
 import { submitGeneration } from "./actions";
-import { OPENROUTER_MODELS, isDurationValidForModel } from "./catalog/openrouter-models";
+import { OPENROUTER_MODELS, clampDurationForModel } from "./catalog/openrouter-models";
+
+export { clampDurationForModel };
 import type { GenerationPlane, MediaItem } from "./catalog/types";
 import type { GenerationStatus, QueuedGeneration } from "./platform";
 import { POLL_DEADLINE_MS, watchRequest } from "./poll";
@@ -101,34 +103,6 @@ export function pickFittedShotDuration(
     }
   }
   return { duration: max, clipped: true, maxModelSec: max, spokenSec };
-}
-
-/**
- * Clamps any shot duration to the nearest valid duration supported by `videoModelId`.
- */
-export function clampDurationForModel(
-  desiredSec: number,
-  videoModelId: string,
-): { duration: number; clamped: boolean; maxModelSec: number } {
-  const model = OPENROUTER_MODELS.find((m) => m.id === videoModelId && m.surface === "video");
-  const field = model?.settings.duration;
-  if (!field || field.type !== "range") {
-    return { duration: Math.max(4, Math.round(desiredSec || 6)), clamped: false, maxModelSec: 8 };
-  }
-  const rounded = Math.round(desiredSec || field.default);
-  if (isDurationValidForModel(field, rounded)) {
-    return { duration: rounded, clamped: false, maxModelSec: field.max };
-  }
-  const step = field.step && field.step > 0 ? field.step : 1;
-  if (rounded <= field.min) {
-    return { duration: field.min, clamped: rounded !== field.min, maxModelSec: field.max };
-  }
-  if (rounded >= field.max) {
-    return { duration: field.max, clamped: rounded !== field.max, maxModelSec: field.max };
-  }
-  const stepsUp = Math.ceil((rounded - field.min) / step);
-  const snapped = Math.min(field.max, field.min + stepsUp * step);
-  return { duration: snapped, clamped: snapped !== rounded, maxModelSec: field.max };
 }
 
 /** Resolves a model-safe resolution & aspect ratio settings object. */
@@ -339,6 +313,10 @@ export async function runBatchVoiceCrew(params: {
             `${shot.title}: яриа ${res.durationSec.toFixed(1)}с (сонгосон видео загвар дээд тал нь ${fitted.maxModelSec}с — Seedance 2.5 эсвэл Wan 3.0 сонговол бүтэн багтана).`,
           );
         }
+      } else {
+        progress.warnings.push(
+          `${shot.title}: дууны уртыг хэмжиж чадаагүй тул хугацааг (${shot.duration}с) хэвээр үлдээлээ.`,
+        );
       }
 
       params.updateShot(params.projectId, shot.id, patch);

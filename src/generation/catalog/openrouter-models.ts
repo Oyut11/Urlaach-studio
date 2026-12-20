@@ -268,6 +268,35 @@ export function isDurationValidForModel(
 }
 
 /**
+ * Clamps any shot duration to the nearest valid duration supported by `videoModelId`
+ * (rounding up to the next valid step when inside [min, max]).
+ */
+export function clampDurationForModel(
+  desiredSec: number,
+  videoModelId: string,
+): { duration: number; clamped: boolean; maxModelSec: number } {
+  const model = OPENROUTER_MODELS.find((m) => m.id === videoModelId && m.surface === "video");
+  const field = model?.settings.duration;
+  if (!field || field.type !== "range") {
+    return { duration: Math.max(4, Math.round(desiredSec || 6)), clamped: false, maxModelSec: 8 };
+  }
+  const rounded = Math.round(desiredSec || field.default);
+  if (isDurationValidForModel(field, rounded)) {
+    return { duration: rounded, clamped: false, maxModelSec: field.max };
+  }
+  const step = field.step && field.step > 0 ? field.step : 1;
+  if (rounded <= field.min) {
+    return { duration: field.min, clamped: rounded !== field.min, maxModelSec: field.max };
+  }
+  if (rounded >= field.max) {
+    return { duration: field.max, clamped: rounded !== field.max, maxModelSec: field.max };
+  }
+  const stepsUp = Math.ceil((rounded - field.min) / step);
+  const snapped = Math.min(field.max, field.min + stepsUp * step);
+  return { duration: snapped, clamped: snapped !== rounded, maxModelSec: field.max };
+}
+
+/**
  * Returns ordered duration choices for any video model.
  * Always surfaces core durations (4s, 6s, 8s, 10s, 15s) plus any extra presets the active
  * model supports (e.g. 5s, 12s, 20s, 30s). If a preset exceeds the active model's API max
