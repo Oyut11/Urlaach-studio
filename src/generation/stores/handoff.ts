@@ -44,45 +44,63 @@ export type DirectorMemoryContext = {
 };
 
 const MAX_SESSIONS = 20;
-const MAX_TRANSCRIPT_CHARS = 32_000;
+const DEFAULT_MAX_MEMORY_CHARS = 32_000;
 
 /**
- * Formats chat conversation memory for Director Mode while guaranteeing we never
- * silently drop the opening vision/requirements: keeps the agreed `briefSummary`,
- * preserves the earliest opening turns plus the newest turns within a generous
- * 32k-char budget (fitting easily in our 1M-context agent models), and inserts an
- * explicit compaction marker if a marathon chat exceeds the budget.
+ * Formats chat conversation memory for Director Mode within a strict total character
+ * budget (default 32,000 chars) so neither briefSummary nor the newest turns are ever
+ * silently truncated downstream.
  */
-export function formatMemoryForDirector(memory: DirectorMemoryContext | null): string {
+export function formatMemoryForDirector(
+  memory: DirectorMemoryContext | null,
+  maxTotalChars = DEFAULT_MAX_MEMORY_CHARS,
+): string {
   if (!memory) return "";
+  const budget = Math.max(2_000, maxTotalChars);
+  const briefRaw = memory.briefSummary.trim();
+  const briefSection = briefRaw
+    ? `Agreed Creative Brief (from Chat Assistant):\n${briefRaw.slice(0, Math.min(4_000, Math.floor(budget * 0.25)))}`
+    : "";
+
+  const remainingForTranscript = Math.max(
+    1_200,
+    budget - (briefSection ? briefSection.length + 2 : 0),
+  );
+
   const sections: string[] = [];
-  if (memory.briefSummary.trim()) {
-    sections.push(`Agreed Creative Brief (from Chat Assistant):\n${memory.briefSummary.trim()}`);
-  }
+  if (briefSection) sections.push(briefSection);
+
   if (memory.transcript.length > 0) {
     const formatted = memory.transcript.map(
       (m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content.trim()}`,
     );
-    const fullJoined = formatted.join("\n\n");
-    if (fullJoined.length <= MAX_TRANSCRIPT_CHARS) {
-      sections.push(`Conversation Memory (${memory.transcript.length} turns):\n${fullJoined}`);
+    const header = `Conversation Memory (${memory.transcript.length} turns):`;
+    const fullBlock = `${header}\n${formatted.join("\n\n")}`;
+    if (fullBlock.length <= remainingForTranscript) {
+      sections.push(fullBlock);
     } else {
       const head = formatted.slice(0, 2);
-      const headChars = head.reduce((acc, s) => acc + s.length + 2, 0);
-      const tailBudget = Math.max(4_000, MAX_TRANSCRIPT_CHARS - headChars - 200);
+      const compactHeader = `Conversation Memory (${memory.transcript.length} turns; middle compacted to preserve opening goal + latest context):`;
+      const markerReserve = 80;
+      const headBudget = Math.floor(remainingForTranscript * 0.3);
+      const clampedHead = head.map((h) => h.slice(0, Math.max(300, Math.floor(headBudget / head.length))));
+      const usedByHead =
+        compactHeader.length + 2 + clampedHead.reduce((acc, s) => acc + s.length + 2, 0) + markerReserve;
+      const tailBudget = Math.max(600, remainingForTranscript - usedByHead);
+
       const tail: string[] = [];
       let tailChars = 0;
-      for (let i = formatted.length - 1; i >= 2; i--) {
+      for (let i = formatted.length - 1; i >= head.length; i--) {
         const line = formatted[i]!;
         if (tail.length > 0 && tailChars + line.length + 2 > tailBudget) break;
-        tail.unshift(line);
-        tailChars += line.length + 2;
+        tail.unshift(line.length > tailBudget ? line.slice(-tailBudget) : line);
+        tailChars += Math.min(line.length, tailBudget) + 2;
       }
-      const omitted = Math.max(0, formatted.length - head.length - tail.length);
+      const omitted = Math.max(0, formatted.length - clampedHead.length - tail.length);
       sections.push(
         [
-          `Conversation Memory (${memory.transcript.length} turns; ${omitted} middle turns compacted to keep opening goal + latest context):`,
-          ...head,
+          compactHeader,
+          ...clampedHead,
           omitted > 0 ? `[... ${omitted} earlier middle turns compacted ...]` : "",
           ...tail,
         ]

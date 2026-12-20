@@ -256,6 +256,15 @@ async function callDirectorLlm(params: {
   };
 }
 
+function boundMemoryPreserveEdges(raw: string, maxChars: number): string {
+  const clean = raw.trim();
+  if (clean.length <= maxChars) return clean;
+  const marker = "\n\n[... middle conversation compacted to preserve opening brief and latest turns ...]\n\n";
+  const headLen = Math.floor((maxChars - marker.length) * 0.35);
+  const tailLen = Math.max(0, maxChars - marker.length - headLen);
+  return `${clean.slice(0, headLen)}${marker}${clean.slice(-tailLen)}`;
+}
+
 const MONGOLIAN_SUBTITLE_RULES =
   `Mongolian subtitle quality rules: write natural, active spoken Mongolian; minimize passive "-гд-" and abstract "-лт" nominalizations; never place a comma before "харин" (end the previous sentence with "." and start "Харин ..."); use standard double quotes "..." (never «...»); keep each subtitle comfortable to speak within its shot duration (~3 words/sec).`;
 
@@ -324,7 +333,7 @@ Rules:
         `Locale: ${locale}`,
         `Core Idea:\n${(body.concept || "").slice(0, 6000)}`,
         body.conversationMemory
-          ? `Chat Mode Conversation Memory (honor every detail, tone, character, and constraint agreed with the user):\n${body.conversationMemory.slice(0, 32000)}`
+          ? `Chat Mode Conversation Memory (honor every detail, tone, character, and constraint agreed with the user):\n${boundMemoryPreserveEdges(body.conversationMemory, 32000)}`
           : "",
         body.script && body.script !== body.concept
           ? `Uploaded Script / Brief:\n${body.script.slice(0, 18000)}`
@@ -447,7 +456,7 @@ Strict rules:
           ? `Previous Chapter Final Shot (continue lighting/framing smoothly in Shot 1):\n${body.previousLastShotPrompt}`
           : "",
         body.conversationMemory
-          ? `Chat Mode Conversation Memory:\n${body.conversationMemory.slice(0, 16000)}`
+          ? `Chat Mode Conversation Memory:\n${boundMemoryPreserveEdges(body.conversationMemory, 16000)}`
           : "",
         body.script ? `Reference Project Concept / Script Excerpt:\n${body.script.slice(0, 6000)}` : "",
       ]
@@ -531,7 +540,7 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
       `Locale: ${locale}`,
       `Concept: ${body.concept || ""}`,
       body.conversationMemory
-        ? `Chat Mode Conversation Memory (honor every detail, tone, character, and constraint agreed with the user):\n${body.conversationMemory.slice(0, 32000)}`
+        ? `Chat Mode Conversation Memory (honor every detail, tone, character, and constraint agreed with the user):\n${boundMemoryPreserveEdges(body.conversationMemory, 32000)}`
         : "",
       `Script / Voiceover:\n${(body.script || "").slice(0, 10000)}`,
       `Saved @Elements:\n${elementsBlock}`,

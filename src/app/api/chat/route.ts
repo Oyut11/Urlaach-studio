@@ -203,20 +203,34 @@ export async function POST(request: Request): Promise<NextResponse> {
       projectContext?: string;
     };
 
-    const messages = Array.isArray(body.messages) ? body.messages : [];
-    if (messages.length === 0) {
+    const rawMessages = Array.isArray(body.messages) ? body.messages : [];
+    if (rawMessages.length === 0) {
       return NextResponse.json({ error: "Хоосон зурвас байна." }, { status: 400 });
     }
-    if (messages.length > 40) {
+    if (rawMessages.length > 40) {
       return NextResponse.json(
         { error: "Нэг дор илгээх зурвасын тоо хэтэрсэн байна (дээд тал нь 40)." },
         { status: 413 },
       );
     }
-    const totalChars = messages.reduce(
-      (sum, m) => sum + (typeof m?.content === "string" ? m.content.length : 0),
-      0,
-    );
+
+    const messages: ChatTurn[] = [];
+    for (const item of rawMessages) {
+      if (
+        !item ||
+        typeof item !== "object" ||
+        (item.role !== "user" && item.role !== "assistant") ||
+        typeof item.content !== "string"
+      ) {
+        return NextResponse.json(
+          { error: "Зурвасын бүтэц буруу байна." },
+          { status: 400 },
+        );
+      }
+      messages.push({ role: item.role, content: item.content });
+    }
+
+    const totalChars = messages.reduce((sum, m) => sum + m.content.length, 0);
     if (totalChars > 60_000) {
       return NextResponse.json(
         { error: "Ярилцлагын хэмжээ хэт урт байна. Шинэ ярилцлага эхлүүлнэ үү." },

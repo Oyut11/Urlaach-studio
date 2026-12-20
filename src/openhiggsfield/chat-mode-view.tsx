@@ -567,7 +567,7 @@ export function ChatModeView({
                                 ? "Бэлэн кэш · 0 токен"
                                 : "Cached · 0 tokens"
                               : mn
-                                ? `Кэш: ${msg.usage.cachedTokens} · Шинэ: ${Math.max(0, msg.usage.promptTokens - msg.usage.cachedTokens) + msg.usage.completionTokens}${msg.usage.estCostUsd > 0 ? ` · $${msg.usage.estCostUsd.toFixed(4)}` : ""}`
+                                ? `Кэш: ${msg.usage.cachedTokens} · Шинэ: ${Math.max(0, msg.usage.promptTokens - msg.usage.cachedTokens) + msg.usage.completionTokens}${typeof msg.usage.estCostUsd === "number" && msg.usage.estCostUsd > 0 ? ` · $${msg.usage.estCostUsd.toFixed(4)}` : ""}`
                                 : `Cache: ${msg.usage.cachedTokens} · New: ${Math.max(0, msg.usage.promptTokens - msg.usage.cachedTokens) + msg.usage.completionTokens}`}
                             {msg.fallbackUsed && (mn ? " · шууд горим" : " · live")}
                           </span>

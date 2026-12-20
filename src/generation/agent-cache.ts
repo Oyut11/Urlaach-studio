@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto";
 
-import { getAgentModel } from "@/generation/catalog/agent-models";
+import { getAgentModel, isAllowedAgentModel } from "@/generation/catalog/agent-models";
 import { toAuthorizationHeader } from "@/generation/credentials";
 
 export type AgentUsage = {
   promptTokens: number;
   completionTokens: number;
   cachedTokens: number;
-  estCostUsd: number;
+  /** Null when an unrecognized custom env model ID is used so pricing is never fabricated. */
+  estCostUsd: number | null;
   cacheHit: boolean;
 };
 
@@ -154,10 +155,21 @@ function computeUsage(
     prompt_tokens_details?: { cached_tokens?: number };
   },
 ): AgentUsage {
-  const entry = getAgentModel(modelId);
   const promptTokens = Number(rawUsage?.prompt_tokens ?? 0) || 0;
   const completionTokens = Number(rawUsage?.completion_tokens ?? 0) || 0;
   const cachedTokens = Number(rawUsage?.prompt_tokens_details?.cached_tokens ?? 0) || 0;
+
+  if (!isAllowedAgentModel(modelId)) {
+    return {
+      promptTokens,
+      completionTokens,
+      cachedTokens,
+      estCostUsd: null,
+      cacheHit: false,
+    };
+  }
+
+  const entry = getAgentModel(modelId);
   const billableInput = Math.max(0, promptTokens - cachedTokens);
   const cost =
     (billableInput / 1_000_000) * entry.inputPerM +
