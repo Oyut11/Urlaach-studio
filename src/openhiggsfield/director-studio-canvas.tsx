@@ -378,47 +378,31 @@ export function DirectorStudioCanvas(props: {
 
   return (
     <div className="ds-shell">
-      <DirectorAgentPane
+      <ProjectVaultPane
         mn={mn}
+        projectName={project.name}
+        styleNote={worldLock.styleNote}
         isBusy={isBusy}
-        crewStage={crew.crewStage}
-        progress={crew.progress}
-        onDismissProgress={() => crew.setProgress(null)}
-        onStopCrew={crew.stopCrew}
-        imageModelLabel={crew.imageModelLabel}
-        videoModelLabel={crew.videoModelLabel}
-        imageConfirmed={crew.imageConfirmed}
-        videoConfirmed={crew.videoConfirmed}
-        permissionGate={crew.permissionGate}
-        activeProposal={crew.activeProposal}
-        onOpenPermission={crew.setPermissionGate}
-        onConfirmPermission={crew.confirmPermission}
-        visibleShots={visibleShots}
+        projectElements={projectElements}
         missingElementCount={missingVisualElements.length}
-        stats={stats}
-        onRunVoice={() => void crew.runVoiceBatch(stats.pendingVoice)}
-        onRunKeyframes={() => crew.requestGatedRun("image", { type: "keyframes" })}
-        onApproveAllKeyframes={() => {
-          for (const sh of visibleShots) {
-            if (sh.keyframeUrl && !sh.keyframeApproved) {
-              updateShot(project.id, sh.id, { keyframeApproved: true });
-            }
-          }
-          pushFeed(
-            "agent",
-            mn
-              ? `${stats.unapproved} гол зургийг баталлаа. Одоо "3. Видео" товчоор хөдөлгөөнт клипүүдээ үүсгэе.`
-              : `Approved ${stats.unapproved} keyframes. Ready to render videos.`,
-          );
+        renderedClips={projectRenderedClips}
+        keyframes={projectKeyframes}
+        voices={projectVoices}
+        onAddElement={(el) => {
+          const created = addElement({
+            kind: el.kind,
+            name: el.name,
+            handle: el.name,
+            description: el.description,
+            imageUrl: el.imageUrl,
+            projectId: project.id,
+            locked: true,
+          });
+          attachElementToWorld(project.id, created.id);
         }}
-        onRunVideos={() => crew.requestGatedRun("video", { type: "videos" })}
-        feed={feed}
-        selectedShot={selectedShot}
-        onClearSelectedShot={() => setSelectedShotId(null)}
-        agentInput={agentInput}
-        onAgentInputChange={setAgentInput}
-        onSendAgentInput={() => void handleAgentSidebarSend()}
-        onBackToPrompt={onBackToPrompt}
+        onGenerateMissingSheets={() => crew.requestGatedRun("image", { type: "elements" })}
+        onSelectShot={(shotId) => setSelectedShotId(shotId)}
+        onScanStatus={onScanStatus}
       />
 
       {/* CENTER: Clean Dot-Grid Visual Canvas */}
@@ -695,31 +679,47 @@ export function DirectorStudioCanvas(props: {
         )}
       </section>
 
-      <ProjectVaultPane
+      <DirectorAgentPane
         mn={mn}
-        projectName={project.name}
-        styleNote={worldLock.styleNote}
         isBusy={isBusy}
-        projectElements={projectElements}
+        crewStage={crew.crewStage}
+        progress={crew.progress}
+        onDismissProgress={() => crew.setProgress(null)}
+        onStopCrew={crew.stopCrew}
+        imageModelLabel={crew.imageModelLabel}
+        videoModelLabel={crew.videoModelLabel}
+        imageConfirmed={crew.imageConfirmed}
+        videoConfirmed={crew.videoConfirmed}
+        permissionGate={crew.permissionGate}
+        activeProposal={crew.activeProposal}
+        onOpenPermission={crew.setPermissionGate}
+        onConfirmPermission={crew.confirmPermission}
+        visibleShots={visibleShots}
         missingElementCount={missingVisualElements.length}
-        renderedClips={projectRenderedClips}
-        keyframes={projectKeyframes}
-        voices={projectVoices}
-        onAddElement={(el) => {
-          const created = addElement({
-            kind: el.kind,
-            name: el.name,
-            handle: el.name,
-            description: el.description,
-            imageUrl: el.imageUrl,
-            projectId: project.id,
-            locked: true,
-          });
-          attachElementToWorld(project.id, created.id);
+        stats={stats}
+        onRunVoice={() => void crew.runVoiceBatch(stats.pendingVoice)}
+        onRunKeyframes={() => crew.requestGatedRun("image", { type: "keyframes" })}
+        onApproveAllKeyframes={() => {
+          for (const sh of visibleShots) {
+            if (sh.keyframeUrl && !sh.keyframeApproved) {
+              updateShot(project.id, sh.id, { keyframeApproved: true });
+            }
+          }
+          pushFeed(
+            "agent",
+            mn
+              ? `${stats.unapproved} гол зургийг баталлаа. Одоо "3. Видео" товчоор хөдөлгөөнт клипүүдээ үүсгэе.`
+              : `Approved ${stats.unapproved} keyframes. Ready to render videos.`,
+          );
         }}
-        onGenerateMissingSheets={() => crew.requestGatedRun("image", { type: "elements" })}
-        onSelectShot={(shotId) => setSelectedShotId(shotId)}
-        onScanStatus={onScanStatus}
+        onRunVideos={() => crew.requestGatedRun("video", { type: "videos" })}
+        feed={feed}
+        selectedShot={selectedShot}
+        onClearSelectedShot={() => setSelectedShotId(null)}
+        agentInput={agentInput}
+        onAgentInputChange={setAgentInput}
+        onSendAgentInput={() => void handleAgentSidebarSend()}
+        onBackToPrompt={onBackToPrompt}
       />
     </div>
   );

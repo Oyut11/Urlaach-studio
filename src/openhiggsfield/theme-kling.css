@@ -3234,12 +3234,12 @@
 }
 
 /* ============================================================================
-   Director Studio 3-Panel Dot-Grid Workspace (Agent Left | Canvas Center | Assets Right)
+   Director Studio 3-Panel Dot-Grid Workspace (Assets Left | Canvas Center | Agent Right)
    ============================================================================ */
 
 .ds-shell {
   display: grid;
-  grid-template-columns: 320px minmax(0, 1fr) 296px;
+  grid-template-columns: 296px minmax(0, 1fr) 320px;
   height: calc(100vh - 56px);
   min-height: 620px;
   background: #0c0c0d;
@@ -3249,7 +3249,7 @@
 
 @media (max-width: 1180px) {
   .ds-shell {
-    grid-template-columns: 280px minmax(0, 1fr) 256px;
+    grid-template-columns: 256px minmax(0, 1fr) 280px;
   }
 }
 
@@ -3261,12 +3261,12 @@
   }
 }
 
-/* Left Sidebar: Director Agent */
+/* Right Sidebar: Director Agent */
 .ds-left-pane {
   display: flex;
   flex-direction: column;
   background: #121213;
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
   min-height: 0;
 }
 
@@ -4112,12 +4112,12 @@
   border-color: var(--accent-strong);
 }
 
-/* Right Sidebar: Shared Co-Working Assets & Project Clips */
+/* Left Sidebar: Shared Co-Working Assets & Project Clips */
 .ds-right-pane {
   display: flex;
   flex-direction: column;
   background: #121213;
-  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
   min-height: 0;
 }
 
