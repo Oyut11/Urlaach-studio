@@ -9,7 +9,7 @@ import {
 import { resolveOpenRouterAuth } from "@/generation/server-auth";
 import type { ElementKind } from "@/generation/stores/elements";
 
-type DirectorMode = "shots" | "outline" | "chapter_shots";
+type DirectorMode = "shots" | "outline" | "chapter_shots" | "revise_shot";
 
 type DirectorShot = {
   title: string;
@@ -65,6 +65,16 @@ type DirectorRequestBody = {
   previousChapterSummary?: string;
   previousLastShotPrompt?: string;
   continuityFromPrev?: boolean;
+  /** Target scene and user comment when `mode === "revise_shot"`. */
+  shot?: {
+    id?: string;
+    title?: string;
+    duration?: number;
+    prompt?: string;
+    subtitle?: string;
+    modelId?: string;
+  };
+  comment?: string;
   locale?: "mn" | "en";
 };
 
@@ -100,11 +110,14 @@ function sanitizeHandle(raw: string, fallback: string): string {
 
 function clampShotDuration(val: unknown): number {
   const n = Number(val);
-  if (!Number.isFinite(n)) return 5;
+  if (!Number.isFinite(n)) return 6;
   if (n <= 4) return 4;
   if (n <= 5) return 5;
   if (n <= 6) return 6;
-  return 8;
+  if (n <= 8) return 8;
+  if (n <= 10) return 10;
+  if (n <= 12) return 12;
+  return 15;
 }
 
 function normalizeShots(raw: unknown, locale: "mn" | "en"): DirectorShot[] {
@@ -273,7 +286,11 @@ export async function POST(request: Request): Promise<NextResponse> {
     const { apiKey, baseUrl } = await resolveOpenRouterAuth();
     const body = (await request.json()) as DirectorRequestBody;
     const mode: DirectorMode =
-      body.mode === "outline" || body.mode === "chapter_shots" ? body.mode : "shots";
+      body.mode === "outline" ||
+      body.mode === "chapter_shots" ||
+      body.mode === "revise_shot"
+        ? body.mode
+        : "shots";
     const locale: "mn" | "en" = body.locale === "en" ? "en" : "mn";
     const envModel = process.env.OPENROUTER_LLM_MODEL?.trim();
     // Explicit UI picker choice takes precedence when allowlisted; otherwise honor
@@ -285,6 +302,99 @@ export async function POST(request: Request): Promise<NextResponse> {
     const voiceCatalogHint = VOICE_CAST.slice(0, 10)
       .map((v) => `${v.id} (${v.labelEn})`)
       .join(", ");
+
+    // ---------- MODE 0: Targeted Scene/Clip Revision from Canvas Comment ----------
+    if (mode === "revise_shot") {
+      const comment = typeof body.comment === "string" ? body.comment.trim() : "";
+      const shot = body.shot;
+      if (!comment || !shot) {
+        return NextResponse.json(
+          { error: locale === "en" ? "Scene and edit comment are required." : "Үзэгдэл болон засварлах сэтгэгдэл шаардлагатай." },
+          { status: 400 },
+        );
+      }
+      const lockedText =
+        Array.isArray(body.elements) && body.elements.length > 0
+          ? body.elements
+              .map((e) => `- @${e.handle} (${e.name}): ${e.description}`)
+              .join("\n")
+          : "None";
+
+      const systemPrompt = `You are the Lead Film Director for Urlaach Studio (Урлаач Студи).
+The user clicked an exact scene/clip on the studio canvas and left a revision comment.
+Rewrite ONLY this exact scene's visual direction ("prompt"), Mongolian subtitle ("subtitle"), title, and duration to faithfully execute the user's request while keeping all locked @Elements consistent.
+
+Output ONLY valid JSON:
+{
+  "title": "Short clean scene title in ${locale === "en" ? "English" : "Mongolian"}",
+  "duration": ${clampShotDuration(shot.duration ?? 8)},
+  "prompt": "Updated detailed cinematic English prompt for image/video generation preserving locked @handles and incorporating the user's exact change.",
+  "subtitle": "Updated natural spoken subtitle in ${locale === "en" ? "English" : "Mongolian"} (keep unchanged if user only asked for visual edits).",
+  "regenerateTarget": "keyframe" | "video" | "voice",
+  "agentReplyMn": "1-2 warm, clear, pure-Mongolian sentences confirming what you changed in this exact scene (ZERO English words).",
+  "agentReplyEn": "1-2 concise English sentences confirming what you changed in this exact scene."
+}
+Rules:
+- Set regenerateTarget to "keyframe" if visuals/lighting/framing/character appearance changed; "video" if only camera/motion pacing changed and the keyframe can stay; "voice" if only narration/subtitle changed.
+- ${MONGOLIAN_SUBTITLE_RULES}`;
+
+      const userMessage = [
+        `Project: ${body.projectName || "Urlaach Project"}`,
+        body.styleNote ? `Locked Style Note: ${body.styleNote}` : "",
+        `Locked @Elements:\n${lockedText}`,
+        `Current Scene:\n- Title: ${shot.title || "Scene"}\n- Duration: ${shot.duration ?? 8}s\n- Visual Prompt: ${shot.prompt || ""}\n- Subtitle: ${shot.subtitle || ""}`,
+        `User's Edit Comment:\n${comment.slice(0, 2000)}`,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+
+      const llmRes = await callDirectorLlm({
+        apiKey,
+        baseUrl,
+        model: llmModel,
+        systemPrompt,
+        userMessage,
+        maxTokens: 1200,
+        cacheScope: "director:revise_shot",
+      });
+      if (!llmRes.ok) {
+        return NextResponse.json({ error: llmRes.error }, { status: llmRes.status });
+      }
+      const parsed = parseJsonObject(llmRes.raw) ?? {};
+
+      const title =
+        typeof parsed.title === "string" && parsed.title.trim()
+          ? parsed.title.trim()
+          : shot.title || "Үзэгдэл";
+      const prompt =
+        typeof parsed.prompt === "string" && parsed.prompt.trim()
+          ? parsed.prompt.trim()
+          : `${shot.prompt || ""} ${comment}`.trim();
+      const subtitle =
+        typeof parsed.subtitle === "string" ? parsed.subtitle.trim() : (shot.subtitle ?? "");
+      const duration = clampShotDuration(parsed.duration ?? shot.duration ?? 8);
+      const regenRaw = parsed.regenerateTarget;
+      const regenerateTarget: "keyframe" | "video" | "voice" =
+        regenRaw === "video" || regenRaw === "voice" ? regenRaw : "keyframe";
+      const agentReplyMn =
+        typeof parsed.agentReplyMn === "string" && parsed.agentReplyMn.trim()
+          ? parsed.agentReplyMn.trim()
+          : "Таны сэтгэгдлийн дагуу энэ үзэгдлийн найруулгыг шинэчиллээ.";
+      const agentReplyEn =
+        typeof parsed.agentReplyEn === "string" && parsed.agentReplyEn.trim()
+          ? parsed.agentReplyEn.trim()
+          : "Updated this scene's direction based on your comment.";
+
+      return NextResponse.json({
+        title,
+        duration,
+        prompt,
+        subtitle,
+        regenerateTarget,
+        agentReplyMn,
+        agentReplyEn,
+      });
+    }
 
     // ---------- MODE 1: Long-Video Chapter Outline (2 to 10 minutes, up to 600s) ----------
     if (mode === "outline") {

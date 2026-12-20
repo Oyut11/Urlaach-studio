@@ -1076,6 +1076,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
         targetDuration?: number;
         uploadedScript?: string;
         conversationMemory?: string;
+        stayInDirector?: boolean;
       },
     ) => {
       const clean = promptText.trim();
@@ -1180,7 +1181,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             defaultVoiceActorId,
           });
           setShots(project.id, []);
-          setSection("canvas");
+          if (!options?.stayInDirector) setSection("canvas");
           return;
         }
 
@@ -1235,7 +1236,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                 },
               ];
         setShots(project.id, mapped);
-        setSection("canvas");
+        if (!options?.stayInDirector) setSection("canvas");
       } catch (caught) {
         if (targetDur >= 120) {
           setError(caught instanceof Error ? caught.message : "Failed to plan chapters");
@@ -1251,7 +1252,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
               keyframeApproved: false,
             },
           ]);
-          setSection("canvas");
+          if (!options?.stayInDirector) setSection("canvas");
         }
       } finally {
         setDirecting(false);
@@ -1474,7 +1475,14 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                 {section === "director" && (
                   <DirectorModeView
                     directing={directing}
+                    latestMasterUrl={latestMasterUrl}
+                    assembling={publishing || stitchingMaster}
+                    expandingChapterId={expandingChapterId}
                     onStartDirector={startDirectorFromHome}
+                    onExpandChapter={expandChapterShots}
+                    onAssembleChapter={assembleChapter}
+                    onAssembleFinal={assembleFinal}
+                    onStitchMaster={stitchMaster}
                     onScanStatus={handleScanStatus}
                   />
                 )}

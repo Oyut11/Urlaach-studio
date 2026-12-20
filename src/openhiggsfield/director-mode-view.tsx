@@ -3,16 +3,19 @@
 import { useRef, useState } from "react";
 
 import { ACCEPT_UPLOAD_ATTR } from "@/generation/file-safety";
+import { EMPTY_CHAPTERS, useChapters } from "@/generation/stores/chapters";
 import {
   formatMemoryForDirector,
   useAgentHandoff,
 } from "@/generation/stores/handoff";
 import { useActiveProject, useProjects, type ContentFormat } from "@/generation/stores/projects";
+import { EMPTY_SHOTS, useStoryboard } from "@/generation/stores/storyboard";
 import { useWorkspace } from "@/generation/stores/workspace";
 import { uploadMedia, type UploadScanPhase } from "@/generation/upload";
 import { useLocale, useT } from "@/i18n";
 
 import { AgentModelPicker } from "./agent-model-picker";
+import { DirectorStudioCanvas } from "./director-studio-canvas";
 
 const DIRECTOR_DURATIONS = [
   { sec: 15, labelMn: "15с", labelEn: "15s" },
@@ -163,10 +166,20 @@ function Ic({ d, size = 15 }: { d: string; size?: number }) {
 
 export function DirectorModeView({
   directing,
+  latestMasterUrl = null,
+  assembling = false,
+  expandingChapterId = null,
   onStartDirector,
+  onExpandChapter,
+  onAssembleChapter,
+  onAssembleFinal,
+  onStitchMaster,
   onScanStatus,
 }: {
   directing: boolean;
+  latestMasterUrl?: string | null;
+  assembling?: boolean;
+  expandingChapterId?: string | null;
   onStartDirector: (
     prompt: string,
     format?: ContentFormat,
@@ -174,8 +187,13 @@ export function DirectorModeView({
       targetDuration?: number;
       uploadedScript?: string;
       conversationMemory?: string;
+      stayInDirector?: boolean;
     },
   ) => Promise<void>;
+  onExpandChapter: (chapterId: string) => Promise<void>;
+  onAssembleChapter: (chapterId: string) => Promise<void>;
+  onAssembleFinal: () => Promise<void>;
+  onStitchMaster: () => Promise<void>;
   onScanStatus: (phase: UploadScanPhase) => void;
 }) {
   const t = useT();
@@ -186,6 +204,10 @@ export function DirectorModeView({
   const runMode = useWorkspace((s) => s.runMode);
   const setRunMode = useWorkspace((s) => s.setRunMode);
   const setSection = useWorkspace((s) => s.setSection);
+
+  const projectShots = useStoryboard((s) => s.shotsByProject[project.id] ?? EMPTY_SHOTS);
+  const projectChapters = useChapters((s) => s.chaptersByProject[project.id] ?? EMPTY_CHAPTERS);
+  const [showBriefHero, setShowBriefHero] = useState(false);
 
   const directorMemory = useAgentHandoff((s) => s.directorMemory);
 
@@ -221,7 +243,9 @@ export function DirectorModeView({
       targetDuration: targetDur,
       uploadedScript: attachedScript?.text || undefined,
       conversationMemory: conversationMemory || undefined,
+      stayInDirector: true,
     });
+    setShowBriefHero(false);
   }
 
   async function handleAttach(file: File) {
@@ -266,6 +290,26 @@ export function DirectorModeView({
     } catch {
       setListening(false);
     }
+  }
+
+  const hasDirectorWorkspace = projectShots.length > 0 || projectChapters.length > 0;
+
+  if (hasDirectorWorkspace && !showBriefHero) {
+    return (
+      <DirectorStudioCanvas
+        directing={directing}
+        latestMasterUrl={latestMasterUrl}
+        assembling={assembling}
+        expandingChapterId={expandingChapterId}
+        onStartDirector={onStartDirector}
+        onExpandChapter={onExpandChapter}
+        onAssembleChapter={onAssembleChapter}
+        onAssembleFinal={onAssembleFinal}
+        onStitchMaster={onStitchMaster}
+        onScanStatus={onScanStatus}
+        onBackToPrompt={() => setShowBriefHero(true)}
+      />
+    );
   }
 
   return (
