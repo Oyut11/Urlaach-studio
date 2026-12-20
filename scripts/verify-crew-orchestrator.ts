@@ -16,6 +16,7 @@ import {
 import type { ProjectChapter } from "../src/generation/stores/chapters";
 import type { StudioElement } from "../src/generation/stores/elements";
 import type { StoryboardShot } from "../src/generation/stores/storyboard";
+import { buildShotRevisionPatch } from "../src/openhiggsfield/director/director-helpers";
 
 async function main() {
   // 1. Voice duration auto-fit & clamping checks
@@ -261,6 +262,43 @@ async function main() {
   });
   assert.equal(abortSubmits, 0, "Aborted crew must not dispatch any paid jobs");
   assert.equal(abortedResult.cancelled, true);
+
+  // 9. Director Studio shot revision patch invalidation checks (PR #6 Findings #2 & #5)
+  const baseShot = {
+    title: "Үзэгдэл 1",
+    duration: 8,
+    prompt: "Original prompt",
+    subtitle: "Анхны текст",
+  };
+
+  const kfRevPatch = buildShotRevisionPatch(baseShot, {
+    prompt: "Warmer golden light",
+    regenerateTarget: "keyframe",
+  });
+  assert.equal(kfRevPatch.keyframeUrl, undefined, "Keyframe revision must clear stale keyframeUrl");
+  assert.equal(kfRevPatch.keyframeApproved, false, "Keyframe revision must revoke keyframeApproved");
+  assert.equal(kfRevPatch.videoUrl, undefined, "Keyframe revision must clear stale videoUrl");
+  assert.equal("voiceAudioUrl" in kfRevPatch, false, "Unchanged subtitle must preserve voiceAudioUrl");
+
+  const vidRevPatch = buildShotRevisionPatch(baseShot, {
+    prompt: "Slower dolly push",
+    regenerateTarget: "video",
+  });
+  assert.equal("keyframeUrl" in vidRevPatch, false, "Video-only revision should keep keyframeUrl");
+  assert.equal(vidRevPatch.videoUrl, undefined, "Video revision must clear stale videoUrl");
+
+  const voiceRevPatch = buildShotRevisionPatch(baseShot, {
+    prompt: "Original prompt",
+    subtitle: "Шинэ өгүүлбэр",
+    duration: 10,
+    regenerateTarget: "voice",
+  });
+  assert.equal(voiceRevPatch.voiceAudioUrl, undefined, "Voice revision must clear stale voiceAudioUrl");
+  assert.equal(voiceRevPatch.videoUrl, undefined, "Duration change during voice revision must clear stale videoUrl");
+
+  // 10. Model-aware clamping: Veo 3.1 Lite stays <= 8s while Seedance 2.5 supports 15s
+  assert.equal(clampDurationForModel(15, "veo-3.1-lite").duration, 8);
+  assert.equal(clampDurationForModel(15, "seedance-2.5").duration, 15);
 
   console.log("ALL_CREW_ORCHESTRATOR_CHECKS_PASSED");
 }

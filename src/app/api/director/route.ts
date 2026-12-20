@@ -6,6 +6,7 @@ import {
   DEFAULT_AGENT_MODEL_ID,
   isAllowedAgentModel,
 } from "@/generation/catalog/agent-models";
+import { clampDurationForModel } from "@/generation/catalog/openrouter-models";
 import { resolveOpenRouterAuth } from "@/generation/server-auth";
 import type { ElementKind } from "@/generation/stores/elements";
 
@@ -108,16 +109,16 @@ function sanitizeHandle(raw: string, fallback: string): string {
   return clean || fallback;
 }
 
-function clampShotDuration(val: unknown): number {
+/**
+ * Clamps a planned shot duration against the target video model's actual supported range
+ * (via `clampDurationForModel`), preventing e.g. a 15s shot from being assigned to an 8s model.
+ */
+function clampShotDuration(val: unknown, modelId?: string): number {
   const n = Number(val);
-  if (!Number.isFinite(n)) return 6;
-  if (n <= 4) return 4;
-  if (n <= 5) return 5;
-  if (n <= 6) return 6;
-  if (n <= 8) return 8;
-  if (n <= 10) return 10;
-  if (n <= 12) return 12;
-  return 15;
+  const raw = Number.isFinite(n) && n > 0 ? Math.round(n) : 6;
+  const targetModel =
+    modelId && VALID_VIDEO_MODELS.has(modelId) ? modelId : "veo-3.1-lite";
+  return clampDurationForModel(raw, targetModel).duration;
 }
 
 function normalizeShots(raw: unknown, locale: "mn" | "en"): DirectorShot[] {
@@ -131,13 +132,14 @@ function normalizeShots(raw: unknown, locale: "mn" | "en"): DirectorShot[] {
     const titleRaw = typeof item.title === "string" ? item.title.trim() : "";
     const subtitle = typeof item.subtitle === "string" ? item.subtitle.trim() : "";
     const modelRaw = typeof item.modelId === "string" ? item.modelId.trim() : "";
+    const modelId = VALID_VIDEO_MODELS.has(modelRaw) ? modelRaw : "veo-3.1-lite";
     const voiceRaw = typeof item.voiceActorId === "string" ? item.voiceActorId.trim() : "";
     out.push({
       title: titleRaw || (locale === "en" ? `Shot ${i + 1}` : `Үзэгдэл ${i + 1}`),
-      duration: clampShotDuration(item.duration),
+      duration: clampShotDuration(item.duration, modelId),
       prompt,
       subtitle,
-      modelId: VALID_VIDEO_MODELS.has(modelRaw) ? modelRaw : "veo-3.1-lite",
+      modelId,
       ...(voiceRaw && VALID_VOICE_IDS.has(voiceRaw) ? { voiceActorId: voiceRaw } : {}),
     });
   }
@@ -372,7 +374,9 @@ Rules:
           : `${shot.prompt || ""} ${comment}`.trim();
       const subtitle =
         typeof parsed.subtitle === "string" ? parsed.subtitle.trim() : (shot.subtitle ?? "");
-      const duration = clampShotDuration(parsed.duration ?? shot.duration ?? 8);
+      const effectiveModelId =
+        shot.modelId && VALID_VIDEO_MODELS.has(shot.modelId) ? shot.modelId : "seedance-2.5";
+      const duration = clampShotDuration(parsed.duration ?? shot.duration ?? 8, effectiveModelId);
       const regenRaw = parsed.regenerateTarget;
       const regenerateTarget: "keyframe" | "video" | "voice" =
         regenRaw === "video" || regenRaw === "voice" ? regenRaw : "keyframe";

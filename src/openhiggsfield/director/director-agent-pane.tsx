@@ -1,0 +1,371 @@
+"use client";
+
+import type { ModelProposal, ModelProposalOption } from "@/generation/catalog/agent-models";
+import {
+  estimateChapterBatchCostUsd,
+  type CrewProgress,
+  type CrewStage,
+} from "@/generation/crew-orchestrator";
+import { formatUsd } from "@/generation/pricing";
+import type { StoryboardShot } from "@/generation/stores/storyboard";
+
+import { AgentModelPicker } from "../agent-model-picker";
+import { AudioIcon, CheckIcon, CloseIcon, ImageIcon, VideoIcon } from "../icons";
+import type { DirectorFeedItem, PermissionGate } from "./director-helpers";
+
+export function DirectorAgentPane(props: {
+  mn: boolean;
+  isBusy: boolean;
+  crewStage: CrewStage;
+  progress: CrewProgress | null;
+  onDismissProgress: () => void;
+  onStopCrew: () => void;
+  imageModelLabel: string;
+  videoModelLabel: string;
+  imageConfirmed: boolean;
+  videoConfirmed: boolean;
+  permissionGate: PermissionGate | null;
+  activeProposal: ModelProposal | null;
+  onOpenPermission: (gate: PermissionGate | null) => void;
+  onConfirmPermission: (opt: ModelProposalOption) => void;
+  visibleShots: readonly StoryboardShot[];
+  missingElementCount: number;
+  stats: {
+    voiceTotal: number;
+    voiced: number;
+    pendingVoice: number;
+    keyframes: number;
+    pendingKeyframes: number;
+    unapproved: number;
+    approvedReady: number;
+    videos: number;
+  };
+  onRunVoice: () => void;
+  onRunKeyframes: () => void;
+  onApproveAllKeyframes: () => void;
+  onRunVideos: () => void;
+  feed: readonly DirectorFeedItem[];
+  selectedShot: StoryboardShot | null;
+  onClearSelectedShot: () => void;
+  agentInput: string;
+  onAgentInputChange: (v: string) => void;
+  onSendAgentInput: () => void;
+  onBackToPrompt?: () => void;
+}) {
+  const {
+    mn,
+    isBusy,
+    crewStage,
+    progress,
+    onDismissProgress,
+    onStopCrew,
+    imageModelLabel,
+    videoModelLabel,
+    imageConfirmed,
+    videoConfirmed,
+    permissionGate,
+    activeProposal,
+    onOpenPermission,
+    onConfirmPermission,
+    visibleShots,
+    missingElementCount,
+    stats,
+    onRunVoice,
+    onRunKeyframes,
+    onApproveAllKeyframes,
+    onRunVideos,
+    feed,
+    selectedShot,
+    onClearSelectedShot,
+    agentInput,
+    onAgentInputChange,
+    onSendAgentInput,
+    onBackToPrompt,
+  } = props;
+
+  return (
+    <aside className="ds-left-pane" aria-label={mn ? "Найруулагч агент" : "Director Agent"}>
+      <div className="ds-pane-head">
+        <div className="ds-pane-title-row">
+          <span className="ds-agent-dot" />
+          <strong>{mn ? "Найруулагч агент" : "Director Agent"}</strong>
+        </div>
+        <div className="ds-pane-head-right">
+          <AgentModelPicker direction="down" />
+          {onBackToPrompt && (
+            <button
+              type="button"
+              className="ds-ghost-btn"
+              onClick={onBackToPrompt}
+              title={mn ? "Шинэ санаа эхлүүлэх" : "New brief"}
+            >
+              {mn ? "Шинэ" : "New"}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Subagent Crew Compact Controls */}
+      <div className="ds-crew-panel">
+        <div className="ds-model-row">
+          <button
+            type="button"
+            className="ds-model-chip"
+            data-confirmed={imageConfirmed}
+            disabled={isBusy}
+            onClick={() => onOpenPermission({ kind: "image" })}
+          >
+            <span>{mn ? "Зураг:" : "Img:"}</span>
+            <strong>{imageModelLabel}</strong>
+            {imageConfirmed && <CheckIcon size={10} />}
+          </button>
+          <button
+            type="button"
+            className="ds-model-chip"
+            data-confirmed={videoConfirmed}
+            disabled={isBusy}
+            onClick={() => onOpenPermission({ kind: "video" })}
+          >
+            <span>{mn ? "Видео:" : "Vid:"}</span>
+            <strong>{videoModelLabel}</strong>
+            {videoConfirmed && <CheckIcon size={10} />}
+          </button>
+        </div>
+
+        <div className="ds-crew-btns">
+          <button
+            type="button"
+            className="ds-step-btn"
+            disabled={isBusy || stats.pendingVoice === 0}
+            onClick={onRunVoice}
+          >
+            <AudioIcon size={12} />
+            <span>
+              {mn ? "1. Дуу хоолой" : "1. Voice"} ({stats.voiced}/{stats.voiceTotal})
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="ds-step-btn"
+            disabled={isBusy || stats.pendingKeyframes === 0}
+            onClick={onRunKeyframes}
+          >
+            <ImageIcon size={12} />
+            <span>
+              {mn ? "2. Гол зураг" : "2. Keyframes"} ({stats.keyframes}/{visibleShots.length})
+            </span>
+          </button>
+
+          {stats.unapproved > 0 && (
+            <button
+              type="button"
+              className="ds-step-btn ds-step-approve"
+              disabled={isBusy}
+              onClick={onApproveAllKeyframes}
+            >
+              <CheckIcon size={12} />
+              <span>
+                {mn ? `Батлах (${stats.unapproved})` : `Approve (${stats.unapproved})`}
+              </span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="ds-step-btn ds-step-primary"
+            disabled={isBusy || stats.approvedReady === 0}
+            onClick={onRunVideos}
+          >
+            <VideoIcon size={12} />
+            <span>
+              {mn ? "3. Видео" : "3. Videos"} ({stats.videos}/{visibleShots.length})
+            </span>
+          </button>
+        </div>
+
+        {/* Live Progress Bar */}
+        {progress &&
+          (crewStage !== "idle" || progress.warnings.length > 0 || progress.errors.length > 0) && (
+            <div className="ds-progress-box">
+              <div className="ds-progress-head">
+                <span>
+                  {crewStage !== "idle"
+                    ? `${progress.currentLabel || (mn ? "Ажиллаж байна" : "Running")} (${progress.completed + progress.failed}/${progress.total})`
+                    : mn
+                      ? `Дууслаа: ${progress.completed}/${progress.total}`
+                      : `Done: ${progress.completed}/${progress.total}`}
+                </span>
+                {crewStage !== "idle" ? (
+                  <button type="button" className="ds-stop-btn" onClick={onStopCrew}>
+                    {mn ? "Зогсоох" : "Stop"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="ds-ghost-icon"
+                    onClick={onDismissProgress}
+                    aria-label={mn ? "Хаах" : "Dismiss"}
+                  >
+                    <CloseIcon size={11} />
+                  </button>
+                )}
+              </div>
+              {progress.total > 0 && (
+                <div className="ds-progress-track">
+                  <div
+                    className="ds-progress-fill"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round(((progress.completed + progress.failed) / progress.total) * 100),
+                      )}%`,
+                    }}
+                  />
+                </div>
+              )}
+              {progress.warnings.slice(0, 2).map((w, i) => (
+                <p key={i} className="ds-warn-line">
+                  {w}
+                </p>
+              ))}
+              {progress.errors.slice(0, 2).map((e, i) => (
+                <p key={i} className="ds-err-line">
+                  {e}
+                </p>
+              ))}
+            </div>
+          )}
+
+        {/* Inline Model Permission Card */}
+        {permissionGate && activeProposal && (
+          <div className="ds-perm-box">
+            <div className="ds-perm-head">
+              <strong>
+                {permissionGate.kind === "image"
+                  ? mn
+                    ? "Зургийн загвар зөвшөөрөх"
+                    : "Approve Image Model"
+                  : mn
+                    ? "Видео загвар зөвшөөрөх"
+                    : "Approve Video Model"}
+              </strong>
+              <button
+                type="button"
+                className="ds-ghost-icon"
+                onClick={() => onOpenPermission(null)}
+              >
+                <CloseIcon size={12} />
+              </button>
+            </div>
+            <p className="ds-perm-sub">
+              {mn ? activeProposal.reasonMn : activeProposal.reasonEn}
+            </p>
+            <div className="ds-perm-list">
+              {activeProposal.options.map((opt) => {
+                const est = estimateChapterBatchCostUsd({
+                  kind:
+                    permissionGate.pendingRun?.type === "elements"
+                      ? "elements"
+                      : permissionGate.kind === "image"
+                        ? "keyframes"
+                        : "videos",
+                  modelId: opt.modelId,
+                  shots: visibleShots,
+                  missingElementCount,
+                });
+                return (
+                  <button
+                    key={opt.modelId}
+                    type="button"
+                    className="ds-perm-opt"
+                    onClick={() => onConfirmPermission(opt)}
+                  >
+                    <div className="ds-perm-opt-top">
+                      <strong>{opt.label}</strong>
+                      <span>
+                        {opt.maxDurationSec ? `${opt.maxDurationSec}${mn ? "с" : "s"} · ` : ""}
+                        {formatUsd(opt.estCostUsd)}
+                      </span>
+                    </div>
+                    <span className="ds-perm-opt-desc">
+                      {mn ? opt.bestForMn : opt.bestForEn}
+                    </span>
+                    {permissionGate.pendingRun && est.count > 0 && (
+                      <span className="ds-perm-opt-cta">
+                        {mn
+                          ? `Зөвшөөрч эхлүүлэх (${est.count} · ${formatUsd(est.totalUsd)})`
+                          : `Approve & Run (${est.count} · ${formatUsd(est.totalUsd)})`}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Conversation Feed */}
+      <div className="ds-feed">
+        {feed.map((msg) => (
+          <div key={msg.id} className="ds-msg" data-role={msg.role}>
+            {msg.shotTitle && <span className="ds-msg-tag">{msg.shotTitle}</span>}
+            <p>{msg.text}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* Non-Destructive Director Consultation / Selected-Scene Edit Input */}
+      <div className="ds-composer">
+        {selectedShot && (
+          <div className="ds-selected-pill">
+            <span>
+              {mn ? "Засах үзэгдэл:" : "Editing:"} <strong>{selectedShot.title}</strong>
+            </span>
+            <button
+              type="button"
+              className="ds-ghost-icon"
+              onClick={onClearSelectedShot}
+              aria-label={mn ? "Цуцлах" : "Clear"}
+            >
+              <CloseIcon size={11} />
+            </button>
+          </div>
+        )}
+        <div className="ds-input-row">
+          <textarea
+            rows={2}
+            className="ds-textarea"
+            value={agentInput}
+            onChange={(e) => onAgentInputChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                onSendAgentInput();
+              }
+            }}
+            placeholder={
+              selectedShot
+                ? mn
+                  ? `"${selectedShot.title}" дээр юу өөрчлөхөө бичнэ үү...`
+                  : `Describe what to change in "${selectedShot.title}"...`
+                : mn
+                  ? "Найруулагчаас зөвлөгөө асуух (үзэгдэл засах бол дээр нь дарна уу)..."
+                  : "Ask the Director Agent (click any scene to edit it)..."
+            }
+          />
+          <button
+            type="button"
+            className="ds-send-btn"
+            disabled={isBusy || !agentInput.trim()}
+            onClick={onSendAgentInput}
+            aria-label={mn ? "Илгээх" : "Send"}
+          >
+            ↑
+          </button>
+        </div>
+      </div>
+    </aside>
+  );
+}
