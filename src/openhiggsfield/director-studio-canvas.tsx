@@ -15,7 +15,7 @@ import { useElements } from "@/generation/stores/elements";
 import { useActiveProject, type ContentFormat } from "@/generation/stores/projects";
 import { EMPTY_SHOTS, useStoryboard, type StoryboardShot } from "@/generation/stores/storyboard";
 import { useWorkspace } from "@/generation/stores/workspace";
-import type { UploadScanPhase } from "@/generation/upload";
+import { uploadMedia, type UploadScanPhase } from "@/generation/upload";
 import { useLocale } from "@/i18n";
 
 import { DirectorAgentPane } from "./director/director-agent-pane";
@@ -145,6 +145,7 @@ export function DirectorStudioCanvas(props: {
   const [revisingShot, setRevisingShot] = useState(false);
   const [consulting, setConsulting] = useState(false);
   const [agentInput, setAgentInput] = useState("");
+  const [attachedFile, setAttachedFile] = useState<{ name: string; text?: string; url?: string } | null>(null);
 
   const [feed, setFeed] = useState<DirectorFeedItem[]>(() => [
     {
@@ -293,6 +294,25 @@ export function DirectorStudioCanvas(props: {
     }
   }
 
+  async function handleAttachFile(file: File) {
+    try {
+      const up = await uploadMedia(file, { onScanStatus });
+      setAttachedFile({
+        name: file.name,
+        text: up.extractedText?.trim() || undefined,
+        url: up.url,
+      });
+      pushFeed(
+        "agent",
+        mn
+          ? `"${file.name}" файлыг хүлээн авлаа. Түүнтэй холбоотой заавраа бичээрэй.`
+          : `Attached "${file.name}". Tell me how you'd like to use it.`,
+      );
+    } catch {
+      // Scan or upload error surfaced via global banner
+    }
+  }
+
   /**
    * Non-destructive sidebar input:
    * - If a scene is selected, edits ONLY that exact scene via `revise_shot`.
@@ -302,10 +322,16 @@ export function DirectorStudioCanvas(props: {
   async function handleAgentSidebarSend() {
     const clean = agentInput.trim();
     if (!clean || consulting || revisingShot) return;
+    const attachmentContext = attachedFile?.text
+      ? `\n\n[Хавсаргасан файл: ${attachedFile.name}]\n${attachedFile.text.slice(0, 6000)}`
+      : attachedFile
+        ? `\n\n[Хавсаргасан медиа: ${attachedFile.name}]`
+        : "";
     setAgentInput("");
+    setAttachedFile(null);
 
     if (selectedShot) {
-      await submitShotComment(selectedShot, clean);
+      await submitShotComment(selectedShot, `${clean}${attachmentContext}`.trim());
       return;
     }
 
@@ -321,6 +347,7 @@ export function DirectorStudioCanvas(props: {
         `Төрөл: ${project.format} · Харьцаа: ${project.aspectRatio} · Зорилтот урт: ${project.targetDuration}с`,
         project.concept ? `Ерөнхий санаа: ${project.concept}` : "",
         sceneListSummary ? `Одоо байгаа үзэгдлүүд: ${sceneListSummary}` : "",
+        attachmentContext.trim(),
       ]
         .filter(Boolean)
         .join("\n");
@@ -771,6 +798,9 @@ export function DirectorStudioCanvas(props: {
           agentInput={agentInput}
           onAgentInputChange={setAgentInput}
           onSendAgentInput={() => void handleAgentSidebarSend()}
+          onAttachFile={(f) => void handleAttachFile(f)}
+          attachedFileName={attachedFile?.name ?? null}
+          onClearAttachedFile={() => setAttachedFile(null)}
           onBackToPrompt={onBackToPrompt}
         />
       )}

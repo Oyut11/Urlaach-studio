@@ -1,8 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 
-import { ACCEPT_UPLOAD_ATTR } from "@/generation/file-safety";
 import { EMPTY_CHAPTERS, useChapters } from "@/generation/stores/chapters";
 import {
   formatMemoryForDirector,
@@ -15,6 +14,7 @@ import { uploadMedia, type UploadScanPhase } from "@/generation/upload";
 import { useLocale, useT } from "@/i18n";
 
 import { AgentModelPicker } from "./agent-model-picker";
+import { AttachmentMenuButton } from "./attachment-menu-button";
 import { DirectorStudioCanvas } from "./director-studio-canvas";
 
 const DIRECTOR_DURATIONS = [
@@ -223,7 +223,6 @@ export function DirectorModeView({
   const [durOpen, setDurOpen] = useState(false);
   const [listening, setListening] = useState(false);
   const [attachedScript, setAttachedScript] = useState<{ name: string; text: string } | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
 
   const activePresets = DIRECTOR_PRESET_SETS[presetIdx % DIRECTOR_PRESET_SETS.length]!;
   const durLabel =
@@ -370,26 +369,11 @@ export function DirectorModeView({
 
           <div className="oa-dir-bar">
             <div className="oa-chat-bar-left">
-              <input
-                ref={fileRef}
-                type="file"
-                accept={ACCEPT_UPLOAD_ATTR}
-                hidden
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = "";
-                  if (f) void handleAttach(f);
-                }}
+              <AttachmentMenuButton
+                direction="down"
+                align="left"
+                onSelectFile={(f) => void handleAttach(f)}
               />
-              <button
-                type="button"
-                className="oa-circle-btn"
-                title={t.hub.attachRef}
-                aria-label={t.hub.attachRef}
-                onClick={() => fileRef.current?.click()}
-              >
-                <Ic d="M12 5v14M5 12h14" size={16} />
-              </button>
 
               <button
                 type="button"

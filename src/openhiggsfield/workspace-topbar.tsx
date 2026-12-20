@@ -1,13 +1,12 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 
-import { ACCEPT_UPLOAD_ATTR } from "@/generation/file-safety";
 import { useCanvasState } from "@/generation/stores/canvas";
 import { useActiveProject } from "@/generation/stores/projects";
 import { useTour } from "@/generation/stores/tour";
 import { useWorkspace, type AssetFilter } from "@/generation/stores/workspace";
-import { uploadMedia, type UploadScanPhase } from "@/generation/upload";
+import type { UploadScanPhase } from "@/generation/upload";
 import { useLocale, useT } from "@/i18n";
 
 function Ic({ d, size = 13 }: { d: string; size?: number }) {
@@ -29,14 +28,12 @@ function Ic({ d, size = 13 }: { d: string; size?: number }) {
 }
 
 export function WorkspaceTopbar({
-  onUploaded,
-  onScanStatus,
   onExportManifest,
   onPublish,
   publishing,
 }: {
-  onUploaded: (url: string, file: File) => void;
-  onScanStatus: (phase: UploadScanPhase) => void;
+  onUploaded?: (url: string, file: File) => void;
+  onScanStatus?: (phase: UploadScanPhase) => void;
   onExportManifest: () => void;
   onPublish: () => void;
   publishing: boolean;
@@ -63,8 +60,6 @@ export function WorkspaceTopbar({
 
   const [filterOpen, setFilterOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
   const startTour = useTour((s) => s.startTour);
   const openWelcome = useTour((s) => s.openWelcome);
 
@@ -88,21 +83,6 @@ export function WorkspaceTopbar({
     if (isGallery) return `${t.hub.railAssets} · ${t.hub.navMedia}`;
     return `${t.hub.railCanvas} · ${project.name}`;
   })();
-
-  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    setUploading(true);
-    try {
-      const { url } = await uploadMedia(file, { onScanStatus });
-      onUploaded(url, file);
-    } catch {
-      // Surfacing handled via scan status toast
-    } finally {
-      setUploading(false);
-    }
-  }
 
   const filterOptions: Array<{ id: AssetFilter; label: string }> = [
     { id: "all", label: t.topbar.filterAll },
@@ -231,23 +211,6 @@ export function WorkspaceTopbar({
             {advancedMode ? t.canvas.advancedMode : t.canvas.calmMode}
           </button>
         )}
-
-        <input
-          ref={fileRef}
-          type="file"
-          accept={ACCEPT_UPLOAD_ATTR}
-          hidden
-          onChange={(e) => void handleFileChange(e)}
-        />
-        <button
-          type="button"
-          className="kl-tb-btn"
-          disabled={uploading}
-          onClick={() => fileRef.current?.click()}
-        >
-          <Ic d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" size={12} />
-          <span>{uploading ? t.topbar.uploading : t.topbar.upload}</span>
-        </button>
 
         {isCanvas && advancedMode && (
           <button type="button" className="kl-tb-btn" onClick={onExportManifest}>

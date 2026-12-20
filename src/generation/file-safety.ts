@@ -34,6 +34,7 @@ export const DOCUMENT_EXTS = new Set([
   ".srt",
   ".vtt",
   ".docx",
+  ".epub",
 ]);
 
 export const ALLOWED_UPLOAD_EXTS = new Set<string>([
@@ -104,6 +105,7 @@ export const ALLOWED_MIME_TYPES = new Set([
   "application/json",
   "application/x-subrip",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/epub+zip",
   "application/octet-stream",
 ]);
 
@@ -129,6 +131,7 @@ export const MIME_BY_EXT: Record<string, string> = {
   ".srt": "text/plain; charset=utf-8",
   ".vtt": "text/vtt; charset=utf-8",
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".epub": "application/epub+zip",
 };
 
 export const EXT_BY_MIME: Record<string, string> = {
@@ -155,9 +158,14 @@ export const EXT_BY_MIME: Record<string, string> = {
   "application/json": ".json",
   "application/x-subrip": ".srt",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+  "application/epub+zip": ".epub",
 };
 
 export const ACCEPT_UPLOAD_ATTR = Array.from(ALLOWED_UPLOAD_EXTS).join(",");
+export const ACCEPT_IMAGE_ATTR = ".png,.jpg,.jpeg,.webp,.gif";
+export const ACCEPT_VIDEO_ATTR = ".mp4,.mov,.webm,.mkv";
+export const ACCEPT_AUDIO_ATTR = ".wav,.mp3,.m4a,.ogg";
+export const ACCEPT_DOCUMENT_ATTR = ".pdf,.docx,.epub,.md,.txt,.csv,.json,.srt,.vtt";
 
 export type SafetyCheckResult =
   | { ok: true; ext: string; mime: string; category: "media" | "document" }
@@ -260,6 +268,7 @@ function matchesBinarySignature(ext: string, bytes: Uint8Array): boolean {
     case ".pdf":
       return asciiSlice(bytes, 0, 5) === "%PDF-";
     case ".docx":
+    case ".epub":
       return startsWithBytes(bytes, [0x50, 0x4b, 0x03, 0x04]) || startsWithBytes(bytes, [0x50, 0x4b, 0x05, 0x06]);
     default:
       return true;
@@ -295,12 +304,16 @@ const ZIP_INNER_BLOCKED_EXTS = new Set(
   [...BLOCKED_EXTS].filter((ext) => ext !== ".xml"),
 );
 
+const EPUB_INNER_BLOCKED_EXTS = new Set(
+  [...BLOCKED_EXTS].filter((ext) => ext !== ".xml" && ext !== ".xhtml" && ext !== ".html" && ext !== ".htm"),
+);
+
 /**
- * Inspects ZIP central-directory & local file headers inside a .docx buffer to block
+ * Inspects ZIP central-directory & local file headers inside a .docx or .epub buffer to block
  * Office VBA macros (vbaProject.bin), embedded executables, or path traversal entries.
- * Allows OOXML metadata entries (.xml) required by valid .docx files.
  */
-function scanDocxArchive(bytes: Uint8Array): string | null {
+function scanZipDocumentArchive(bytes: Uint8Array, isEpub = false): string | null {
+  const blocked = isEpub ? EPUB_INNER_BLOCKED_EXTS : ZIP_INNER_BLOCKED_EXTS;
   const decoder = new TextDecoder("latin1");
   const cap = Math.min(bytes.length, 8 * 1024 * 1024);
   const view = new DataView(bytes.buffer, bytes.byteOffset, cap);
@@ -324,7 +337,7 @@ function scanDocxArchive(bytes: Uint8Array): string | null {
         return "Archive path traversal entry";
       }
       const entryExt = extractExt(name);
-      if (entryExt && ZIP_INNER_BLOCKED_EXTS.has(entryExt)) {
+      if (entryExt && blocked.has(entryExt)) {
         return `Embedded executable/script (${entryExt})`;
       }
       const next = nameEnd + extraLen + compressedSize;
@@ -344,7 +357,7 @@ function scanDocxArchive(bytes: Uint8Array): string | null {
         return "Office macro or ActiveX content";
       }
       const entryExt = extractExt(name);
-      if (entryExt && ZIP_INNER_BLOCKED_EXTS.has(entryExt)) {
+      if (entryExt && blocked.has(entryExt)) {
         return `Embedded executable/script (${entryExt})`;
       }
       offset = nameEnd + extraLen + commentLen;
@@ -466,14 +479,15 @@ export function validateUploadMetaAndBytes(input: {
     }
   }
 
-  if (ext === ".docx") {
-    const hit = scanDocxArchive(bytes);
+  if (ext === ".docx" || ext === ".epub") {
+    const hit = scanZipDocumentArchive(bytes, ext === ".epub");
     if (hit) {
+      const label = ext === ".epub" ? "EPUB" : "DOCX";
       return {
         ok: false,
-        code: "DOCX_UNSAFE",
-        reason: `DOCX rejected: ${hit}.`,
-        reasonMn: `DOCX файл дотор эрсдэлтэй контент илэрлээ (${hit}).`,
+        code: ext === ".epub" ? "EPUB_UNSAFE" : "DOCX_UNSAFE",
+        reason: `${label} rejected: ${hit}.`,
+        reasonMn: `${label} файл дотор эрсдэлтэй контент илэрлээ (${hit}).`,
       };
     }
   }

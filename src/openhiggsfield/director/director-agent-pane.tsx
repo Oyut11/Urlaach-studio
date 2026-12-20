@@ -10,6 +10,7 @@ import { formatUsd } from "@/generation/pricing";
 import type { StoryboardShot } from "@/generation/stores/storyboard";
 
 import { AgentModelPicker } from "../agent-model-picker";
+import { AttachmentMenuButton } from "../attachment-menu-button";
 import { AudioIcon, CheckIcon, CloseIcon, ImageIcon, VideoIcon } from "../icons";
 import type { DirectorFeedItem, PermissionGate } from "./director-helpers";
 
@@ -50,6 +51,9 @@ export function DirectorAgentPane(props: {
   agentInput: string;
   onAgentInputChange: (v: string) => void;
   onSendAgentInput: () => void;
+  onAttachFile?: (file: File) => void;
+  attachedFileName?: string | null;
+  onClearAttachedFile?: () => void;
   onBackToPrompt?: () => void;
 }) {
   const {
@@ -80,6 +84,9 @@ export function DirectorAgentPane(props: {
     agentInput,
     onAgentInputChange,
     onSendAgentInput,
+    onAttachFile,
+    attachedFileName,
+    onClearAttachedFile,
     onBackToPrompt,
   } = props;
 
@@ -333,7 +340,31 @@ export function DirectorAgentPane(props: {
             </button>
           </div>
         )}
+        {attachedFileName && (
+          <div className="ds-selected-pill">
+            <span>{attachedFileName}</span>
+            {onClearAttachedFile && (
+              <button
+                type="button"
+                className="ds-ghost-icon"
+                onClick={onClearAttachedFile}
+                aria-label={mn ? "Арилгах" : "Remove"}
+              >
+                <CloseIcon size={11} />
+              </button>
+            )}
+          </div>
+        )}
         <div className="ds-input-row">
+          {onAttachFile && (
+            <AttachmentMenuButton
+              direction="up"
+              align="left"
+              size="sm"
+              disabled={isBusy}
+              onSelectFile={onAttachFile}
+            />
+          )}
           <textarea
             rows={2}
             className="ds-textarea"

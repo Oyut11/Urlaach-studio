@@ -1,10 +1,9 @@
 "use client";
 
-import { Fragment, useMemo, useRef, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 
 import type { AgentUsage } from "@/generation/agent-cache";
 import type { ModelProposal } from "@/generation/catalog/agent-models";
-import { ACCEPT_UPLOAD_ATTR } from "@/generation/file-safety";
 import {
   useAgentHandoff,
   type DirectorHandoffProposal,
@@ -17,6 +16,7 @@ import { uploadMedia, type UploadScanPhase } from "@/generation/upload";
 import { useLocale, useT } from "@/i18n";
 
 import { AgentModelPicker } from "./agent-model-picker";
+import { AttachmentMenuButton } from "./attachment-menu-button";
 import { ModelPermissionCard } from "./model-permission-card";
 
 const IDEA_SETS = [
@@ -222,7 +222,6 @@ export function ChatModeView({
   const [listening, setListening] = useState(false);
   const [attachedName, setAttachedName] = useState<string | null>(null);
   const [attachedText, setAttachedText] = useState<string>("");
-  const fileRef = useRef<HTMLInputElement>(null);
 
   const activeSession = useMemo(
     () => sessions.find((s) => s.id === activeId) ?? sessions[0]!,
@@ -621,25 +620,11 @@ export function ChatModeView({
             />
             <div className="oa-chat-bar">
               <div className="oa-chat-bar-left">
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept={ACCEPT_UPLOAD_ATTR}
-                  hidden
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = "";
-                    if (f) void handleAttach(f);
-                  }}
+                <AttachmentMenuButton
+                  direction="up"
+                  align="left"
+                  onSelectFile={(f) => void handleAttach(f)}
                 />
-                <button
-                  type="button"
-                  className="oa-circle-btn"
-                  aria-label={t.hub.attachRef}
-                  onClick={() => fileRef.current?.click()}
-                >
-                  <Ic d="M12 5v14M5 12h14" size={16} />
-                </button>
               </div>
 
               <div className="oa-chat-bar-right">
