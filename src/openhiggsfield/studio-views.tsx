@@ -6,6 +6,7 @@ import { auditMongolianLine, checkSyllableFit } from "@/audio/mongolian-guard";
 import { ACTING_STATES, VOICE_CAST } from "@/audio/voice-cast";
 import { estimateGenerationCostUsd, formatUsd } from "@/generation/pricing";
 import { useActive } from "@/generation/stores/active";
+import { EMPTY_CHAPTERS, useChapters } from "@/generation/stores/chapters";
 import { useElements, type ElementKind } from "@/generation/stores/elements";
 import { useVideoMedia } from "@/generation/stores/media";
 import {
@@ -535,10 +536,17 @@ export function StoryboardView({
       .split(/\n+/)
       .map((l) => l.trim())
       .filter(Boolean);
+    const chState = useChapters.getState();
+    const projectChapters = chState.chaptersByProject[project.id] ?? EMPTY_CHAPTERS;
+    const activeChapterId =
+      projectChapters.length > 0
+        ? (chState.activeChapterByProject[project.id] ?? projectChapters[0]?.id ?? null)
+        : null;
     const count = Math.max(1, Math.min(8, lines.length || Math.ceil(project.targetDuration / 5)));
     const durPerShot = Math.max(4, Math.min(8, Math.round(project.targetDuration / count)));
     const next: StoryboardShot[] = Array.from({ length: count }, (_, idx) => ({
       id: `shot-${Date.now().toString(36)}-${idx + 1}`,
+      ...(activeChapterId ? { chapterId: activeChapterId } : {}),
       title: `${t.storyboard.shotTitle} ${idx + 1}`,
       duration: durPerShot,
       prompt: project.concept
@@ -548,7 +556,11 @@ export function StoryboardView({
       modelId: "veo-3.1-lite",
       keyframeApproved: false,
     }));
-    setShots(project.id, next);
+    if (activeChapterId) {
+      useStoryboard.getState().setChapterShots(project.id, activeChapterId, next);
+    } else {
+      setShots(project.id, next);
+    }
   }
 
   async function uploadKeyframeForShot(shotId: string, file: File) {

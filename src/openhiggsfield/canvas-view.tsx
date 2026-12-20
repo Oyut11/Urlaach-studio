@@ -124,7 +124,7 @@ export function CanvasView({
 
   const allShots = useStoryboard((s) => s.shotsByProject[project.id] ?? EMPTY_SHOTS);
   const addShot = useStoryboard((s) => s.addShot);
-  const rawUpdateShot = useStoryboard((s) => s.updateShot);
+  const updateShot = useStoryboard((s) => s.updateShot);
   const removeShot = useStoryboard((s) => s.removeShot);
   const setShots = useStoryboard((s) => s.setShots);
   const setChapterShots = useStoryboard((s) => s.setChapterShots);
@@ -144,39 +144,6 @@ export function CanvasView({
   const attachElementToWorld = useChapters((s) => s.attachElementToWorld);
   const detachElementFromWorld = useChapters((s) => s.detachElementFromWorld);
   const setMasterSettings = useChapters((s) => s.setMasterSettings);
-
-  const invalidateChapterRender = useCallback(
-    (chId?: string) => {
-      if (!chId) return;
-      const ch = chapters.find((c) => c.id === chId);
-      if (ch?.chapterVideoUrl) {
-        updateChapter(project.id, chId, { chapterVideoUrl: undefined });
-      }
-      if (masterSettings.masterVideoUrl) {
-        setMasterSettings(project.id, { masterVideoUrl: undefined });
-      }
-    },
-    [chapters, masterSettings.masterVideoUrl, project.id, setMasterSettings, updateChapter],
-  );
-
-  // Wrapped updateShot that invalidates a chapter's cached MP4 whenever a render-affecting field changes
-  const updateShot = useCallback(
-    (projId: string, shotId: string, patch: Partial<StoryboardShot>) => {
-      rawUpdateShot(projId, shotId, patch);
-      const affectsRender =
-        "videoUrl" in patch ||
-        "subtitle" in patch ||
-        "voiceAudioUrl" in patch ||
-        "duration" in patch;
-      if (affectsRender) {
-        const target = allShots.find((s) => s.id === shotId);
-        if (target?.chapterId) {
-          invalidateChapterRender(target.chapterId);
-        }
-      }
-    },
-    [allShots, invalidateChapterRender, rawUpdateShot],
-  );
 
   const isChapterMode = chapters.length > 0;
   const activeChapter: ProjectChapter | null = useMemo(() => {
@@ -450,7 +417,6 @@ export function CanvasView({
     copy.splice(target, 0, item!);
     if (isChapterMode && activeChapter) {
       setChapterShots(project.id, activeChapter.id, copy);
-      invalidateChapterRender(activeChapter.id);
     } else {
       setShots(project.id, copy);
     }
@@ -460,7 +426,6 @@ export function CanvasView({
     if (selectedShotId === shot.id) setSelectedShotId(null);
     setDeletedShot({ shot, index: idx });
     removeShot(project.id, shot.id);
-    if (shot.chapterId) invalidateChapterRender(shot.chapterId);
   }
 
   function undoDeleteShot() {
@@ -469,7 +434,6 @@ export function CanvasView({
     copy.splice(Math.min(deletedShot.index, copy.length), 0, deletedShot.shot);
     if (isChapterMode && activeChapter) {
       setChapterShots(project.id, activeChapter.id, copy);
-      invalidateChapterRender(activeChapter.id);
     } else {
       setShots(project.id, copy);
     }

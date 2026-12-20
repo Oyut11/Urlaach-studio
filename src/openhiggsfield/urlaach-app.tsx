@@ -14,6 +14,7 @@ import {
   DEFAULT_MASTER_SETTINGS,
   DEFAULT_WORLD_LOCK,
   EMPTY_CHAPTERS,
+  chapterRenderSignature,
   useChapters,
   type ProjectChapter,
 } from "@/generation/stores/chapters";
@@ -365,6 +366,45 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     worldLockByProject,
     masterSettingsByProject,
   ]);
+
+  // Single source of truth: invalidate cached chapter/master MP4s whenever any writer
+  // (CanvasView, StoryboardView, Director, or background auto-bind) mutates a chapter's
+  // render-affecting shot fields, order, or membership. Gated on diskHydrated so initial
+  // state restoration never clears persisted video URLs.
+  useEffect(() => {
+    if (!diskHydrated) return;
+    return useStoryboard.subscribe((nextState, prevState) => {
+      if (nextState.shotsByProject === prevState.shotsByProject) return;
+      const chStore = useChapters.getState();
+      const projectIds = new Set([
+        ...Object.keys(prevState.shotsByProject),
+        ...Object.keys(nextState.shotsByProject),
+      ]);
+      for (const projId of projectIds) {
+        const prevShots = prevState.shotsByProject[projId] ?? EMPTY_SHOTS;
+        const nextShots = nextState.shotsByProject[projId] ?? EMPTY_SHOTS;
+        if (prevShots === nextShots) continue;
+        const chs = chStore.chaptersByProject[projId] ?? EMPTY_CHAPTERS;
+        if (chs.length === 0) continue;
+
+        let anyInvalidated = false;
+        for (const ch of chs) {
+          if (
+            chapterRenderSignature(prevShots, ch.id) !==
+            chapterRenderSignature(nextShots, ch.id)
+          ) {
+            if (ch.chapterVideoUrl) {
+              chStore.updateChapter(projId, ch.id, { chapterVideoUrl: undefined });
+            }
+            anyInvalidated = true;
+          }
+        }
+        if (anyInvalidated && chStore.masterSettingsByProject[projId]?.masterVideoUrl) {
+          chStore.setMasterSettings(projId, { masterVideoUrl: undefined });
+        }
+      }
+    });
+  }, [diskHydrated]);
 
   useEffect(() => {
     alive.current = true;
@@ -1283,7 +1323,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             onScanStatus={handleScanStatus}
             onExportManifest={exportManifest}
             onPublish={() => void assembleFinal()}
-            publishing={publishing}
+            publishing={publishing || stitchingMaster}
           />
 
           <div className="cm-body-split">
@@ -1398,7 +1438,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                   <StoryboardView
                     onAssemble={() => void assembleFinal()}
                     onExportManifest={exportManifest}
-                    assembling={publishing}
+                    assembling={publishing || stitchingMaster}
                   />
                 )}
                 {section === "director" && <DirectorView />}

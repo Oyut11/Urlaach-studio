@@ -73,6 +73,23 @@ export function deriveChapterStatus(
   return "shots_ready";
 }
 
+/**
+ * Deterministic render signature for a chapter's ordered shots.
+ * Any change to shot membership, order, duration, videoUrl, subtitle, or voiceAudioUrl
+ * alters this signature and invalidates the chapter's assembled MP4.
+ */
+export function chapterRenderSignature(
+  projectShots: readonly StoryboardShot[],
+  chapterId: string,
+): string {
+  return projectShots
+    .filter((s) => s.chapterId === chapterId)
+    .map((s) =>
+      [s.id, s.duration, s.videoUrl ?? "", s.subtitle ?? "", s.voiceAudioUrl ?? ""].join("\u001f"),
+    )
+    .join("\u001e");
+}
+
 function reindex(chapters: ProjectChapter[]): ProjectChapter[] {
   return chapters.map((ch, idx) => ({ ...ch, index: idx }));
 }
