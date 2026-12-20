@@ -119,31 +119,67 @@ export const useCinema = create<CinemaState>()(
   ),
 );
 
-/** Compiles user prompt + @Elements + active Cinema Presets into an OpenRouter-ready prompt & ref list. */
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Resolves the effective element per @handle for a given chapter index.
+ * Later-chapter overrides (highest startChapterIndex <= activeChapterIndex) supersede base elements.
+ */
+export function resolveScopedElements(
+  elements: readonly StudioElement[],
+  activeChapterIndex?: number,
+): StudioElement[] {
+  const byHandle = new Map<string, StudioElement>();
+  for (const el of elements) {
+    const startIdx = typeof el.startChapterIndex === "number" ? el.startChapterIndex : 0;
+    if (typeof activeChapterIndex === "number" && startIdx > activeChapterIndex) {
+      continue;
+    }
+    const key = el.handle.toLowerCase();
+    const prev = byHandle.get(key);
+    const prevStart = prev && typeof prev.startChapterIndex === "number" ? prev.startChapterIndex : 0;
+    if (!prev || startIdx >= prevStart) {
+      byHandle.set(key, el);
+    }
+  }
+  return Array.from(byHandle.values());
+}
+
+/** Compiles user prompt + @Elements (incl. multi-angle refs & chapter scope) + active Cinema Presets into an OpenRouter-ready prompt & ref list. */
 export function compileCinemaPrompt(
   rawPrompt: string,
   presets: CinemaPresets,
   elements: StudioElement[],
+  options?: { activeChapterIndex?: number; styleNote?: string },
 ): { compiledPrompt: string; referencedImages: string[] } {
   let text = rawPrompt.trim();
   const referencedImages: string[] = [];
+  const scoped = resolveScopedElements(elements, options?.activeChapterIndex);
 
-  for (const el of elements) {
+  const pushUniqueImg = (url?: string) => {
+    if (url && !referencedImages.includes(url)) referencedImages.push(url);
+  };
+
+  for (const el of scoped) {
     const token = `@${el.handle}`;
     if (text.toLowerCase().includes(token.toLowerCase())) {
       const desc = el.description.trim();
-      if (desc) {
-        text = text.replace(new RegExp(`@${el.handle}`, "gi"), `${el.name} (${desc})`);
-      } else {
-        text = text.replace(new RegExp(`@${el.handle}`, "gi"), el.name);
-      }
-      if (el.imageUrl && !referencedImages.includes(el.imageUrl)) {
-        referencedImages.push(el.imageUrl);
+      const pattern = new RegExp(`@${escapeRegExp(el.handle)}`, "gi");
+      text = text.replace(pattern, desc ? `${el.name} (${desc})` : el.name);
+      pushUniqueImg(el.imageUrl);
+      if (Array.isArray(el.referenceImages)) {
+        for (const refUrl of el.referenceImages) pushUniqueImg(refUrl);
       }
     }
   }
 
   const tags: string[] = [];
+  const lockedStyle = options?.styleNote?.trim();
+  if (lockedStyle && !text.toLowerCase().includes(lockedStyle.toLowerCase())) {
+    tags.push(lockedStyle);
+  }
   if (presets.filmSetup !== "auto") tags.push(FILM_DIRECTIVES[presets.filmSetup]);
   if (presets.camera !== "auto") tags.push(CAMERA_DIRECTIVES[presets.camera]);
   if (presets.colorPalette !== "auto") tags.push(COLOR_DIRECTIVES[presets.colorPalette]);

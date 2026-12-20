@@ -1,3 +1,6 @@
+import { execFile } from "node:child_process";
+import path from "node:path";
+import { promisify } from "node:util";
 import { NextResponse } from "next/server";
 
 import {
@@ -5,6 +8,38 @@ import {
   validateUploadMetaAndBytes,
 } from "@/generation/file-safety";
 import { saveUploadBytes } from "@/generation/storage";
+
+const execFileAsync = promisify(execFile);
+const MAX_EXTRACTED_CHARS = 24_000;
+const PLAIN_TEXT_EXTS = new Set([".txt", ".md", ".csv", ".json", ".srt", ".vtt"]);
+
+async function extractDocumentText(
+  bytes: Uint8Array,
+  ext: string,
+  absPath: string,
+): Promise<string | undefined> {
+  if (PLAIN_TEXT_EXTS.has(ext)) {
+    const raw = Buffer.from(bytes).toString("utf8").replace(/^\uFEFF/, "").trim();
+    return raw ? raw.slice(0, MAX_EXTRACTED_CHARS) : undefined;
+  }
+  if (ext === ".docx" || ext === ".pdf") {
+    try {
+      const appRoot = process.env.URLAACH_APP_ROOT?.trim() || process.cwd();
+      const scriptPath = path.join(/*turbopackIgnore: true*/ appRoot, "scripts", "extract_text.py");
+      const { stdout } = await execFileAsync("python", [scriptPath, absPath], {
+        timeout: 12_000,
+        maxBuffer: 2 * 1024 * 1024,
+      });
+      const parsed = JSON.parse(stdout || "{}") as { text?: unknown };
+      if (typeof parsed.text === "string" && parsed.text.trim()) {
+        return parsed.text.trim().slice(0, MAX_EXTRACTED_CHARS);
+      }
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
 
 export async function POST(request: Request): Promise<NextResponse> {
   try {
@@ -50,10 +85,16 @@ export async function POST(request: Request): Promise<NextResponse> {
       check.mime,
       check.ext,
     );
+    const extractedText =
+      check.category === "document"
+        ? await extractDocumentText(bytes, check.ext, saved.filePath)
+        : undefined;
+
     return NextResponse.json({
       url: saved.url,
       ext: check.ext,
       category: check.category,
+      ...(extractedText ? { extractedText } : {}),
     });
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : "Upload failed";

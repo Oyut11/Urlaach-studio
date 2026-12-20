@@ -10,8 +10,15 @@ import { assemblePlane } from "@/generation/plane";
 import type { GenerationStatus } from "@/generation/platform";
 import { POLL_DEADLINE_MS, stopWatching, watchRequest } from "@/generation/poll";
 import { useActive } from "@/generation/stores/active";
-import { compileCinemaPrompt, useCinema } from "@/generation/stores/cinema";
-import { useElements } from "@/generation/stores/elements";
+import {
+  DEFAULT_MASTER_SETTINGS,
+  DEFAULT_WORLD_LOCK,
+  EMPTY_CHAPTERS,
+  useChapters,
+  type ProjectChapter,
+} from "@/generation/stores/chapters";
+import { compileCinemaPrompt, resolveScopedElements, useCinema } from "@/generation/stores/cinema";
+import { useElements, type ElementKind } from "@/generation/stores/elements";
 import { useActiveProject, useProjects, type ContentFormat } from "@/generation/stores/projects";
 import { useImagePrompt, useVideoPrompt } from "@/generation/stores/prompt";
 import { useSettings } from "@/generation/stores/settings";
@@ -23,7 +30,7 @@ import {
 } from "@/generation/stores/storyboard";
 import { useWorkspace } from "@/generation/stores/workspace";
 import type { UploadScanPhase } from "@/generation/upload";
-import { useT } from "@/i18n";
+import { useLocale, useT } from "@/i18n";
 
 import { GRAIN_URI, artFor } from "./artwork";
 import { CanvasView } from "./canvas-view";
@@ -151,6 +158,7 @@ function terminalRows(
 
 export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
   const t = useT();
+  const locale = useLocale((s) => s.locale);
   const surface = useActive((s) => s.surface);
   const setModel = useActive((s) => s.setModel);
   const setSettings = useSettings((s) => s.set);
@@ -168,9 +176,23 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
   const clearTrash = useProjects((s) => s.clearTrash);
 
   const elements = useElements((s) => s.elements);
+  const upsertElementByHandle = useElements((s) => s.upsertElementByHandle);
   const shots = useStoryboard((s) => s.shotsByProject[project.id] ?? EMPTY_SHOTS);
   const updateShot = useStoryboard((s) => s.updateShot);
   const setShots = useStoryboard((s) => s.setShots);
+  const setChapterShots = useStoryboard((s) => s.setChapterShots);
+
+  const chaptersByProject = useChapters((s) => s.chaptersByProject);
+  const activeChapterByProject = useChapters((s) => s.activeChapterByProject);
+  const worldLockByProject = useChapters((s) => s.worldLockByProject);
+  const masterSettingsByProject = useChapters((s) => s.masterSettingsByProject);
+  const projectChapters = useChapters((s) => s.chaptersByProject[project.id] ?? EMPTY_CHAPTERS);
+  const setChapters = useChapters((s) => s.setChapters);
+  const updateChapter = useChapters((s) => s.updateChapter);
+  const setWorldLock = useChapters((s) => s.setWorldLock);
+  const setMasterSettings = useChapters((s) => s.setMasterSettings);
+  const clearProjectChapters = useChapters((s) => s.clearProjectChapters);
+
   const updateActiveProject = useProjects((s) => s.updateActiveProject);
   const setSection = useWorkspace((s) => s.setSection);
   const activeProjectId = useProjects((s) => s.activeProjectId);
@@ -189,6 +211,8 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
   const [keyConfigured, setKeyConfigured] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [stitchingMaster, setStitchingMaster] = useState(false);
+  const [expandingChapterId, setExpandingChapterId] = useState<string | null>(null);
   const [directing, setDirecting] = useState(false);
   const [scanPhase, setScanPhase] = useState<UploadScanPhase | null>(null);
   const scanTimerRef = useRef<number | null>(null);
@@ -274,6 +298,22 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
         if (data.shotsByProject && typeof data.shotsByProject === "object") {
           useStoryboard.setState({ shotsByProject: data.shotsByProject });
         }
+        const chPatch: Partial<ReturnType<typeof useChapters.getState>> = {};
+        if (data.chaptersByProject && typeof data.chaptersByProject === "object") {
+          chPatch.chaptersByProject = data.chaptersByProject;
+        }
+        if (data.activeChapterByProject && typeof data.activeChapterByProject === "object") {
+          chPatch.activeChapterByProject = data.activeChapterByProject;
+        }
+        if (data.worldLockByProject && typeof data.worldLockByProject === "object") {
+          chPatch.worldLockByProject = data.worldLockByProject;
+        }
+        if (data.masterSettingsByProject && typeof data.masterSettingsByProject === "object") {
+          chPatch.masterSettingsByProject = data.masterSettingsByProject;
+        }
+        if (Object.keys(chPatch).length > 0) {
+          useChapters.setState(chPatch);
+        }
         if (Array.isArray(data.history) && data.history.length > 0) {
           setHistory((cur) => mergeHistory(data.history as RunRecord[], cur));
         }
@@ -302,6 +342,10 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
           history,
           folderByRunId,
           trashedIds,
+          chaptersByProject,
+          activeChapterByProject,
+          worldLockByProject,
+          masterSettingsByProject,
         }),
       }).catch(() => {});
     }, 900);
@@ -316,6 +360,10 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     history,
     folderByRunId,
     trashedIds,
+    chaptersByProject,
+    activeChapterByProject,
+    worldLockByProject,
+    masterSettingsByProject,
   ]);
 
   useEffect(() => {
@@ -386,6 +434,17 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     if (!basePlane.prompt.text.trim()) return;
 
     const cinema = useCinema.getState();
+    const chState = useChapters.getState();
+    const curProjectId = useProjects.getState().activeProjectId;
+    const curChapters = chState.chaptersByProject[curProjectId] ?? EMPTY_CHAPTERS;
+    const curActiveChId = chState.activeChapterByProject[curProjectId] ?? curChapters[0]?.id ?? null;
+    const curActiveCh = curChapters.find((c) => c.id === curActiveChId);
+    const curWorldLock = chState.worldLockByProject[curProjectId] ?? DEFAULT_WORLD_LOCK;
+    const scopedPool =
+      curChapters.length > 0 && curWorldLock.elementIds.length > 0
+        ? elements.filter((e) => curWorldLock.elementIds.includes(e.id))
+        : elements;
+
     const { compiledPrompt, referencedImages } = compileCinemaPrompt(
       basePlane.prompt.text,
       {
@@ -394,7 +453,13 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
         colorPalette: cinema.colorPalette,
         lighting: cinema.lighting,
       },
-      elements,
+      scopedPool.length > 0 ? scopedPool : elements,
+      curChapters.length > 0
+        ? {
+            activeChapterIndex: curActiveCh?.index,
+            styleNote: curWorldLock.styleNote,
+          }
+        : undefined,
     );
 
     const entry = getModel(basePlane.model);
@@ -530,7 +595,12 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
   );
 
   const exportManifest = useCallback(() => {
-    const manifest = buildTimelineManifest(project.name, project.aspectRatio, shots);
+    const manifest = buildTimelineManifest(
+      project.name,
+      project.aspectRatio,
+      shots,
+      projectChapters.length > 0 ? projectChapters : undefined,
+    );
     const blob = new Blob([JSON.stringify(manifest, null, 2)], { type: "application/json" });
     const href = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -540,7 +610,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     setTimeout(() => URL.revokeObjectURL(href), 5000);
     setNotice("timeline_manifest.json");
     setTimeout(() => setNotice(null), 3000);
-  }, [project.aspectRatio, project.name, shots]);
+  }, [project.aspectRatio, project.name, projectChapters, shots]);
 
   const assembleFinal = useCallback(async () => {
     const fromShots = shots
@@ -679,25 +749,371 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     [activeFolderId, moveToTrash, restoreFromTrash],
   );
 
-  const startDirectorFromHome = useCallback(
-    async (promptText: string, fmt?: ContentFormat) => {
-      const clean = promptText.trim();
-      if (!clean) return;
-      setDirecting(true);
+  const assembleChapter = useCallback(
+    async (chapterId: string) => {
+      const ch = projectChapters.find((c) => c.id === chapterId);
+      if (!ch) return;
+      const chShots = shots
+        .filter((s) => s.chapterId === chapterId && Boolean(s.videoUrl && s.videoUrl.startsWith("/api/media/")))
+        .map((s) => ({
+          videoUrl: s.videoUrl!,
+          subtitle: s.subtitle,
+          voiceAudioUrl: s.voiceAudioUrl,
+        }));
+      if (chShots.length === 0) {
+        setError("Энэ бүлэгт угсрах бэлэн видео хараахан алга.");
+        return;
+      }
+      const ms = masterSettingsByProject[project.id] ?? DEFAULT_MASTER_SETTINGS;
+      setPublishing(true);
       setError(null);
-      if (fmt) updateActiveProject({ format: fmt, concept: clean });
-      else updateActiveProject({ concept: clean });
-
       try {
+        const res = await fetch("/api/assemble", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode: "chapter",
+            chapterId,
+            shots: chShots,
+            bgmUrl: project.bgmAudioUrl,
+            targetLufs: ms.targetLufs,
+            aspectRatio: project.aspectRatio,
+          }),
+        });
+        const data = (await res.json()) as { url?: string; error?: string };
+        if (!res.ok || !data.url) throw new Error(data.error || "Chapter assembly failed");
+        updateChapter(project.id, chapterId, {
+          chapterVideoUrl: data.url,
+          status: "assembled",
+        });
+        const id = `chapter-${chapterId}-${Date.now().toString(36)}`;
+        const chRec: RunRecord = {
+          id,
+          requestId: id,
+          surface: "video",
+          modelId: "veo-3.1-lite",
+          modelLabel: `${t.chapters.chapterPrefix} ${ch.index + 1}`,
+          prompt: `${project.name} — ${ch.title}`,
+          ratio: ratioToCss(project.aspectRatio, "16 / 9"),
+          meta: "Chapter Preview · Clean MP4",
+          kind: "video",
+          urls: [data.url],
+          status: "completed",
+          art: artFor("video", hueOf(id), id),
+          createdAt: Date.now(),
+        };
+        setHistory((prev) => [chRec, ...prev]);
+        setNotice(`✓ ${ch.title} → ${data.url}`);
+        setTimeout(() => setNotice(null), 5000);
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : String(caught));
+      } finally {
+        setPublishing(false);
+      }
+    },
+    [
+      masterSettingsByProject,
+      project.aspectRatio,
+      project.bgmAudioUrl,
+      project.id,
+      project.name,
+      projectChapters,
+      shots,
+      t.chapters.chapterPrefix,
+      updateChapter,
+    ],
+  );
+
+  const stitchMaster = useCallback(async () => {
+    const orderedUrls = projectChapters
+      .map((c) => c.chapterVideoUrl)
+      .filter((u): u is string => Boolean(u && u.startsWith("/api/media/")));
+    if (orderedUrls.length === 0) {
+      setError(t.chapters.needChapterVideo);
+      return;
+    }
+    const ms = masterSettingsByProject[project.id] ?? DEFAULT_MASTER_SETTINGS;
+    setStitchingMaster(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/assemble", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "master_stitch",
+          chapterVideoUrls: orderedUrls,
+          transition: ms.transition,
+          transitionDurationSec: ms.transitionDurationSec,
+          bgmUrl: project.bgmAudioUrl,
+          targetLufs: ms.targetLufs,
+          aspectRatio: project.aspectRatio,
+        }),
+      });
+      const data = (await res.json()) as { url?: string; error?: string };
+      if (!res.ok || !data.url) throw new Error(data.error || "Master stitch failed");
+      setMasterSettings(project.id, { masterVideoUrl: data.url });
+      const id = `master-${Date.now().toString(36)}`;
+      const masterRec: RunRecord = {
+        id,
+        requestId: id,
+        surface: "video",
+        modelId: "veo-3.1-lite",
+        modelLabel: "Urlaach Full Master (Clean)",
+        prompt: `${project.name} — Full Chapter Master (${orderedUrls.length} ch)`,
+        ratio: ratioToCss(project.aspectRatio, "16 / 9"),
+        meta: `${orderedUrls.length} Chapters · AI Metadata Stripped`,
+        kind: "video",
+        urls: [data.url],
+        status: "completed",
+        art: artFor("video", hueOf(id), id),
+        createdAt: Date.now(),
+      };
+      setHistory((prev) => [masterRec, ...prev]);
+      setNotice(`✓ ${data.url}`);
+      setTimeout(() => setNotice(null), 5000);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setStitchingMaster(false);
+    }
+  }, [
+    masterSettingsByProject,
+    project.aspectRatio,
+    project.bgmAudioUrl,
+    project.id,
+    project.name,
+    projectChapters,
+    setMasterSettings,
+    t.chapters.needChapterVideo,
+  ]);
+
+  const expandChapterShots = useCallback(
+    async (chapterId: string) => {
+      const ch = projectChapters.find((c) => c.id === chapterId);
+      if (!ch) return;
+      setExpandingChapterId(chapterId);
+      setError(null);
+      try {
+        const wl = worldLockByProject[project.id] ?? DEFAULT_WORLD_LOCK;
+        const pool =
+          wl.elementIds.length > 0
+            ? elements.filter((e) => wl.elementIds.includes(e.id))
+            : elements;
+        const scoped = resolveScopedElements(pool, ch.index);
+        const prevCh = ch.index > 0 ? projectChapters[ch.index - 1] : undefined;
+        const prevShots = prevCh ? shots.filter((s) => s.chapterId === prevCh.id) : [];
+        const prevLastPrompt = prevShots[prevShots.length - 1]?.prompt;
+
         const res = await fetch("/api/director", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            mode: "chapter_shots",
+            projectName: project.name,
+            format: project.format,
+            aspectRatio: project.aspectRatio,
+            locale,
+            concept: project.concept,
+            script: project.voiceoverScript || project.concept,
+            styleNote: wl.styleNote,
+            chapter: {
+              index: ch.index,
+              title: ch.title,
+              summary: ch.summary,
+              targetDuration: ch.targetDuration,
+            },
+            lockedElements: scoped.map((e) => ({
+              kind: e.kind,
+              name: e.name,
+              handle: e.handle,
+              description: e.description,
+              voiceActorId: e.voiceActorId,
+            })),
+            previousChapterSummary: prevCh?.summary,
+            previousLastShotPrompt: prevLastPrompt,
+            continuityFromPrev: ch.continuityFromPrev,
+          }),
+        });
+        const data = (await res.json().catch(() => null)) as {
+          shots?: Array<{
+            title?: string;
+            duration?: number;
+            prompt?: string;
+            subtitle?: string;
+            modelId?: string;
+            voiceActorId?: string;
+          }>;
+          error?: string;
+        } | null;
+
+        if (!res.ok || !Array.isArray(data?.shots) || data.shots.length === 0) {
+          throw new Error(data?.error || "Failed to expand chapter shots");
+        }
+
+        const defaultVoice =
+          scoped.find((e) => e.kind === "narrator" && e.voiceActorId)?.voiceActorId ??
+          scoped.find((e) => e.kind === "character" && e.voiceActorId)?.voiceActorId ??
+          wl.defaultVoiceActorId;
+
+        const built: StoryboardShot[] = data.shots.map((s, idx) => ({
+          id: `shot-${ch.index + 1}-${Date.now().toString(36)}-${idx + 1}`,
+          chapterId,
+          title: s.title?.trim() || `${t.chapters.chapterPrefix} ${ch.index + 1} · ${idx + 1}`,
+          duration: typeof s.duration === "number" && s.duration > 0 ? s.duration : 6,
+          prompt: s.prompt?.trim() || ch.summary,
+          subtitle: s.subtitle?.trim() || "",
+          modelId: s.modelId?.trim() || "veo-3.1-lite",
+          keyframeApproved: false,
+          voiceActorId: s.voiceActorId || defaultVoice,
+        }));
+
+        setChapterShots(project.id, chapterId, built);
+        updateChapter(project.id, chapterId, { status: "shots_ready" });
+        setNotice(`✓ ${ch.title} (${built.length} shots)`);
+        setTimeout(() => setNotice(null), 4000);
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : String(caught));
+      } finally {
+        setExpandingChapterId(null);
+      }
+    },
+    [
+      elements,
+      locale,
+      project.aspectRatio,
+      project.concept,
+      project.format,
+      project.id,
+      project.name,
+      project.voiceoverScript,
+      projectChapters,
+      setChapterShots,
+      shots,
+      t.chapters.chapterPrefix,
+      updateChapter,
+      worldLockByProject,
+    ],
+  );
+
+  const startDirectorFromHome = useCallback(
+    async (
+      promptText: string,
+      fmt?: ContentFormat,
+      options?: { targetDuration?: number; uploadedScript?: string },
+    ) => {
+      const clean = promptText.trim();
+      if (!clean) return;
+      const targetDur = options?.targetDuration ?? project.targetDuration;
+      const scriptText = options?.uploadedScript?.trim() || clean;
+      setDirecting(true);
+      setError(null);
+      updateActiveProject({
+        ...(fmt ? { format: fmt } : {}),
+        concept: clean,
+        targetDuration: targetDur,
+        ...(options?.uploadedScript ? { voiceoverScript: options.uploadedScript } : {}),
+      });
+
+      try {
+        // Long-video Chapter Mode automatically activates at >= 120s (2+ minutes)
+        if (targetDur >= 120) {
+          const res = await fetch("/api/director", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              mode: "outline",
+              projectName: project.name,
+              concept: clean,
+              script: scriptText,
+              format: fmt ?? project.format,
+              aspectRatio: project.aspectRatio,
+              targetDuration: targetDur,
+              elements: elements.map((e) => ({
+                kind: e.kind,
+                name: e.name,
+                handle: e.handle,
+                description: e.description,
+                voiceActorId: e.voiceActorId,
+              })),
+              locale,
+            }),
+          });
+          const data = (await res.json().catch(() => null)) as {
+            chapters?: Array<{ title?: string; summary?: string; targetDuration?: number }>;
+            suggestedElements?: Array<{
+              kind?: ElementKind;
+              name?: string;
+              handle?: string;
+              description?: string;
+              voiceActorId?: string;
+            }>;
+            styleNote?: string;
+            error?: string;
+          } | null;
+
+          if (!res.ok || !Array.isArray(data?.chapters) || data.chapters.length === 0) {
+            throw new Error(data?.error || "Could not generate chapter outline");
+          }
+
+          const nowSeed = Date.now().toString(36);
+          const builtChapters: ProjectChapter[] = data.chapters.map((ch, idx) => ({
+            id: `ch-${nowSeed}-${idx + 1}`,
+            index: idx,
+            title: ch.title?.trim() || `${t.chapters.chapterPrefix} ${idx + 1}`,
+            summary: ch.summary?.trim() || "",
+            targetDuration:
+              typeof ch.targetDuration === "number" && ch.targetDuration >= 30
+                ? Math.round(ch.targetDuration)
+                : 60,
+            status: "outline",
+            continuityFromPrev: idx > 0,
+          }));
+
+          const attachedIds: string[] = [];
+          let defaultVoiceActorId: string | undefined;
+          for (const se of data.suggestedElements ?? []) {
+            if (!se.name?.trim()) continue;
+            const savedEl = upsertElementByHandle({
+              kind: se.kind ?? "character",
+              name: se.name.trim(),
+              handle: se.handle?.trim() || se.name.trim(),
+              description: se.description?.trim() || "",
+              voiceActorId: se.voiceActorId,
+              projectId: project.id,
+              locked: false,
+            });
+            attachedIds.push(savedEl.id);
+            if (!defaultVoiceActorId && se.voiceActorId) {
+              defaultVoiceActorId = se.voiceActorId;
+            }
+          }
+
+          setChapters(project.id, builtChapters);
+          setWorldLock(project.id, {
+            locked: false,
+            elementIds: attachedIds,
+            styleNote: data.styleNote?.trim() || "",
+            defaultVoiceActorId,
+          });
+          setShots(project.id, []);
+          setSection("canvas");
+          return;
+        }
+
+        // Standard short-video flow (<= 90s): single lane of shots
+        clearProjectChapters(project.id);
+        const res = await fetch("/api/director", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode: "shots",
+            projectName: project.name,
             concept: clean,
-            script: clean,
+            script: scriptText,
             format: fmt ?? project.format,
             aspectRatio: project.aspectRatio,
-            targetDuration: project.targetDuration,
+            targetDuration: targetDur,
+            locale,
           }),
         });
         const data = (await res.json().catch(() => null)) as {
@@ -734,31 +1150,43 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
               ];
         setShots(project.id, mapped);
         setSection("canvas");
-      } catch {
-        setShots(project.id, [
-          {
-            id: `shot-${Date.now().toString(36)}-1`,
-            title: "Үзэгдэл 1",
-            duration: 5,
-            prompt: clean,
-            subtitle: "",
-            modelId: "veo-3.1-lite",
-            keyframeApproved: false,
-          },
-        ]);
-        setSection("canvas");
+      } catch (caught) {
+        if (targetDur >= 120) {
+          setError(caught instanceof Error ? caught.message : "Failed to plan chapters");
+        } else {
+          setShots(project.id, [
+            {
+              id: `shot-${Date.now().toString(36)}-1`,
+              title: "Үзэгдэл 1",
+              duration: 5,
+              prompt: clean,
+              subtitle: "",
+              modelId: "veo-3.1-lite",
+              keyframeApproved: false,
+            },
+          ]);
+          setSection("canvas");
+        }
       } finally {
         setDirecting(false);
       }
     },
     [
+      clearProjectChapters,
+      elements,
+      locale,
       project.aspectRatio,
       project.format,
       project.id,
+      project.name,
       project.targetDuration,
+      setChapters,
       setSection,
       setShots,
+      setWorldLock,
+      t.chapters.chapterPrefix,
       updateActiveProject,
+      upsertElementByHandle,
     ],
   );
 
@@ -930,7 +1358,12 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                     history={history}
                     latestMasterUrl={latestMasterUrl}
                     assembling={publishing}
+                    expandingChapterId={expandingChapterId}
+                    stitchingMaster={stitchingMaster}
                     onAssemble={() => void assembleFinal()}
+                    onAssembleChapter={(chId) => void assembleChapter(chId)}
+                    onExpandChapter={(chId) => void expandChapterShots(chId)}
+                    onStitchMaster={() => void stitchMaster()}
                     onExportManifest={exportManifest}
                     onScanStatus={handleScanStatus}
                     onOpenGallery={() => useWorkspace.getState().setSection("assets")}

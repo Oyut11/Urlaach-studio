@@ -10,6 +10,9 @@ import { resolveSafePublicMediaPath, resolveSafeStoragePath } from "@/generation
 
 const execFileAsync = promisify(execFile);
 
+type AssembleMode = "shots" | "chapter" | "master_stitch";
+type MasterTransition = "cut" | "fade" | "dip_black";
+
 function localFileFromMediaUrl(url: string): string {
   const prefix = "/api/media/";
   if (!url.startsWith(prefix)) {
@@ -20,19 +23,103 @@ function localFileFromMediaUrl(url: string): string {
   return resolveSafePublicMediaPath(segments);
 }
 
-/** Local FFmpeg + Pillow master assembler: multi-shot concat, per-shot voice acting, BGM ducking, LUFS mastering, Mongolian subtitles, and AI metadata stripping. */
+function clampLufs(val: unknown, fallback: number): number {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(-24, Math.min(-10, n));
+}
+
+/**
+ * Local FFmpeg + Pillow assembler supporting:
+ * - mode="shots" (default): legacy single-lane assembly
+ * - mode="chapter": Stage A bounded 1-minute chapter assembly (6-12 clips)
+ * - mode="master_stitch": Stage B fast deterministic stitch of assembled chapter MP4s
+ * All modes strip AI provenance metadata (-map_metadata -1 -map_chapters -1) and verify via ffprobe.
+ */
 export async function POST(request: Request): Promise<NextResponse> {
   const specPath = path.join(os.tmpdir(), `urlaach-asm-spec-${randomUUID().slice(0, 8)}.json`);
   try {
     const body = (await request.json()) as {
+      mode?: AssembleMode;
+      chapterId?: string;
       videoUrls?: string[];
+      chapterVideoUrls?: string[];
       shots?: Array<{ videoUrl: string; subtitle?: string; voiceAudioUrl?: string }>;
       voiceoverUrl?: string;
       bgmUrl?: string;
+      transition?: MasterTransition;
+      transitionDurationSec?: number;
       targetLufs?: number;
       aspectRatio?: string;
     };
 
+    const mode: AssembleMode =
+      body.mode === "chapter" || body.mode === "master_stitch" ? body.mode : "shots";
+
+    await mkdir(resolveSafeStoragePath(["outputs"]), { recursive: true });
+    const appRoot = process.env.URLAACH_APP_ROOT?.trim() || process.cwd();
+    const scriptPath = path.join(/*turbopackIgnore: true*/ appRoot, "scripts", "assemble_master.py");
+
+    const bgmPath =
+      typeof body.bgmUrl === "string" && body.bgmUrl.startsWith("/api/media/")
+        ? localFileFromMediaUrl(body.bgmUrl)
+        : null;
+
+    // ---------- Stage B: Two-Stage Full Master Stitch ----------
+    if (mode === "master_stitch") {
+      const rawUrls = (body.chapterVideoUrls ?? []).filter(
+        (u): u is string => typeof u === "string" && u.startsWith("/api/media/"),
+      );
+      if (rawUrls.length === 0) {
+        return NextResponse.json(
+          { error: "No assembled chapter videos available to stitch." },
+          { status: 400 },
+        );
+      }
+      if (rawUrls.length > 15) {
+        return NextResponse.json(
+          { error: "Master stitch supports at most 15 chapters per render." },
+          { status: 400 },
+        );
+      }
+
+      const chapterVideoPaths = rawUrls.map(localFileFromMediaUrl);
+      const transition: MasterTransition =
+        body.transition === "cut" || body.transition === "dip_black" ? body.transition : "fade";
+      const transitionDurationSec = Math.max(
+        0.1,
+        Math.min(1.5, Number(body.transitionDurationSec) || 0.4),
+      );
+      const outName = `urlaach-full-master-${randomUUID().slice(0, 10)}.mp4`;
+      const outPath = resolveSafeStoragePath(["outputs", outName]);
+
+      const spec = {
+        mode: "master_stitch",
+        chapterVideoPaths,
+        transition,
+        transitionDurationSec,
+        bgmPath,
+        targetLufs: clampLufs(body.targetLufs, -16.0),
+        aspectRatio: body.aspectRatio || "16:9",
+        outPath,
+      };
+
+      await writeFile(specPath, JSON.stringify(spec, null, 2), "utf8");
+      const { stdout } = await execFileAsync("python", [scriptPath, specPath], {
+        timeout: 300_000,
+      });
+      const result = JSON.parse((stdout || "{}").trim()) as {
+        duration?: number;
+        metadataClean?: boolean;
+      };
+      return NextResponse.json({
+        url: `/api/media/outputs/${outName}`,
+        duration: result.duration ?? null,
+        metadataClean: result.metadataClean ?? true,
+      });
+    }
+
+    // ---------- Stage A ("chapter") & Legacy ("shots") Assembly ----------
     const rawShots =
       Array.isArray(body.shots) && body.shots.length > 0
         ? body.shots.filter((s) => typeof s.videoUrl === "string" && s.videoUrl.startsWith("/api/media/"))
@@ -47,20 +134,22 @@ export async function POST(request: Request): Promise<NextResponse> {
       );
     }
 
-    await mkdir(resolveSafeStoragePath(["outputs"]), { recursive: true });
-    const outName = `urlaach-master-${randomUUID().slice(0, 10)}.mp4`;
+    const safeChId = (body.chapterId || "chapter")
+      .replace(/[^a-zA-Z0-9_-]+/g, "")
+      .slice(0, 28);
+    const outName =
+      mode === "chapter"
+        ? `urlaach-ch-${safeChId || "1"}-${randomUUID().slice(0, 8)}.mp4`
+        : `urlaach-master-${randomUUID().slice(0, 10)}.mp4`;
     const outPath = resolveSafeStoragePath(["outputs", outName]);
 
     const voiceoverPath =
       typeof body.voiceoverUrl === "string" && body.voiceoverUrl.startsWith("/api/media/")
         ? localFileFromMediaUrl(body.voiceoverUrl)
         : null;
-    const bgmPath =
-      typeof body.bgmUrl === "string" && body.bgmUrl.startsWith("/api/media/")
-        ? localFileFromMediaUrl(body.bgmUrl)
-        : null;
 
     const spec = {
+      mode,
       shots: rawShots.map((s) => ({
         videoPath: localFileFromMediaUrl(s.videoUrl),
         subtitle: s.subtitle ?? "",
@@ -71,17 +160,25 @@ export async function POST(request: Request): Promise<NextResponse> {
       })),
       voiceoverPath,
       bgmPath,
-      targetLufs: typeof body.targetLufs === "number" ? body.targetLufs : -14.0,
+      targetLufs: clampLufs(body.targetLufs, -14.0),
       aspectRatio: body.aspectRatio || "9:16",
       outPath,
     };
 
     await writeFile(specPath, JSON.stringify(spec, null, 2), "utf8");
-    const appRoot = process.env.URLAACH_APP_ROOT?.trim() || process.cwd();
-    const scriptPath = path.join(/*turbopackIgnore: true*/ appRoot, "scripts", "assemble_master.py");
-    await execFileAsync("python", [scriptPath, specPath], { timeout: 180_000 });
+    const { stdout } = await execFileAsync("python", [scriptPath, specPath], {
+      timeout: 180_000,
+    });
+    const result = JSON.parse((stdout || "{}").trim()) as {
+      duration?: number;
+      metadataClean?: boolean;
+    };
 
-    return NextResponse.json({ url: `/api/media/outputs/${outName}` });
+    return NextResponse.json({
+      url: `/api/media/outputs/${outName}`,
+      duration: result.duration ?? null,
+      metadataClean: result.metadataClean ?? true,
+    });
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : "Assembly failed";
     return NextResponse.json({ error: message }, { status: 500 });

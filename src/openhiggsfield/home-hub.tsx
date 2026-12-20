@@ -429,6 +429,15 @@ function Ic({ d, size = 14 }: { d: string; size?: number }) {
   );
 }
 
+const DIRECTOR_DURATIONS = [
+  { sec: 15, labelMn: "15с", labelEn: "15s" },
+  { sec: 30, labelMn: "30с", labelEn: "30s" },
+  { sec: 60, labelMn: "1 мин", labelEn: "1 min" },
+  { sec: 180, labelMn: "3 мин", labelEn: "3 min" },
+  { sec: 300, labelMn: "5 мин", labelEn: "5 min" },
+  { sec: 600, labelMn: "10 мин", labelEn: "10 min" },
+] as const;
+
 export function HomeHub({
   busy,
   directing,
@@ -439,7 +448,11 @@ export function HomeHub({
 }: {
   busy: boolean;
   directing: boolean;
-  onStartDirector: (prompt: string, format?: ContentFormat) => Promise<void>;
+  onStartDirector: (
+    prompt: string,
+    format?: ContentFormat,
+    options?: { targetDuration?: number; uploadedScript?: string },
+  ) => Promise<void>;
   onStartChat: (prompt: string) => void;
   onGenerateMedia: (surface: "image" | "video") => void;
   onScanStatus: (phase: UploadScanPhase) => void;
@@ -485,10 +498,15 @@ export function HomeHub({
   const [activeCategory, setActiveCategory] = useState<ToolCategory>("ads");
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [runMenuOpen, setRunMenuOpen] = useState(false);
+  const [durationMenuOpen, setDurationMenuOpen] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [listening, setListening] = useState(false);
+  const [directorDuration, setDirectorDuration] = useState<number>(
+    project.targetDuration >= 15 ? project.targetDuration : 15,
+  );
+  const [attachedScript, setAttachedScript] = useState<{ name: string; text: string } | null>(null);
 
   const localUploadRef = useRef<HTMLInputElement>(null);
   const firstFrameRef = useRef<HTMLInputElement>(null);
@@ -534,13 +552,21 @@ export function HomeHub({
 
   async function handleFrameUpload(file: File, role: "start" | "end" | "reference") {
     try {
-      const { url } = await uploadMedia(file, { onScanStatus });
+      const uploaded = await uploadMedia(file, { onScanStatus });
+      if (uploaded.category === "document") {
+        const text = uploaded.extractedText?.trim() || "";
+        setAttachedScript({ name: file.name, text });
+        if (text && !activePrompt.trim()) {
+          setActivePrompt(text.slice(0, 600));
+        }
+        return;
+      }
       if (isVideoMode) {
         const existing = vidMedia.find((m) => m.role === role);
         if (existing) removeVidMedia(existing.id);
-        addVidMedia({ id: `${role}-${Date.now().toString(36)}`, url, role });
+        addVidMedia({ id: `${role}-${Date.now().toString(36)}`, url: uploaded.url, role });
       } else {
-        addImgMedia({ id: `ref-${Date.now().toString(36)}`, url, role: "reference" });
+        addImgMedia({ id: `ref-${Date.now().toString(36)}`, url: uploaded.url, role: "reference" });
       }
     } catch {
       // Blocked/error surfaced cleanly via scan banner
@@ -590,10 +616,14 @@ export function HomeHub({
   }
 
   async function handleSubmit() {
-    const clean = activePrompt.trim();
+    const clean = activePrompt.trim() || attachedScript?.text.slice(0, 600).trim() || "";
     if (!clean) return;
     if (heroMode === "director") {
-      await onStartDirector(clean, project.format);
+      updateActiveProject({ targetDuration: directorDuration });
+      await onStartDirector(clean, project.format, {
+        targetDuration: directorDuration,
+        uploadedScript: attachedScript?.text || undefined,
+      });
       return;
     }
     if (heroMode === "chat") {
@@ -841,6 +871,20 @@ export function HomeHub({
                         </button>
                       </div>
                     ))}
+                    {attachedScript && (
+                      <div className="kl-script-chip" title={attachedScript.name}>
+                        <span className="kl-script-badge">{t.chapters.scriptAttached}</span>
+                        <span className="kl-script-name">{attachedScript.name}</span>
+                        <button
+                          type="button"
+                          className="kl-icon-ghost"
+                          aria-label="Remove script"
+                          onClick={() => setAttachedScript(null)}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1008,6 +1052,60 @@ export function HomeHub({
                     </div>
                   )}
 
+                  {/* Director Target Duration Pill (15s .. 10 min; >= 2 min activates Chapter Mode) */}
+                  {heroMode === "director" && (
+                    <div className="kl-pop-wrap">
+                      <button
+                        type="button"
+                        className="kl-pill-btn"
+                        data-chapter={directorDuration >= 120}
+                        onClick={() => {
+                          setModeMenuOpen(false);
+                          setRunMenuOpen(false);
+                          setDurationMenuOpen((v) => !v);
+                        }}
+                      >
+                        <Ic d="M12 6v6l4 2M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z" size={12} />
+                        <span className="cm-mono">
+                          {DIRECTOR_DURATIONS.find((d) => d.sec === directorDuration)?.[
+                            mn ? "labelMn" : "labelEn"
+                          ] ?? `${directorDuration}${mn ? "с" : "s"}`}
+                        </span>
+                        {directorDuration >= 120 && (
+                          <span className="kl-pill-tag">{t.chapters.modeLabel}</span>
+                        )}
+                        <Ic d="m6 9 6 6 6-6" size={12} />
+                      </button>
+                      {durationMenuOpen && (
+                        <div className="kl-menu-pop kl-settings-pop">
+                          <div className="kl-set-group">
+                            <span className="kl-set-lbl">{t.chapters.durationLabel}</span>
+                            <div className="kl-set-chips">
+                              {DIRECTOR_DURATIONS.map((opt) => (
+                                <button
+                                  key={opt.sec}
+                                  type="button"
+                                  className="kl-chip"
+                                  data-active={directorDuration === opt.sec}
+                                  onClick={() => {
+                                    setDirectorDuration(opt.sec);
+                                    updateActiveProject({ targetDuration: opt.sec });
+                                    setDurationMenuOpen(false);
+                                  }}
+                                >
+                                  {mn ? opt.labelMn : opt.labelEn}
+                                </button>
+                              ))}
+                            </div>
+                            <span className="kl-menu-desc" style={{ marginTop: 4 }}>
+                              {t.chapters.chapterModeHint}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {/* OpenArt "Ask first" Approval Gate Pill (Agent modes) */}
                   {!isMediaMode && (
                     <div className="kl-pop-wrap">
@@ -1016,6 +1114,7 @@ export function HomeHub({
                         className="kl-pill-btn"
                         onClick={() => {
                           setModeMenuOpen(false);
+                          setDurationMenuOpen(false);
                           setRunMenuOpen((v) => !v);
                         }}
                       >
@@ -1087,7 +1186,7 @@ export function HomeHub({
                   <button
                     type="button"
                     className="kl-generate-cta"
-                    disabled={!activePrompt.trim() || busy || directing}
+                    disabled={(!activePrompt.trim() && !attachedScript?.text) || busy || directing}
                     onClick={() => void handleSubmit()}
                   >
                     {estCost !== null && (

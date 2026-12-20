@@ -282,7 +282,7 @@ export function ElementsView() {
 
       <div className="us-card">
         <div className="us-row">
-          {(["character", "location", "brand"] as ElementKind[]).map((k) => (
+          {(["character", "location", "prop", "style", "narrator", "brand"] as ElementKind[]).map((k) => (
             <button
               key={k}
               type="button"
@@ -294,7 +294,13 @@ export function ElementsView() {
                 ? t.elements.typeCharacter
                 : k === "location"
                   ? t.elements.typeLocation
-                  : t.elements.typeBrand}
+                  : k === "prop"
+                    ? t.elements.typeProp
+                    : k === "style"
+                      ? t.elements.typeStyle
+                      : k === "narrator"
+                        ? t.elements.typeNarrator
+                        : t.elements.typeBrand}
             </button>
           ))}
         </div>
