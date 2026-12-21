@@ -216,7 +216,6 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
   const directorSessions = useAgentHandoff((s) => s.directorSessions);
   const activeDirectorSessionId = useAgentHandoff((s) => s.activeDirectorSessionId);
   const memoryUpdatedAt = useAgentMemory((s) => s.updatedAt);
-  const memoryEnabled = useAgentMemory((s) => s.enabled);
   const [diskHydrated, setDiskHydrated] = useState(false);
 
   const [history, setHistory] = useState<RunRecord[]>([]);
@@ -427,7 +426,6 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     directorSessions,
     activeDirectorSessionId,
     memoryUpdatedAt,
-    memoryEnabled,
   ]);
 
   // Single source of truth: invalidate cached chapter/master MP4s whenever any writer

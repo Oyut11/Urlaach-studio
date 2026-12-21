@@ -200,7 +200,8 @@ export function useDirectorCrew(params: {
 
   async function runElementsBatch(chosenModel = imageModelIdRef.current) {
     const missing = latestMissingElements();
-    if (runningRef.current || missing.length === 0) return true;
+    if (missing.length === 0) return true;
+    if (runningRef.current) return false;
     runningRef.current = true;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
