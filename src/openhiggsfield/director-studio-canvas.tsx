@@ -834,7 +834,7 @@ export function DirectorStudioCanvas(props: {
         for (const el of plan.elements) {
           if (!el.name?.trim()) continue;
           const saved = upsertEl({
-            kind: el.kind ?? "character",
+            kind: el.kind,
             name: el.name.trim(),
             handle: el.handle?.trim() || el.name.trim(),
             description: el.description?.trim() || "",

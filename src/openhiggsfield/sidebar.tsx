@@ -227,49 +227,49 @@ export function Sidebar({
 
       {/* Project Switcher (hidden on Home, Chat, and Director screens) */}
       {!hideProjectSwitcher && (
-      <div className="kl-sb-project">
-        {addingProject ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              submitProject();
-            }}
-          >
-            <input
-              className="kl-sb-input"
-              aria-label={t.nav.newProject}
-              placeholder={t.nav.newProject}
-              value={projectDraft}
-              onChange={(e) => setProjectDraft(e.target.value)}
-              onBlur={submitProject}
-            />
-          </form>
-        ) : (
-          <div className="kl-sb-project-row">
-            <select
-              className="kl-sb-select"
-              value={project.id}
-              onChange={(e) => setActiveProject(e.target.value)}
-              aria-label={t.brief.projectName}
+        <div className="kl-sb-project">
+          {addingProject ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                submitProject();
+              }}
             >
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="kl-rail-icon-btn"
-              onClick={() => setAddingProject(true)}
-              aria-label={t.nav.newProject}
-              title={t.nav.newProject}
-            >
-              <NavIcon d={I.plus} size={14} />
-            </button>
-          </div>
-        )}
-      </div>
+              <input
+                className="kl-sb-input"
+                aria-label={t.nav.newProject}
+                placeholder={t.nav.newProject}
+                value={projectDraft}
+                onChange={(e) => setProjectDraft(e.target.value)}
+                onBlur={submitProject}
+              />
+            </form>
+          ) : (
+            <div className="kl-sb-project-row">
+              <select
+                className="kl-sb-select"
+                value={project.id}
+                onChange={(e) => setActiveProject(e.target.value)}
+                aria-label={t.brief.projectName}
+              >
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="kl-rail-icon-btn"
+                onClick={() => setAddingProject(true)}
+                aria-label={t.nav.newProject}
+                title={t.nav.newProject}
+              >
+                <NavIcon d={I.plus} size={14} />
+              </button>
+            </div>
+          )}
+        </div>
       )}
 
       <nav className="kl-sb-scroll">

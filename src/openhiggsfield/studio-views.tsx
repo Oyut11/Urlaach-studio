@@ -250,29 +250,43 @@ export function ElementsView() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const projectNameMap = new Map(projects.map((p) => [p.id, p.name]));
-  const resolveGroupName = (el: { projectId?: string; projectName?: string }) => {
-    if (el.projectId && projectNameMap.has(el.projectId)) {
-      return projectNameMap.get(el.projectId)!;
+  const resolveGroup = (el: { projectId?: string; projectName?: string }) => {
+    if (el.projectId) {
+      return {
+        key: `pid:${el.projectId}`,
+        label:
+          projectNameMap.get(el.projectId) ??
+          el.projectName?.trim() ??
+          (mn ? "Нэргүй төсөл" : "Untitled Project"),
+      };
     }
-    if (el.projectName?.trim()) return el.projectName.trim();
-    return mn ? "Ерөнхий сан" : "Global Library";
+    if (el.projectName?.trim()) {
+      const clean = el.projectName.trim();
+      return { key: `pname:${clean}`, label: clean };
+    }
+    return { key: "__global__", label: mn ? "Ерөнхий сан" : "Global Library" };
   };
 
   const groupedByProject = (() => {
-    const map = new Map<string, typeof elements>();
+    const map = new Map<string, { key: string; label: string; items: typeof elements }>();
     for (const el of elements) {
-      const groupName = resolveGroupName(el);
-      const list = map.get(groupName) ?? [];
-      list.push(el);
-      map.set(groupName, list);
+      const { key, label } = resolveGroup(el);
+      const entry = map.get(key) ?? { key, label, items: [] };
+      entry.items.push(el);
+      map.set(key, entry);
     }
-    return Array.from(map.entries());
+    return Array.from(map.values());
   })();
 
+  const activeFilter =
+    projectFilter === "all" || groupedByProject.some((g) => g.key === projectFilter)
+      ? projectFilter
+      : "all";
+
   const visibleGroups =
-    projectFilter === "all"
+    activeFilter === "all"
       ? groupedByProject
-      : groupedByProject.filter(([groupName]) => groupName === projectFilter);
+      : groupedByProject.filter((g) => g.key === activeFilter);
 
   async function onUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -416,35 +430,35 @@ export function ElementsView() {
               <button
                 type="button"
                 className="us-lang-btn"
-                data-active={projectFilter === "all"}
+                data-active={activeFilter === "all"}
                 onClick={() => setProjectFilter("all")}
               >
                 {mn ? `Бүгд (${elements.length})` : `All (${elements.length})`}
               </button>
-              {groupedByProject.map(([groupName, groupItems]) => (
+              {groupedByProject.map((group) => (
                 <button
-                  key={groupName}
+                  key={group.key}
                   type="button"
                   className="us-lang-btn"
-                  data-active={projectFilter === groupName}
-                  onClick={() => setProjectFilter(groupName)}
+                  data-active={activeFilter === group.key}
+                  onClick={() => setProjectFilter(group.key)}
                 >
-                  {groupName} ({groupItems.length})
+                  {group.label} ({group.items.length})
                 </button>
               ))}
             </div>
           )}
 
-          {visibleGroups.map(([groupName, groupItems]) => (
-            <section key={groupName} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          {visibleGroups.map((group) => (
+            <section key={group.key} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div className="us-row" style={{ justifyContent: "space-between", alignItems: "center" }}>
                 <strong style={{ fontSize: 13.5, color: "#ffffff" }}>
-                  {groupName}{" "}
-                  <span style={{ color: "#9ca3af", fontWeight: 500 }}>({groupItems.length})</span>
+                  {group.label}{" "}
+                  <span style={{ color: "#9ca3af", fontWeight: 500 }}>({group.items.length})</span>
                 </strong>
               </div>
               <div className="us-shot-grid">
-                {groupItems.map((el) => (
+                {group.items.map((el) => (
                   <div key={el.id} className="us-shot-card">
                     <div className="us-shot-head">
                       <strong className="us-format-name">{el.name}</strong>
