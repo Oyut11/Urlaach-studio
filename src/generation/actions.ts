@@ -37,6 +37,8 @@ export async function submitGeneration(plane: GenerationPlane) {
     ...plane,
     settings: parseSettings(model, plane.settings),
   };
+  // estUsd is a catalog-rate estimate, not billed actuals — upstream invoices
+  // are only approximated, so the ledger records estimates by design.
   const estUsd = await assertSpendAllowed(model.id, parsed.settings);
   const request = await toOpenRouterRequest(parsed);
   const client = createPlatformClient(await resolveOpenRouterAuth());

@@ -19,6 +19,8 @@ import { resolveSafeStoragePath } from "./storage";
 
 const DEFAULT_DAILY_CAP_USD = 20;
 const CAP_ENV = "URLAACH_DAILY_SPEND_CAP_USD";
+/** Float-tolerance for the cap comparison so exact-boundary totals aren't rejected. */
+const CAP_EPSILON_USD = 1e-9;
 
 export type SpendEvent = {
   ts: string;
@@ -121,7 +123,7 @@ export async function assertSpendAllowed(
   const day = dayKey();
   const events = await readDayEvents(day);
   const dayTotal = events.reduce((sum, e) => sum + e.estUsd, 0);
-  if (dayTotal + estUsd > cap + 1e-9) {
+  if (dayTotal + estUsd > cap + CAP_EPSILON_USD) {
     throw new SpendCapError(estUsd, dayTotal, cap);
   }
   return estUsd;
