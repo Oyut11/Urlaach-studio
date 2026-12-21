@@ -1,0 +1,114 @@
+# Urlaach Studio - electron-builder configuration
+# Phase 3: Cross-Platform Packaging (unsigned builds, GitHub Releases auto-updates)
+#
+# Per the 100-year engineering rule:
+# - No signing requirements block CI: unsigned builds are produced on all three
+#   platforms. Signing can be enabled later by adding CI secrets without
+#   changing this file's structure.
+# - Auto-updates use GitHub Releases (electron-updater reads latest.yml /
+#   latest-mac.yml / latest-linux.yml artifacts committed to each release).
+# - All user data lives in URLAACH_STORAGE_DIR (OS userData path) and remains
+#   portable plain files/JSON, never locked into an installer format.
+
+appId: ai.urlaach.studio
+productName: Urlaach Studio
+copyright: Copyright © Urlaach Studio
+
+directories:
+  output: release
+  buildResources: public
+
+files:
+  - electron/dist/**
+  - package.json
+  - "!**/node_modules/**"
+
+# The Next.js standalone server, static assets, public files, bundled ffmpeg
+# binaries, and fonts are copied into extraResources so the installed app can
+# run without any system Node/Python/FFmpeg.
+extraResources:
+  - from: .next/standalone
+    to: server
+    filter:
+      - "**/*"
+  - from: .next/static
+    to: server/.next/static
+    filter:
+      - "**/*"
+  - from: public
+    to: server/public
+    filter:
+      - "**/*"
+  - from: assets/fonts
+    to: server/assets/fonts
+    filter:
+      - "**/*"
+  - from: resources/bin
+    to: server/resources/bin
+    filter:
+      - "**/*"
+
+# Publish configuration: GitHub Releases is the update provider.
+# electron-builder uploads the artifacts plus latest*.yml metadata when
+# GH_TOKEN is provided in CI.
+publish:
+  provider: github
+  owner: urlaach
+  repo: urlaach-studio
+  releaseType: release
+
+# Per-platform targets (all unsigned in this phase):
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  # No certificateFile/certificatePassword: unsigned build.
+  # Users will see the standard Windows SmartScreen notice until signing is enabled.
+  signAndEditExecutable: false
+  icon: public/icon-512.png
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Urlaach Studio
+
+mac:
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+  # No identity: unsigned build. Gatekeeper will require right-click > Open
+  # (or `xattr -cr`) until an Apple Developer ID is configured.
+  identity: null
+  category: public.app-category.video
+  icon: public/icon-512.png
+  extendInfo:
+    LSMinimumSystemVersion: "11.0"
+
+dmg:
+  title: "${productName} ${version}"
+  artifactName: "${productName}-${version}-${arch}.dmg"
+
+linux:
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+  # Linux builds are unsigned by convention (standard distribution flow).
+  icon: public/icon-512.png
+  category: Video
+  maintainer: Urlaach Studio
+  artifactName: "${productName}-${version}-${arch}.${ext}"
+
+appImage:
+  license: ""
+  artifactName: "${productName}-${version}-${arch}.AppImage"
+
+# Framework: none (custom main).
+# The compiled electron main/preload live in electron/dist and are referenced
+# via package.json "main" field.
