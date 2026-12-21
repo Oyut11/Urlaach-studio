@@ -12,6 +12,11 @@ import {
 } from "@/generation/stores/chapters";
 import { useCinema } from "@/generation/stores/cinema";
 import { useElements } from "@/generation/stores/elements";
+import {
+  useAgentHandoff,
+  type PersistedDirectorSession,
+} from "@/generation/stores/handoff";
+import { compileAgentMemoryContext, useAgentMemory } from "@/generation/stores/memory";
 import { useActiveProject, useProjects, type ContentFormat } from "@/generation/stores/projects";
 import { EMPTY_SHOTS, useStoryboard, type StoryboardShot } from "@/generation/stores/storyboard";
 import { useWorkspace } from "@/generation/stores/workspace";
@@ -82,13 +87,23 @@ export function DirectorStudioCanvas(props: {
   const locale = useLocale((s) => s.locale);
   const mn = locale === "mn";
   const project = useActiveProject();
+  const projectsList = useProjects((s) => s.projects);
+  const setActiveProject = useProjects((s) => s.setActiveProject);
   const updateActiveProject = useProjects((s) => s.updateActiveProject);
   const agentModelId = useWorkspace((s) => s.agentModelId);
+
+  const directorSessions = useAgentHandoff((s) => s.directorSessions);
+  const setActiveDirectorSessionId = useAgentHandoff((s) => s.setActiveDirectorSessionId);
+  const createDirectorSession = useAgentHandoff((s) => s.createDirectorSession);
+  const updateDirectorSession = useAgentHandoff((s) => s.updateDirectorSession);
+  const renameDirectorSession = useAgentHandoff((s) => s.renameDirectorSession);
+  const deleteDirectorSession = useAgentHandoff((s) => s.deleteDirectorSession);
 
   const chapters = useChapters((s) => s.chaptersByProject[project.id] ?? EMPTY_CHAPTERS);
   const activeChapterId = useChapters((s) => s.activeChapterByProject[project.id] ?? null);
   const setActiveChapter = useChapters((s) => s.setActiveChapter);
   const worldLock = useChapters((s) => s.worldLockByProject[project.id] ?? DEFAULT_WORLD_LOCK);
+  const setWorldLock = useChapters((s) => s.setWorldLock);
   const attachElementToWorld = useChapters((s) => s.attachElementToWorld);
   const masterSettings = useChapters(
     (s) => s.masterSettingsByProject[project.id] ?? DEFAULT_MASTER_SETTINGS,
@@ -161,16 +176,75 @@ export function DirectorStudioCanvas(props: {
   const [agentInput, setAgentInput] = useState("");
   const [attachedFile, setAttachedFile] = useState<{ name: string; text?: string; url?: string } | null>(null);
 
-  const [feed, setFeed] = useState<DirectorFeedItem[]>(() => [
-    {
-      id: "welcome",
-      role: "agent",
-      text: mn
-        ? "Сайн байна уу. Би таны төслийн Хиймэл оюун ухаант найруулагч байна. Голын самбар дээрх аль ч үзэгдэл дээр дарж засварлах сэтгэгдэл бичээрэй — би яг тэр кадрыг өөрчилж шинэчилнэ."
-        : "Welcome to Director Studio. Click any scene on the center canvas to leave an edit comment — I will revise and re-render that exact frame or clip.",
-      ts: Date.now(),
-    },
-  ]);
+  function makeWelcomeFeed(): DirectorFeedItem[] {
+    return [
+      {
+        id: "welcome",
+        role: "agent",
+        text: mn
+          ? "Сайн байна уу. Би таны төслийн Хиймэл оюун ухаант найруулагч байна. Голын самбар дээрх аль ч үзэгдэл дээр дарж засварлах сэтгэгдэл бичээрэй — би яг тэр кадрыг өөрчилж шинэчилнэ."
+          : "Welcome to Director Studio. Click any scene on the center canvas to leave an edit comment — I will revise and re-render that exact frame or clip.",
+        ts: Date.now(),
+      },
+    ];
+  }
+
+  const [sessionId, setSessionId] = useState<string>(() => {
+    const store = useAgentHandoff.getState();
+    if (!initialIdea) {
+      const activeMatch = store.activeDirectorSessionId
+        ? store.directorSessions.find(
+            (s) => s.id === store.activeDirectorSessionId && s.projectId === project.id,
+          )
+        : undefined;
+      if (activeMatch) return activeMatch.id;
+      const projectMatch = store.directorSessions.find((s) => s.projectId === project.id);
+      if (projectMatch) return projectMatch.id;
+    }
+    const created = store.createDirectorSession(
+      project.id,
+      initialIdea?.prompt?.slice(0, 36) || project.name,
+      makeWelcomeFeed(),
+    );
+    return created.id;
+  });
+
+  const [feed, setFeed] = useState<DirectorFeedItem[]>(() => {
+    const found = useAgentHandoff.getState().directorSessions.find((s) => s.id === sessionId);
+    if (found && found.feed.length > 0) return found.feed;
+    return makeWelcomeFeed();
+  });
+
+  const sessionIdRef = useRef(sessionId);
+  sessionIdRef.current = sessionId;
+
+  function syncFeedToSession(nextFeed: DirectorFeedItem[], userTextForTitle?: string) {
+    const sid = sessionIdRef.current;
+    const exists = useAgentHandoff.getState().directorSessions.some((s) => s.id === sid);
+    if (!exists) {
+      const created = createDirectorSession(
+        project.id,
+        userTextForTitle?.slice(0, 40) || project.name,
+        nextFeed,
+      );
+      setSessionId(created.id);
+      sessionIdRef.current = created.id;
+      return;
+    }
+    updateDirectorSession(sid, (prev) => {
+      const isGenericTitle =
+        !prev.title ||
+        prev.title === "Шинэ найруулга" ||
+        prev.title === "Шинэ төсөл" ||
+        prev.title === "New Project" ||
+        prev.title.startsWith("Шинэ төсөл ");
+      const nextTitle =
+        isGenericTitle && userTextForTitle?.trim()
+          ? userTextForTitle.trim().slice(0, 44)
+          : prev.title;
+      return { ...prev, title: nextTitle, feed: nextFeed };
+    });
+  }
 
   function pushFeed(
     role: "agent" | "user",
@@ -178,17 +252,59 @@ export function DirectorStudioCanvas(props: {
     shotTitle?: string,
     planProposal?: DirectorPlanProposal | null,
   ) {
-    setFeed((prev) => [
-      ...prev.slice(-24),
-      {
-        id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-        role,
-        text,
-        shotTitle,
-        ...(planProposal ? { planProposal } : {}),
-        ts: Date.now(),
-      },
-    ]);
+    setFeed((prev) => {
+      const next: DirectorFeedItem[] = [
+        ...prev.slice(-39),
+        {
+          id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+          role,
+          text,
+          shotTitle,
+          ...(planProposal ? { planProposal } : {}),
+          ts: Date.now(),
+        },
+      ];
+      syncFeedToSession(next, role === "user" ? text : undefined);
+      return next;
+    });
+  }
+
+  function handleResumeDirectorSession(sess: PersistedDirectorSession) {
+    setActiveDirectorSessionId(sess.id);
+    const hasTargetProject = projectsList.some((p) => p.id === sess.projectId);
+    if (hasTargetProject && sess.projectId !== project.id) {
+      setActiveProject(sess.projectId);
+      return;
+    }
+    setSessionId(sess.id);
+    sessionIdRef.current = sess.id;
+    setFeed(sess.feed.length > 0 ? sess.feed : makeWelcomeFeed());
+    setSelectedShotId(null);
+  }
+
+  function handleStartFreshDirectorChat() {
+    const freshFeed = makeWelcomeFeed();
+    const created = createDirectorSession(project.id, project.name, freshFeed);
+    setSessionId(created.id);
+    sessionIdRef.current = created.id;
+    setFeed(freshFeed);
+    setSelectedShotId(null);
+  }
+
+  function handleDeleteDirectorSession(id: string) {
+    deleteDirectorSession(id);
+    if (id === sessionIdRef.current) {
+      const remaining = useAgentHandoff
+        .getState()
+        .directorSessions.find((s) => s.projectId === project.id);
+      if (remaining) {
+        setSessionId(remaining.id);
+        sessionIdRef.current = remaining.id;
+        setFeed(remaining.feed.length > 0 ? remaining.feed : makeWelcomeFeed());
+      } else {
+        handleStartFreshDirectorChat();
+      }
+    }
   }
 
   const consumedIdeaRef = useRef<string | null>(null);
@@ -257,6 +373,7 @@ export function DirectorStudioCanvas(props: {
         body: JSON.stringify({
           mode: "revise_shot",
           agentModelId,
+          agentMemory: compileAgentMemoryContext() || undefined,
           projectName: project.name,
           styleNote: worldLock.styleNote,
           elements: projectElements.map((e) => ({
@@ -349,6 +466,7 @@ export function DirectorStudioCanvas(props: {
       if (!clean) return;
       setConsulting(true);
       pushFeed("user", clean);
+      useAgentMemory.getState().observeUserMessage(clean, "director", project.name);
 
       try {
         const sceneListSummary = orderedAllShots
@@ -370,6 +488,7 @@ export function DirectorStudioCanvas(props: {
           body: JSON.stringify({
             mode: "cowork",
             agentModelId,
+            agentMemory: compileAgentMemoryContext() || undefined,
             locale,
             projectName: project.name,
             format: project.format,
@@ -447,12 +566,36 @@ export function DirectorStudioCanvas(props: {
    * Explicit user permission gate: ONLY called when the user clicks
    * "Төлөвлөгөөг батлах — Үзэгдэл үүсгэх" on a Plan Proposal card.
    */
-  async function handleApprovePlan(plan: DirectorPlanProposal) {
-    if (directing || consulting) return;
+  async function handleApprovePlan(plan: DirectorPlanProposal, feedMsgId?: string) {
+    if (directing || consulting || crew.crewStage !== "idle") return;
+
+    if (feedMsgId) {
+      setFeed((prev) => {
+        const next = prev.map((m) => (m.id === feedMsgId ? { ...m, planApproved: true } : m));
+        syncFeedToSession(next);
+        return next;
+      });
+    }
+
     updateActiveProject({
       targetDuration: plan.targetDuration,
       concept: plan.briefForGeneration,
     });
+    if (plan.styleNote?.trim()) {
+      setWorldLock(project.id, {
+        ...worldLock,
+        styleNote: plan.styleNote.trim(),
+      });
+    }
+    useAgentMemory.getState().recordProjectActivity({
+      kind: "plan",
+      title: plan.title || project.name,
+      summary: plan.summary || plan.briefForGeneration.slice(0, 180),
+      format: project.format,
+      duration: plan.targetDuration,
+      visualStyle: plan.styleNote?.trim() || undefined,
+    });
+
     const transcriptMemory = feedRef.current
       .filter((m) => m.id !== "welcome")
       .map((m) => `${m.role === "user" ? "User" : "Director"}: ${m.text}`)
@@ -461,8 +604,8 @@ export function DirectorStudioCanvas(props: {
     pushFeed(
       "agent",
       mn
-        ? "Төлөвлөгөө батлагдлаа. Одоо голын самбар дээр үзэгдлүүдийг эмх цэгцтэй бэлтгэж байна..."
-        : "Plan approved. Organizing your scenes on the center canvas now...",
+        ? "Төлөвлөгөө батлагдлаа. Голын самбар дээр үзэгдлүүдийг бэлтгээд дэд агентуудыг шууд эхлүүлж байна..."
+        : "Plan approved. Building your scenes on the canvas and launching production subagents...",
     );
 
     await onStartDirector(plan.briefForGeneration, project.format, {
@@ -471,6 +614,25 @@ export function DirectorStudioCanvas(props: {
       conversationMemory: transcriptMemory || undefined,
       stayInDirector: true,
     });
+
+    const freshChapters = useChapters.getState().chaptersByProject[project.id] ?? EMPTY_CHAPTERS;
+    let freshShots = useStoryboard.getState().shotsByProject[project.id] ?? EMPTY_SHOTS;
+
+    if (freshChapters.length > 0 && freshShots.length === 0) {
+      const firstCh = freshChapters[0]!;
+      pushFeed(
+        "agent",
+        mn
+          ? `${freshChapters.length} бүлэг төлөвлөгдлөө. "${firstCh.title}" эхний бүлгийн үзэгдлүүдийг задалж байна...`
+          : `${freshChapters.length} chapters outlined. Expanding Chapter 1 ("${firstCh.title}") into scenes...`,
+      );
+      await onExpandChapter(firstCh.id);
+      freshShots = useStoryboard.getState().shotsByProject[project.id] ?? EMPTY_SHOTS;
+    }
+
+    if (freshShots.length > 0) {
+      await crew.runProductionKickoff(freshShots);
+    }
   }
 
   /**
@@ -605,6 +767,16 @@ export function DirectorStudioCanvas(props: {
             <span className="ds-meta-pill">
               {orderedAllShots.length} {mn ? "үзэгдэл" : "clips"} · {formatClock(totalDurationSec)}
             </span>
+            {onBackToPrompt && (
+              <button
+                type="button"
+                className="ds-panel-toggle ds-new-proj-btn"
+                onClick={onBackToPrompt}
+                title={mn ? "Шинэ төсөл эхлүүлэх" : "Start a new project"}
+              >
+                <span>+ {mn ? "Шинэ төсөл" : "New Project"}</span>
+              </button>
+            )}
           </div>
 
           <div className="ds-canvas-controls">
@@ -929,7 +1101,7 @@ export function DirectorStudioCanvas(props: {
               requestPlanNow: true,
             })
           }
-          onApprovePlan={(plan) => void handleApprovePlan(plan)}
+          onApprovePlan={(plan, msgId) => void handleApprovePlan(plan, msgId)}
           crewStage={crew.crewStage}
           progress={crew.progress}
           onDismissProgress={() => crew.setProgress(null)}
@@ -971,6 +1143,13 @@ export function DirectorStudioCanvas(props: {
           attachedFileName={attachedFile?.name ?? null}
           onClearAttachedFile={() => setAttachedFile(null)}
           onBackToPrompt={onBackToPrompt}
+          directorSessions={directorSessions}
+          activeDirectorSessionId={sessionId}
+          projectNameById={Object.fromEntries(projectsList.map((p) => [p.id, p.name]))}
+          onResumeDirectorSession={handleResumeDirectorSession}
+          onNewDirectorSession={handleStartFreshDirectorChat}
+          onRenameDirectorSession={renameDirectorSession}
+          onDeleteDirectorSession={handleDeleteDirectorSession}
         />
       )}
     </div>

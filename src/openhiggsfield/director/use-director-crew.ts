@@ -16,10 +16,10 @@ import {
   type CrewProgress,
   type CrewStage,
 } from "@/generation/crew-orchestrator";
-import type { ProjectChapter, ProjectWorldLock } from "@/generation/stores/chapters";
+import { useChapters, type ProjectChapter, type ProjectWorldLock } from "@/generation/stores/chapters";
 import type { CinemaPresets } from "@/generation/stores/cinema";
-import type { StudioElement } from "@/generation/stores/elements";
-import type { StoryboardShot } from "@/generation/stores/storyboard";
+import { useElements, type StudioElement } from "@/generation/stores/elements";
+import { EMPTY_SHOTS, useStoryboard, type StoryboardShot } from "@/generation/stores/storyboard";
 
 import type { PermissionGate } from "./director-helpers";
 
@@ -78,6 +78,42 @@ export function useDirectorCrew(params: {
   const [crewStage, setCrewStage] = useState<CrewStage>("idle");
   const [progress, setProgress] = useState<CrewProgress | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const runningRef = useRef(false);
+  const imageConfirmedRef = useRef(imageConfirmed);
+  imageConfirmedRef.current = imageConfirmed;
+  const imageModelIdRef = useRef(imageModelId);
+  imageModelIdRef.current = imageModelId;
+
+  function latestProjectShots(): readonly StoryboardShot[] {
+    const storeShots = useStoryboard.getState().shotsByProject[projectId] ?? EMPTY_SHOTS;
+    if (visibleShots.length > 0 && visibleShots.length !== storeShots.length) {
+      const visibleIds = new Set(visibleShots.map((s) => s.id));
+      const filtered = storeShots.filter((s) => visibleIds.has(s.id));
+      if (filtered.length > 0) return filtered;
+    }
+    return storeShots.length > 0 ? storeShots : visibleShots;
+  }
+
+  function latestWorldLock(): ProjectWorldLock {
+    return useChapters.getState().worldLockByProject[projectId] ?? worldLock;
+  }
+
+  function latestMissingElements(): readonly StudioElement[] {
+    const wl = latestWorldLock();
+    const worldSet = new Set(wl.elementIds);
+    const live = useElements
+      .getState()
+      .elements.filter(
+        (el) =>
+          (!el.projectId || el.projectId === projectId || worldSet.has(el.id)) &&
+          (el.kind === "character" ||
+            el.kind === "location" ||
+            el.kind === "prop" ||
+            el.kind === "brand") &&
+          !el.imageUrl,
+      );
+    return live.length > 0 ? live : missingVisualElements;
+  }
 
   useEffect(() => {
     return () => {
@@ -119,23 +155,31 @@ export function useDirectorCrew(params: {
     );
   }
 
-  async function runVoiceBatch(pendingVoiceCount: number) {
-    if (crewStage !== "idle" || pendingVoiceCount === 0) return;
+  async function runVoiceBatch(
+    pendingVoiceCount?: number,
+    shotsOverride?: readonly StoryboardShot[],
+  ) {
+    const shotsToRun = shotsOverride ?? latestProjectShots();
+    const pending =
+      pendingVoiceCount ??
+      shotsToRun.filter((s) => s.subtitle.trim().length > 0 && !s.voiceAudioUrl).length;
+    if (runningRef.current || pending === 0) return false;
+    runningRef.current = true;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setCrewStage("voice");
     pushFeed(
       "agent",
       mn
-        ? `Дуу хоолойн багийг эхлүүллээ (${pendingVoiceCount} үзэгдэл). Ярианы уртад клипийн хугацааг автоматаар тааруулна.`
-        : `Starting Voice Crew for ${pendingVoiceCount} shots with automatic duration fit.`,
+        ? `Дуу хоолойн дэд агент эхэллээ (${pending} үзэгдэл). Ярианы уртад клипийн хугацааг автоматаар тааруулна.`
+        : `Starting Voice Crew for ${pending} shots with automatic duration fit.`,
     );
     try {
       const res = await runBatchVoiceCrew({
         projectId,
-        shots: visibleShots,
+        shots: shotsToRun,
         videoModelId,
-        defaultVoiceActorId: worldLock.defaultVoiceActorId,
+        defaultVoiceActorId: latestWorldLock().defaultVoiceActorId,
         updateShot,
         onProgress: setProgress,
         signal: ctrl.signal,
@@ -143,26 +187,30 @@ export function useDirectorCrew(params: {
       pushFeed(
         "agent",
         mn
-          ? `Дуу хоолойн баг дууслаа: ${res.completed} амжилттай${res.failed ? `, ${res.failed} алдаатай` : ""}.`
+          ? `Дуу хоолойн дэд агент дууслаа: ${res.completed} амжилттай${res.failed ? `, ${res.failed} алдаатай` : ""}.`
           : `Voice Crew finished: ${res.completed} completed${res.failed ? `, ${res.failed} failed` : ""}.`,
       );
+      return !res.cancelled;
     } finally {
       abortRef.current = null;
+      runningRef.current = false;
       setCrewStage("idle");
     }
   }
 
-  async function runElementsBatch(chosenModel = imageModelId) {
-    if (crewStage !== "idle" || missingVisualElements.length === 0) return;
+  async function runElementsBatch(chosenModel = imageModelIdRef.current) {
+    const missing = latestMissingElements();
+    if (runningRef.current || missing.length === 0) return true;
+    runningRef.current = true;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setCrewStage("elements");
     try {
       const res = await runBatchElementSheetsCrew({
-        elements: missingVisualElements,
+        elements: missing,
         imageModelId: chosenModel,
         aspectRatio,
-        styleNote: worldLock.styleNote,
+        styleNote: latestWorldLock().styleNote,
         updateElement,
         onProgress: setProgress,
         signal: ctrl.signal,
@@ -170,20 +218,26 @@ export function useDirectorCrew(params: {
       pushFeed(
         "agent",
         mn
-          ? `Дүр ба орчны лавлах зураг дууслаа (${res.completed}/${res.total}). Баруун самбарт хадгалагдлаа.`
-          : `Element reference sheets ready (${res.completed}/${res.total}) in the right panel.`,
+          ? `Дүр ба орчны лавлах зураг дууслаа (${res.completed}/${res.total}).`
+          : `Element reference sheets ready (${res.completed}/${res.total}).`,
       );
+      return !res.cancelled;
     } finally {
       abortRef.current = null;
+      runningRef.current = false;
       setCrewStage("idle");
     }
   }
 
-  async function runKeyframesBatch(chosenModel = imageModelId, shotIds?: string[]) {
-    if (crewStage !== "idle") return;
+  async function runKeyframesBatch(
+    chosenModel = imageModelIdRef.current,
+    shotIds?: string[],
+    shotsOverride?: readonly StoryboardShot[],
+  ) {
+    if (runningRef.current) return;
+    const storeShots = shotsOverride ?? latestProjectShots();
     let targetShots: readonly StoryboardShot[];
     if (shotIds && shotIds.length > 0) {
-      // Explicitly revoke prior approval & stale video before re-rendering a targeted frame
       for (const sid of shotIds) {
         updateShot(projectId, sid, {
           keyframeUrl: undefined,
@@ -191,7 +245,8 @@ export function useDirectorCrew(params: {
           videoUrl: undefined,
         });
       }
-      targetShots = orderedAllShots
+      const allLatest = useStoryboard.getState().shotsByProject[projectId] ?? orderedAllShots;
+      targetShots = allLatest
         .filter((s) => shotIds.includes(s.id))
         .map((s) => ({
           ...s,
@@ -200,21 +255,38 @@ export function useDirectorCrew(params: {
           videoUrl: undefined,
         }));
     } else {
-      targetShots = visibleShots;
+      targetShots = storeShots;
     }
     if (targetShots.length === 0) return;
 
+    runningRef.current = true;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setCrewStage("keyframes");
+    const pendingCount = targetShots.filter((s) => !s.keyframeUrl).length;
+    if (pendingCount > 0) {
+      pushFeed(
+        "agent",
+        mn
+          ? `Гол зургийн дэд агент эхэллээ (${pendingCount} үзэгдэл · ${OPENROUTER_MODELS.find((m) => m.id === chosenModel)?.label ?? chosenModel}).`
+          : `Starting Keyframe Crew (${pendingCount} frames · ${OPENROUTER_MODELS.find((m) => m.id === chosenModel)?.label ?? chosenModel}).`,
+      );
+    }
     try {
+      const freshLock = latestWorldLock();
+      const worldSet = new Set(freshLock.elementIds);
+      const freshElements = useElements
+        .getState()
+        .elements.filter(
+          (el) => !el.projectId || el.projectId === projectId || worldSet.has(el.id),
+        );
       const res = await runBatchKeyframesCrew({
         projectId,
         chapter: makeSyntheticChapter(targetShots[0]),
         shots: targetShots,
-        elements: projectElements,
+        elements: freshElements.length > 0 ? freshElements : projectElements,
         presets,
-        worldLock,
+        worldLock: freshLock,
         imageModelId: chosenModel,
         aspectRatio,
         updateShot,
@@ -224,33 +296,65 @@ export function useDirectorCrew(params: {
       pushFeed(
         "agent",
         mn
-          ? `Гол зургийн баг дууслаа (${res.completed} зураг). Голын самбар дээр шалгаад өөрчлөх кадр байвал дарж сэтгэгдэл бичээрэй, бэлэн бол батална уу.`
-          : `Keyframe Crew finished (${res.completed} frames). Inspect on the center canvas, click any frame to comment, or approve to render videos.`,
+          ? `Гол зургийн баг дууслаа (${res.completed} зураг${res.failed ? `, ${res.failed} алдаатай` : ""}). Голын самбар дээр шалгаад өөрчлөх кадр байвал дарж сэтгэгдэл бичээрэй, бэлэн бол батална уу.`
+          : `Keyframe Crew finished (${res.completed} frames${res.failed ? `, ${res.failed} failed` : ""}). Inspect on the center canvas, click any frame to comment, or approve to render videos.`,
       );
     } finally {
       abortRef.current = null;
+      runningRef.current = false;
       setCrewStage("idle");
     }
   }
 
+  async function runProductionKickoff(freshShots: readonly StoryboardShot[]) {
+    if (freshShots.length === 0) return;
+    const voicePending = freshShots.filter(
+      (s) => s.subtitle.trim().length > 0 && !s.voiceAudioUrl,
+    ).length;
+    if (voicePending > 0) {
+      const ok = await runVoiceBatch(voicePending, freshShots);
+      if (!ok) return;
+    }
+    const postVoiceShots = useStoryboard.getState().shotsByProject[projectId] ?? freshShots;
+    const keyframePending = postVoiceShots.filter((s) => !s.keyframeUrl).length;
+    if (keyframePending === 0) return;
+    if (imageConfirmedRef.current) {
+      if (latestMissingElements().length > 0) {
+        const elOk = await runElementsBatch(imageModelIdRef.current);
+        if (!elOk) return;
+      }
+      await runKeyframesBatch(imageModelIdRef.current, undefined, postVoiceShots);
+    } else {
+      setPermissionGate({ kind: "image", pendingRun: { type: "keyframes" } });
+      pushFeed(
+        "agent",
+        mn
+          ? `${postVoiceShots.length} үзэгдэл самбарт бэлэн боллоо. Дээрх "Зургийн загвар зөвшөөрөх" хэсгээс загвараа сонгомогц Гол зургийн дэд агент шууд зураг үүсгэж эхэлнэ.`
+          : `${postVoiceShots.length} scenes are ready on the canvas. Select and approve an image model above to launch the Keyframe subagent immediately.`,
+      );
+    }
+  }
+
   async function runVideosBatch(chosenModel = videoModelId, shotIds?: string[]) {
-    if (crewStage !== "idle") return;
+    if (runningRef.current) return;
+    const allLatest = useStoryboard.getState().shotsByProject[projectId] ?? orderedAllShots;
     let targetShots: readonly StoryboardShot[];
     if (shotIds && shotIds.length > 0) {
       for (const sid of shotIds) {
-        const s = orderedAllShots.find((x) => x.id === sid);
+        const s = allLatest.find((x) => x.id === sid);
         if (s?.keyframeApproved && s.keyframeUrl) {
           updateShot(projectId, sid, { videoUrl: undefined });
         }
       }
-      targetShots = orderedAllShots
+      targetShots = allLatest
         .filter((s) => shotIds.includes(s.id))
         .map((s) => ({ ...s, videoUrl: undefined }));
     } else {
-      targetShots = visibleShots;
+      targetShots = latestProjectShots();
     }
     if (targetShots.length === 0) return;
 
+    runningRef.current = true;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setCrewStage("videos");
@@ -261,7 +365,7 @@ export function useDirectorCrew(params: {
         shots: targetShots,
         elements: projectElements,
         presets,
-        worldLock,
+        worldLock: latestWorldLock(),
         videoModelId: chosenModel,
         aspectRatio,
         updateShot,
@@ -276,6 +380,7 @@ export function useDirectorCrew(params: {
       );
     } finally {
       abortRef.current = null;
+      runningRef.current = false;
       setCrewStage("idle");
     }
   }
@@ -304,9 +409,17 @@ export function useDirectorCrew(params: {
     if (gate.kind === "image") {
       setImageModelId(opt.modelId);
       setImageConfirmed(true);
-      if (gate.pendingRun?.type === "elements") void runElementsBatch(opt.modelId);
-      else if (gate.pendingRun?.type === "keyframes") {
-        void runKeyframesBatch(opt.modelId, gate.pendingRun.shotIds);
+      if (gate.pendingRun?.type === "elements") {
+        void runElementsBatch(opt.modelId);
+      } else if (gate.pendingRun?.type === "keyframes") {
+        const shotIds = gate.pendingRun.shotIds;
+        void (async () => {
+          if (!shotIds && latestMissingElements().length > 0) {
+            const ok = await runElementsBatch(opt.modelId);
+            if (!ok) return;
+          }
+          await runKeyframesBatch(opt.modelId, shotIds);
+        })();
       }
     } else {
       setVideoModelId(opt.modelId);
@@ -337,6 +450,7 @@ export function useDirectorCrew(params: {
     setProgress,
     stopCrew: () => abortRef.current?.abort(),
     runVoiceBatch,
+    runProductionKickoff,
     requestGatedRun,
     confirmPermission,
   };
