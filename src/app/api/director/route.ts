@@ -12,6 +12,10 @@ import {
   commentMentionsDuration,
   compileLockedStyleDirective,
 } from "@/generation/creative-types";
+import {
+  URLAACH_SAFETY_POLICY_EN,
+  checkPreFlightSafety,
+} from "@/generation/safety-policy";
 import { resolveOpenRouterAuth } from "@/generation/server-auth";
 import type { ElementKind } from "@/generation/stores/elements";
 
@@ -274,7 +278,7 @@ async function callDirectorLlm(params: {
     baseUrl: params.baseUrl,
     apiKey: params.apiKey,
     requestedModelId: params.model,
-    staticSystemPrompt: params.systemPrompt,
+    staticSystemPrompt: `${params.systemPrompt}\n\n${URLAACH_SAFETY_POLICY_EN}`,
     turns: [{ role: "user", content: params.userMessage }],
     temperature: params.repairHint ? 0.25 : 0.45,
     maxTokens: params.maxTokens,
@@ -390,6 +394,17 @@ export async function POST(request: Request): Promise<NextResponse> {
         );
       }
 
+      const lastUserTurn = [...turns].reverse().find((m) => m.role === "user")?.content ?? "";
+      const coworkSafety = checkPreFlightSafety(lastUserTurn);
+      if (coworkSafety.blocked) {
+        return NextResponse.json({
+          phase: "conversation",
+          replyMn: coworkSafety.messageMn,
+          replyEn: coworkSafety.messageEn,
+          planProposal: null,
+        });
+      }
+
       const targetDur = Math.max(15, Math.min(600, Number(body.targetDuration) || 60));
       const verbatimLockedStyle = resolveVerbatimLockedStyle(body);
       const hasUserStyleLock = Boolean(body.lockedStyle?.lockedByUser && verbatimLockedStyle);
@@ -405,6 +420,8 @@ Your core rule is: Conversation -> Plan -> Execution -> Deliver.
 You are NEVER a bossy director who jumps straight into generating videos without talking first. You are a warm, attentive, respectful creative partner who works strictly under the user's permission.
 
 ${USER_CREATIVE_LOCK_RULE}
+
+${URLAACH_SAFETY_POLICY_EN}
 
 How to behave in each phase:
 1. CONVERSATION ("phase": "conversation"):

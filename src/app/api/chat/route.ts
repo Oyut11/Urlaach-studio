@@ -11,6 +11,11 @@ import {
   CREATIVE_STYLE_AGNOSTIC_DOCTRINE_EN,
   CREATIVE_STYLE_AGNOSTIC_DOCTRINE_MN,
 } from "@/generation/catalog/creative-doctrine";
+import {
+  URLAACH_SAFETY_POLICY_EN,
+  URLAACH_SAFETY_POLICY_MN,
+  checkPreFlightSafety,
+} from "@/generation/safety-policy";
 import type { ContentFormat } from "@/generation/stores/projects";
 import { resolveOpenRouterAuth } from "@/generation/server-auth";
 
@@ -45,7 +50,9 @@ const STATIC_ASSISTANT_PROMPT_MN = `Та бол "Урлаач Студи"-ийн
   Эхлээд аль зургийн загвар ашиглахыг асуугаад хариуныхаа төгсгөлд ганц тэмдэглэгээ нэм:
   [[MODEL_PROPOSAL:{"kind":"image","promptDraft":"Тодорхой дүрслэлийн бичвэр","reasonMn":"Товч, ойлгомжтой монгол тайлбар"}]]
 
-${CREATIVE_STYLE_AGNOSTIC_DOCTRINE_MN}`;
+${CREATIVE_STYLE_AGNOSTIC_DOCTRINE_MN}
+
+${URLAACH_SAFETY_POLICY_MN}`;
 
 const STATIC_ASSISTANT_PROMPT_EN = `You are the Creative Assistant inside Urlaach Studio's Chat Mode. You are SEPARATE from Director Mode.
 - Understand the user's real intention deeply in both English and Mongolian, and distinguish QUESTIONS from EXECUTION INTENT:
@@ -55,7 +62,9 @@ const STATIC_ASSISTANT_PROMPT_EN = `You are the Creative Assistant inside Urlaac
   3. Explicit Decision to Generate an Image / Poster: Ask permission for which image model to apply first and append:
      [[MODEL_PROPOSAL:{"kind":"image","promptDraft":"Clean cinematic English prompt","reasonEn":"Short plain-language reason"}]]
 
-${CREATIVE_STYLE_AGNOSTIC_DOCTRINE_EN}`;
+${CREATIVE_STYLE_AGNOSTIC_DOCTRINE_EN}
+
+${URLAACH_SAFETY_POLICY_EN}`;
 
 type HandoffPayload = {
   reasonMn: string;
@@ -234,6 +243,18 @@ export async function POST(request: Request): Promise<NextResponse> {
     const isEn = body.locale === "en";
     const lastUserText =
       [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
+
+    const safetyCheck = checkPreFlightSafety(lastUserText);
+    if (safetyCheck.blocked) {
+      return NextResponse.json({
+        reply: isEn ? safetyCheck.messageEn : safetyCheck.messageMn,
+        model: "urlaach-safety",
+        requestedModel: requestedModelId,
+        fallbackUsed: false,
+        modelProposal: null,
+        directorHandoff: null,
+      });
+    }
 
     const dynamicParts = [
       body.projectContext ? `Төслийн мэдээлэл: ${body.projectContext}` : "",

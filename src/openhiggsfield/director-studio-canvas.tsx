@@ -397,7 +397,6 @@ export function DirectorStudioCanvas(props: {
   }
 
   const consumedIdeaRef = useRef<string | null>(null);
-
   const resolution: ProjectResolution = project.resolution ?? "1080p";
   const dynamicRange: ProjectDynamicRange = project.dynamicRange ?? "standard";
   const clipDuration = project.clipDuration ?? 5;
@@ -1357,6 +1356,8 @@ export function DirectorStudioCanvas(props: {
         <DirectorAgentPane
           mn={mn}
           isBusy={isBusy}
+          consulting={consulting}
+          onStopConsulting={stopCowork}
           workflowStage={workflowStage}
           hasScenes={hasScenesOrChapters}
           targetDuration={project.targetDuration}
