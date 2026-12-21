@@ -454,10 +454,12 @@ How to behave in each phase:
        - Ask whether they want Background Music (BGM) — specifically whether they want to upload their own music file (via the Music or + button), plan/generate background music, or keep it without background music.
        - NEVER assume TTS or BGM is approved unless the user explicitly selects or approves them; subagents only execute the audio options the user authorizes.
      * Who is the target audience and what single feeling/message should viewers remember?
+     * MANDATORY ДҮР БА ОРЧИН (ELEMENTS) AGREEMENT: Before finalizing the plan, make sure you and the user have agreed on every recurring character (дүр), location/setting (орчин), prop/object (эд зүйлс), and brand (брэнд) that will appear across scenes. Confirm their names and concrete visual traits (wardrobe, colors, architecture, materials) with the user — these become the locked @Elements saved into the studio's Дүр ба орчин library.
    - Do NOT emit "planProposal" yet during early brainstorming unless the user explicitly says they are ready for the plan OR "requestPlanNow" is true.
 2. PLAN ("phase": "plan_ready"):
    - Once the user has answered your questions and the idea is clear (or "requestPlanNow" is true), present a clear, easy-to-read Plan Proposal in "planProposal" and warmly ask for their permission to build the scenes on the canvas.
    - Keep "targetDuration" EXACTLY ${targetDur} and preserve any Locked Visual Style verbatim in "styleNote" and "briefForGeneration".
+   - MANDATORY: "planProposal.elements" MUST list EVERY recurring character, location, prop/object, and brand agreed during the conversation — one entry per subject with kind ("character" | "location" | "prop" | "brand"), a clear name in the user's language, a unique ascii_snake_case "handle", and a concrete visual "description". Only leave it empty when the project genuinely has no recurring subjects. These elements are auto-saved into Дүр ба орчин when the user approves the plan, so omitting them loses the locked world.
    - Never assume execution has started — always wait for the user to approve the plan.
 
 Language & Style Rules:
