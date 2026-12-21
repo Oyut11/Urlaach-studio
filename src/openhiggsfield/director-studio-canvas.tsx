@@ -36,6 +36,7 @@ import { uploadMedia, type UploadScanPhase } from "@/generation/upload";
 import { useLocale } from "@/i18n";
 
 import { DirectorAgentPane } from "./director/director-agent-pane";
+import { DirectorOptionsBar } from "./director/director-options-bar";
 import {
   VISUAL_ELEMENT_KINDS,
   buildShotRevisionPatch,
@@ -1101,6 +1102,53 @@ export function DirectorStudioCanvas(props: {
           </div>
         </header>
 
+        <DirectorOptionsBar
+          mn={mn}
+          isBusy={isBusy}
+          targetDuration={project.targetDuration}
+          onTargetDurationChange={(sec) => updateActiveProject({ targetDuration: sec })}
+          resolution={resolution}
+          dynamicRange={dynamicRange}
+          clipDuration={clipDuration}
+          aspectRatio={project.aspectRatio || "16:9"}
+          videoModelId={crew.videoModelId}
+          onResolutionChange={(res: ProjectResolution) => updateActiveProject({ resolution: res })}
+          onDynamicRangeChange={(dr: ProjectDynamicRange) =>
+            updateActiveProject({ dynamicRange: dr })
+          }
+          onClipDurationChange={(sec: number) => {
+            updateActiveProject({ clipDuration: sec });
+            if (selectedShot && !selectedShot.videoUrl) {
+              updateShot(project.id, selectedShot.id, { duration: sec });
+            } else {
+              for (const sh of visibleShots) {
+                if (!sh.videoUrl && !sh.voiceAudioUrl) {
+                  updateShot(project.id, sh.id, { duration: sec });
+                }
+              }
+            }
+          }}
+          onAspectRatioChange={(ratio: ProjectAspectRatio) =>
+            updateActiveProject({ aspectRatio: ratio })
+          }
+          onSwitchVideoModel={(modelId: string) => crew.selectVideoModel(modelId)}
+          lockedStyle={project.lockedStyle}
+          onClearLockedStyle={() => {
+            updateActiveProject({ lockedStyle: undefined });
+            setWorldLock(project.id, { ...worldLock, styleNote: "" });
+          }}
+          imageModelLabel={crew.imageModelLabel}
+          videoModelLabel={crew.videoModelLabel}
+          imageConfirmed={crew.imageConfirmed}
+          videoConfirmed={crew.videoConfirmed}
+          permissionGate={crew.permissionGate}
+          activeProposal={crew.activeProposal}
+          onOpenPermission={crew.setPermissionGate}
+          onConfirmPermission={crew.confirmPermission}
+          visibleShots={visibleShots}
+          missingElementCount={missingVisualElements.length}
+        />
+
         {isChapterMode && (
           <div className="ds-chapter-strip">
             <button
@@ -1360,38 +1408,6 @@ export function DirectorStudioCanvas(props: {
           onStopConsulting={stopCowork}
           workflowStage={workflowStage}
           hasScenes={hasScenesOrChapters}
-          targetDuration={project.targetDuration}
-          onTargetDurationChange={(sec) => updateActiveProject({ targetDuration: sec })}
-          resolution={resolution}
-          dynamicRange={dynamicRange}
-          clipDuration={clipDuration}
-          aspectRatio={project.aspectRatio || "16:9"}
-          videoModelId={crew.videoModelId}
-          onResolutionChange={(res: ProjectResolution) => updateActiveProject({ resolution: res })}
-          onDynamicRangeChange={(dr: ProjectDynamicRange) =>
-            updateActiveProject({ dynamicRange: dr })
-          }
-          onClipDurationChange={(sec: number) => {
-            updateActiveProject({ clipDuration: sec });
-            if (selectedShot && !selectedShot.videoUrl) {
-              updateShot(project.id, selectedShot.id, { duration: sec });
-            } else {
-              for (const sh of visibleShots) {
-                if (!sh.videoUrl && !sh.voiceAudioUrl) {
-                  updateShot(project.id, sh.id, { duration: sec });
-                }
-              }
-            }
-          }}
-          onAspectRatioChange={(ratio: ProjectAspectRatio) =>
-            updateActiveProject({ aspectRatio: ratio })
-          }
-          onSwitchVideoModel={(modelId: string) => crew.selectVideoModel(modelId)}
-          lockedStyle={project.lockedStyle}
-          onClearLockedStyle={() => {
-            updateActiveProject({ lockedStyle: undefined });
-            setWorldLock(project.id, { ...worldLock, styleNote: "" });
-          }}
           onRequestPlanNow={() =>
             void sendCoworkTurn({
               userText: mn
@@ -1411,16 +1427,7 @@ export function DirectorStudioCanvas(props: {
             if (consulting) stopCowork();
             else crew.stopCrew();
           }}
-          imageModelLabel={crew.imageModelLabel}
-          videoModelLabel={crew.videoModelLabel}
-          imageConfirmed={crew.imageConfirmed}
-          videoConfirmed={crew.videoConfirmed}
-          permissionGate={crew.permissionGate}
-          activeProposal={crew.activeProposal}
-          onOpenPermission={crew.setPermissionGate}
-          onConfirmPermission={crew.confirmPermission}
           visibleShots={visibleShots}
-          missingElementCount={missingVisualElements.length}
           stats={stats}
           onRunVoice={() => void crew.runVoiceBatch(stats.pendingVoice)}
           onRunKeyframes={() => crew.requestGatedRun("image", { type: "keyframes" })}
