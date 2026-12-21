@@ -259,7 +259,7 @@ export function buildGroundedModelProposal(params: {
       bestForMn: m.descMn,
       bestForEn: m.descEn,
       resolution: "48kHz WAV",
-      estCostUsd: m.provider === "elevenlabs" ? 0.04 : m.id.includes("lite") ? 0.008 : 0.015,
+      estCostUsd: m.estCostPerLineUsd,
       recommended: m.recommended,
       ttsProvider: m.provider,
       ttsModel: m.id,

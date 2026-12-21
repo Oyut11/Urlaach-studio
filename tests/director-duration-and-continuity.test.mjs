@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { DEFAULT_TTS_MODEL_ID, TTS_MODELS, getTTSModel } from "../src/audio/tts-models.ts";
-import { fitShotDurationsToBudget } from "../src/generation/creative-types.ts";
+import {
+  fitShotDurationsToBudget,
+  resolveKeyframeContinuityRefs,
+} from "../src/generation/creative-types.ts";
 
 test("fitShotDurationsToBudget caps inflated 22s shot list to exact 15s budget", () => {
   const inflated = [
@@ -92,4 +95,54 @@ test("Canonical TTS_MODELS catalog exposes all 8 developer-selected TTS models",
 
   const fallback = getTTSModel("nonexistent-model");
   assert.equal(fallback.id, DEFAULT_TTS_MODEL_ID);
+  assert.ok(TTS_MODELS.every((m) => typeof m.estCostPerLineUsd === "number" && m.estCostPerLineUsd > 0));
+});
+
+test("resolveKeyframeContinuityRefs preserves true predecessor on partial resume and targeted re-render", () => {
+  // 1. Partial resume: shots 1 & 2 already rendered, shot 3 pending -> gets Shot 1 (anchor) + Shot 2 (true predecessor)
+  const partialResumeShots = [
+    { id: "s1", keyframeUrl: "/api/media/outputs/s1.png" },
+    { id: "s2", keyframeUrl: "/api/media/outputs/s2.png" },
+    { id: "s3" },
+    { id: "s4" },
+  ];
+  const s3Refs = resolveKeyframeContinuityRefs({
+    allShots: partialResumeShots,
+    targetShotId: "s3",
+  });
+  assert.equal(s3Refs.anchorFrameUrl, "/api/media/outputs/s1.png");
+  assert.equal(s3Refs.prevShotFrameUrl, "/api/media/outputs/s2.png");
+  assert.deepEqual(s3Refs.refs, ["/api/media/outputs/s1.png", "/api/media/outputs/s2.png"]);
+  assert.equal(s3Refs.isAnchorOrigin, false);
+
+  // 2. Targeted single-shot re-render of Shot 3 (its own keyframeUrl cleared) -> still gets Shot 1 + Shot 2
+  const rerenderS3 = resolveKeyframeContinuityRefs({
+    allShots: [
+      { id: "s1", keyframeUrl: "/api/media/outputs/s1.png" },
+      { id: "s2", keyframeUrl: "/api/media/outputs/s2.png" },
+      { id: "s3", keyframeUrl: undefined },
+    ],
+    targetShotId: "s3",
+  });
+  assert.deepEqual(rerenderS3.refs, ["/api/media/outputs/s1.png", "/api/media/outputs/s2.png"]);
+  assert.equal(rerenderS3.isAnchorOrigin, false);
+
+  // 3. Targeted re-render of Shot 1 when Shot 2 already exists -> matches Shot 2 to prevent world drift
+  const rerenderS1 = resolveKeyframeContinuityRefs({
+    allShots: [
+      { id: "s1", keyframeUrl: undefined },
+      { id: "s2", keyframeUrl: "/api/media/outputs/s2.png" },
+    ],
+    targetShotId: "s1",
+  });
+  assert.deepEqual(rerenderS1.refs, ["/api/media/outputs/s2.png"]);
+  assert.equal(rerenderS1.isAnchorOrigin, false);
+
+  // 4. Fresh Shot 1 in a brand-new project -> origin anchor with no refs
+  const freshS1 = resolveKeyframeContinuityRefs({
+    allShots: [{ id: "s1" }, { id: "s2" }, { id: "s3" }],
+    targetShotId: "s1",
+  });
+  assert.deepEqual(freshS1.refs, []);
+  assert.equal(freshS1.isAnchorOrigin, true);
 });

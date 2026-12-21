@@ -322,10 +322,16 @@ export function useDirectorCrew(params: {
         .elements.filter(
           (el) => !el.projectId || el.projectId === projectId || worldSet.has(el.id),
         );
+      const allOrderedLatest = useStoryboard.getState().shotsByProject[projectId] ?? orderedAllShots;
+      const clearedIdSet = new Set(shotIds ?? []);
+      const allProjectShotsForContinuity = allOrderedLatest.map((s) =>
+        clearedIdSet.has(s.id) ? { ...s, keyframeUrl: undefined } : s,
+      );
       const res = await runBatchKeyframesCrew({
         projectId,
         chapter: makeSyntheticChapter(targetShots[0]),
         shots: targetShots,
+        allProjectShots: allProjectShotsForContinuity,
         elements: freshElements.length > 0 ? freshElements : projectElements,
         presets,
         worldLock: freshLock,
@@ -352,11 +358,43 @@ export function useDirectorCrew(params: {
   }
 
   /**
+   * Shared handoff into Reference Sheets + Keyframes (used by production kickoff,
+   * post-TTS approval, and Skip-TTS so the elements -> keyframes tail lives in one place).
+   */
+  async function proceedToKeyframes(
+    shotsOverride?: readonly StoryboardShot[],
+    notifyWhenGated = false,
+  ) {
+    const currentShots = shotsOverride ?? latestProjectShots();
+    const keyframePending = currentShots.filter((s) => !s.keyframeUrl).length;
+    if (keyframePending === 0) return;
+
+    if (imageConfirmedRef.current) {
+      const missingEls = latestMissingElements();
+      if (missingEls.length > 0) {
+        const elOk = await runElementsBatch(imageModelIdRef.current);
+        if (!elOk) return;
+      }
+      await runKeyframesBatch(imageModelIdRef.current, undefined, currentShots);
+    } else {
+      setPermissionGate({ kind: "image", pendingRun: { type: "keyframes" } });
+      if (notifyWhenGated) {
+        pushFeed(
+          "agent",
+          mn
+            ? `${currentShots.length} үзэгдэл самбарт бэлэн боллоо. Дээрх "Зургийн загвар зөвшөөрөх" хэсгээс загвараа сонгомогц Гол зургийн дэд агент шууд зураг үүсгэж эхэлнэ.`
+            : `${currentShots.length} scenes are ready on the canvas. Select and approve an image model above to launch the Keyframe subagent immediately.`,
+        );
+      }
+    }
+  }
+
+  /**
    * Permission-first post-plan execution kickoff:
    * 1. NEVER auto-runs TTS voiceover without explicit user approval/selection.
    *    - If the user has already approved a TTS model, runs Voice Crew with that exact model.
    *    - If shots have narration text and the user has NOT yet decided on TTS, opens the inline
-   *      TTS Model permission gate (offering GPT Audio Mini, ElevenLabs v4, or Skip TTS) and
+   *      TTS Model permission gate (offering all 8 studio TTS models or Skip TTS) and
    *      advises the user on both TTS and Background Music options.
    * 2. Only proceeds to Reference Sheets + Keyframes after the user's audio choice (or if no
    *    narration is pending) and an approved image model.
@@ -384,27 +422,8 @@ export function useDirectorCrew(params: {
       }
     }
 
-    // Read fresh store shots after voice duration-fitting
     const postVoiceShots = useStoryboard.getState().shotsByProject[projectId] ?? freshShots;
-    const keyframePending = postVoiceShots.filter((s) => !s.keyframeUrl).length;
-    if (keyframePending === 0) return;
-
-    if (imageConfirmedRef.current) {
-      const missingEls = latestMissingElements();
-      if (missingEls.length > 0) {
-        const elOk = await runElementsBatch(imageModelIdRef.current);
-        if (!elOk) return;
-      }
-      await runKeyframesBatch(imageModelIdRef.current, undefined, postVoiceShots);
-    } else {
-      setPermissionGate({ kind: "image", pendingRun: { type: "keyframes" } });
-      pushFeed(
-        "agent",
-        mn
-          ? `${postVoiceShots.length} үзэгдэл самбарт бэлэн боллоо. Дээрх "Зургийн загвар зөвшөөрөх" хэсгээс загвараа сонгомогц Гол зургийн дэд агент шууд зураг үүсгэж эхэлнэ.`
-          : `${postVoiceShots.length} scenes are ready on the canvas. Select and approve an image model above to launch the Keyframe subagent immediately.`,
-      );
-    }
+    await proceedToKeyframes(postVoiceShots, true);
   }
 
   async function runVideosBatch(chosenModel = videoModelId, shotIds?: string[]) {
@@ -497,17 +516,7 @@ export function useDirectorCrew(params: {
         void (async () => {
           const ok = await runVoiceBatch(undefined, undefined, opt.modelId);
           if (!ok) return;
-          const postVoiceShots = latestProjectShots();
-          const keyframePending = postVoiceShots.filter((s) => !s.keyframeUrl).length;
-          if (keyframePending > 0 && !imageConfirmedRef.current) {
-            setPermissionGate({ kind: "image", pendingRun: { type: "keyframes" } });
-          } else if (keyframePending > 0 && imageConfirmedRef.current) {
-            if (latestMissingElements().length > 0) {
-              const elOk = await runElementsBatch(imageModelIdRef.current);
-              if (!elOk) return;
-            }
-            await runKeyframesBatch(imageModelIdRef.current, undefined, postVoiceShots);
-          }
+          await proceedToKeyframes(latestProjectShots(), false);
         })();
       }
     } else if (gate.kind === "image") {
@@ -548,21 +557,7 @@ export function useDirectorCrew(params: {
         : "Understood — continuing without AI voiceover (TTS). You can enable TTS anytime from the Studio Options bar.",
     );
     if (gate?.pendingRun?.type === "voice") {
-      const currentShots = latestProjectShots();
-      const keyframePending = currentShots.filter((s) => !s.keyframeUrl).length;
-      if (keyframePending > 0) {
-        if (imageConfirmedRef.current) {
-          void (async () => {
-            if (latestMissingElements().length > 0) {
-              const elOk = await runElementsBatch(imageModelIdRef.current);
-              if (!elOk) return;
-            }
-            await runKeyframesBatch(imageModelIdRef.current, undefined, currentShots);
-          })();
-        } else {
-          setPermissionGate({ kind: "image", pendingRun: { type: "keyframes" } });
-        }
-      }
+      void proceedToKeyframes(latestProjectShots(), false);
     }
   }
 

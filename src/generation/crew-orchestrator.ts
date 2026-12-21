@@ -13,9 +13,12 @@ import { compileCinemaPrompt, resolveScopedElements, type CinemaPresets } from "
 import type { StudioElement } from "./stores/elements";
 import {
   compileLockedStyleDirective,
-  type LockedVisualStyle,
-  type ProjectDynamicRange,
-  type ProjectResolution,
+  resolveKeyframeContinuityRefs,
+} from "./creative-types";
+import type {
+  LockedVisualStyle,
+  ProjectDynamicRange,
+  ProjectResolution,
 } from "./stores/projects";
 import type { StoryboardShot } from "./stores/storyboard";
 
@@ -587,6 +590,8 @@ export async function runBatchKeyframesCrew(params: {
   projectId: string;
   chapter: ProjectChapter;
   shots: readonly StoryboardShot[];
+  /** Full ordered project shot list so targeted re-renders and partial resumes always resolve the true anchor & predecessor frames. */
+  allProjectShots?: readonly StoryboardShot[];
   elements: StudioElement[];
   presets: CinemaPresets;
   worldLock?: ProjectWorldLock;
@@ -630,17 +635,17 @@ export async function runBatchKeyframesCrew(params: {
     .flatMap((el) => [el.imageUrl, ...(el.referenceImages ?? [])])
     .filter((u): u is string => Boolean(u));
 
-  // Visual continuity anchors: Shot 1 establishes the cast, wardrobe, objects, and world;
-  // every subsequent shot receives the anchor frame + immediately preceding frame as references
-  // so characters, faces, hats, garments, animals, and backgrounds NEVER drift scene-to-scene.
-  let anchorFrameUrl: string | undefined =
-    params.shots.find((s) => Boolean(s.keyframeUrl))?.keyframeUrl ||
-    params.prevChapterLastFrameUrl ||
-    undefined;
-  let prevShotFrameUrl: string | undefined = anchorFrameUrl;
+  const fullOrderedShots =
+    params.allProjectShots && params.allProjectShots.length > 0
+      ? params.allProjectShots
+      : params.shots;
+  const effectiveFirstShotId = fullOrderedShots[0]?.id ?? firstShotId;
 
-  // Run sequentially (concurrency = 1) when chaining multi-shot visual continuity
-  const effectiveConcurrency = params.concurrency ?? 1;
+  // Track frames generated during this run so sequential shots immediately see newly rendered predecessors
+  const generatedByShotId = new Map<string, string>();
+
+  // Clamp concurrency to 1 whenever chaining multiple shots so sequential reference chaining never races
+  const effectiveConcurrency = pending.length > 1 ? 1 : (params.concurrency ?? 1);
 
   await runWithConcurrency(pending, effectiveConcurrency, params.signal, async (shot) => {
     if (params.signal?.aborted) return;
@@ -668,7 +673,11 @@ export async function runBatchKeyframesCrew(params: {
       for (const u of referencedImages) pushUniqueRef(u);
 
       // 2. Cross-chapter continuity frame for Shot 1
-      if (shot.id === firstShotId && params.chapter.continuityFromPrev && params.prevChapterLastFrameUrl) {
+      if (
+        shot.id === effectiveFirstShotId &&
+        params.chapter.continuityFromPrev &&
+        params.prevChapterLastFrameUrl
+      ) {
         pushUniqueRef(params.prevChapterLastFrameUrl);
       }
 
@@ -677,13 +686,17 @@ export async function runBatchKeyframesCrew(params: {
         for (const u of lockedFallbackRefs.slice(0, 2)) pushUniqueRef(u);
       }
 
-      // 4. Cross-shot anchor & previous-shot visual continuity chaining
-      const chainedRefsAttached = Boolean(anchorFrameUrl || prevShotFrameUrl);
-      if (anchorFrameUrl) pushUniqueRef(anchorFrameUrl);
-      if (prevShotFrameUrl) pushUniqueRef(prevShotFrameUrl);
+      // 4. Cross-shot anchor & true immediately-preceding shot continuity chaining
+      const continuity = resolveKeyframeContinuityRefs({
+        allShots: fullOrderedShots,
+        targetShotId: shot.id,
+        generatedByShotId,
+        prevChapterLastFrameUrl: params.prevChapterLastFrameUrl,
+      });
+      for (const u of continuity.refs) pushUniqueRef(u);
 
       const continuityClause =
-        chainedRefsAttached && shot.id !== firstShotId
+        continuity.refs.length > 0 && !continuity.isAnchorOrigin
           ? "STRICT VISUAL CONTINUITY WITH REFERENCE IMAGE(S): Preserve the exact same character faces, hairstyles, headwear/hats, clothing garments, colors, animals/objects, and world lighting from the reference frame(s). Only change camera angle, framing, pose, and action for this scene."
           : "";
 
@@ -717,10 +730,7 @@ export async function runBatchKeyframesCrew(params: {
       }
 
       const generatedUrl = status.images[0].url;
-      if (!anchorFrameUrl) {
-        anchorFrameUrl = generatedUrl;
-      }
-      prevShotFrameUrl = generatedUrl;
+      generatedByShotId.set(shot.id, generatedUrl);
 
       // Stage 2 Core Images always arrive unapproved so the user inspects before Stage 3 Video
       params.updateShot(params.projectId, shot.id, {

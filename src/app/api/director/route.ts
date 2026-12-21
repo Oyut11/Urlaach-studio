@@ -953,6 +953,7 @@ Strict rules:
         .join("\n\n");
 
       let shots: DirectorShot[] = [];
+      let trimmedShotCount = 0;
       let lastMeta: { model: string; usage?: unknown; fallbackUsed?: boolean } = { model: llmModel };
       for (let attempt = 0; attempt < 2; attempt++) {
         const result = await callDirectorLlm({
@@ -977,6 +978,7 @@ Strict rules:
           const norm = normalizeShots(candidate.shots, locale);
           if (norm.length > 0) {
             shots = fitShotDurationsToBudget(norm, chDuration, { minShotSec: 3 });
+            trimmedShotCount = Math.max(0, norm.length - shots.length);
             break;
           }
         }
@@ -992,6 +994,7 @@ Strict rules:
       return NextResponse.json({
         mode: "chapter_shots",
         shots,
+        ...(trimmedShotCount > 0 ? { trimmedShotCount } : {}),
         model: lastMeta.model,
         usage: lastMeta.usage,
         fallbackUsed: lastMeta.fallbackUsed,
@@ -1058,6 +1061,7 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
     ].join("\n\n");
 
     let shots: DirectorShot[] = [];
+    let trimmedShotCount = 0;
     let suggestedElements: SuggestedElement[] = [];
     let lastMeta: { model: string; usage?: unknown; fallbackUsed?: boolean } = { model: llmModel };
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -1083,6 +1087,7 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
         const norm = normalizeShots(candidate.shots, locale);
         if (norm.length > 0) {
           shots = fitShotDurationsToBudget(norm, targetDuration, { minShotSec: 3 });
+          trimmedShotCount = Math.max(0, norm.length - shots.length);
           suggestedElements = normalizeOutline(candidate, 1, targetDuration, locale).suggestedElements;
           break;
         }
@@ -1093,6 +1098,7 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
       mode: "shots",
       shots,
       suggestedElements,
+      ...(trimmedShotCount > 0 ? { trimmedShotCount } : {}),
       model: lastMeta.model,
       usage: lastMeta.usage,
       fallbackUsed: lastMeta.fallbackUsed,

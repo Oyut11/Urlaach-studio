@@ -1361,6 +1361,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             description?: string;
             voiceActorId?: string;
           }>;
+          trimmedShotCount?: number;
         } | null;
 
         // Persist recurring @Elements (cast, wardrobe, objects, setting) for short videos too
@@ -1420,6 +1421,14 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                 },
               ];
         setShots(project.id, mapped);
+        if (typeof data?.trimmedShotCount === "number" && data.trimmedShotCount > 0) {
+          setNotice(
+            locale === "en"
+              ? `${data.trimmedShotCount} excess scene(s) trimmed to strictly fit your ${targetDur}s budget.`
+              : `Таны сонгосон ${targetDur}с хугацаанд багтаахын тулд илүү ${data.trimmedShotCount} үзэгдлийг хаслаа.`,
+          );
+          setTimeout(() => setNotice(null), 6000);
+        }
         if (!options?.stayInDirector) setSection("canvas");
       } catch (caught) {
         if (targetDur >= 120) {
