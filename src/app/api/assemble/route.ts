@@ -44,14 +44,30 @@ export async function POST(request: Request): Promise<NextResponse> {
       chapterId?: string;
       videoUrls?: string[];
       chapterVideoUrls?: string[];
-      shots?: Array<{ videoUrl: string; subtitle?: string; voiceAudioUrl?: string }>;
+      shots?: Array<{
+        videoUrl: string;
+        subtitle?: string;
+        voiceAudioUrl?: string;
+        voiceActorId?: string;
+        duration?: number;
+      }>;
       voiceoverUrl?: string;
       bgmUrl?: string;
       transition?: MasterTransition;
       transitionDurationSec?: number;
       targetLufs?: number;
+      targetDuration?: number;
       aspectRatio?: string;
+      resolution?: "720p" | "1080p" | "4K";
+      dynamicRange?: "standard" | "hdr" | "dolby_vision";
     };
+
+    const resolution =
+      body.resolution === "720p" || body.resolution === "4K" ? body.resolution : "1080p";
+    const dynamicRange =
+      body.dynamicRange === "hdr" || body.dynamicRange === "dolby_vision"
+        ? body.dynamicRange
+        : "standard";
 
     const mode: AssembleMode =
       body.mode === "chapter" || body.mode === "master_stitch" ? body.mode : "shots";
@@ -67,7 +83,14 @@ export async function POST(request: Request): Promise<NextResponse> {
 
     const pythonBin = process.env.URLAACH_PYTHON?.trim() || "python";
 
-    const execAssembler = async (timeoutMs: number): Promise<{ duration: number | null; metadataClean: boolean }> => {
+    const execAssembler = async (
+      timeoutMs: number,
+    ): Promise<{
+      duration: number | null;
+      metadataClean: boolean;
+      audioReport?: unknown;
+      warnings?: string[];
+    }> => {
       let stdout = "";
       try {
         const res = await execFileAsync(pythonBin, [scriptPath, specPath], {
@@ -81,15 +104,24 @@ export async function POST(request: Request): Promise<NextResponse> {
         throw new Error(detail.slice(-800));
       }
       const trimmed = stdout.trim();
-      let result: { duration?: unknown; metadataClean?: unknown };
+      let result: {
+        duration?: unknown;
+        metadataClean?: unknown;
+        audioReport?: unknown;
+        warnings?: unknown;
+      };
       try {
-        result = JSON.parse(trimmed || "{}") as { duration?: unknown; metadataClean?: unknown };
+        result = JSON.parse(trimmed || "{}") as typeof result;
       } catch {
         throw new Error(`Invalid assembler output: ${trimmed.slice(0, 300) || "(empty)"}`);
       }
       return {
         duration: typeof result.duration === "number" ? result.duration : null,
         metadataClean: result.metadataClean === true,
+        audioReport: result.audioReport,
+        warnings: Array.isArray(result.warnings)
+          ? result.warnings.filter((w): w is string => typeof w === "string")
+          : undefined,
       };
     };
 
@@ -129,6 +161,8 @@ export async function POST(request: Request): Promise<NextResponse> {
         bgmPath,
         targetLufs: clampLufs(body.targetLufs, -16.0),
         aspectRatio: body.aspectRatio || "16:9",
+        resolution,
+        dynamicRange,
         outPath,
       };
 
@@ -147,7 +181,13 @@ export async function POST(request: Request): Promise<NextResponse> {
         ? body.shots.filter((s) => typeof s.videoUrl === "string" && s.videoUrl.startsWith("/api/media/"))
         : (body.videoUrls ?? [])
             .filter((u): u is string => typeof u === "string" && u.startsWith("/api/media/"))
-            .map((videoUrl) => ({ videoUrl, subtitle: "", voiceAudioUrl: undefined }));
+            .map((videoUrl) => ({
+              videoUrl,
+              subtitle: "",
+              voiceAudioUrl: undefined as string | undefined,
+              voiceActorId: undefined as string | undefined,
+              duration: undefined as number | undefined,
+            }));
 
     if (rawShots.length === 0) {
       return NextResponse.json(
@@ -179,11 +219,28 @@ export async function POST(request: Request): Promise<NextResponse> {
           typeof s.voiceAudioUrl === "string" && s.voiceAudioUrl.startsWith("/api/media/")
             ? localFileFromMediaUrl(s.voiceAudioUrl)
             : null,
+        voiceActorId:
+          typeof s.voiceActorId === "string" && s.voiceActorId.trim()
+            ? s.voiceActorId.trim()
+            : null,
+        durationSec:
+          typeof s.duration === "number" && Number.isFinite(s.duration) && s.duration > 0
+            ? Math.min(30, s.duration)
+            : null,
       })),
       voiceoverPath,
       bgmPath,
       targetLufs: clampLufs(body.targetLufs, -14.0),
+      targetDurationSec:
+        typeof body.targetDuration === "number" &&
+        Number.isFinite(body.targetDuration) &&
+        body.targetDuration >= 4
+          ? Math.min(600, body.targetDuration)
+          : null,
       aspectRatio: body.aspectRatio || "9:16",
+      resolution,
+      dynamicRange,
+      ttsJobsDir: resolveSafeStoragePath(["jobs"]),
       outPath,
     };
 
@@ -194,6 +251,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       url: `/api/media/outputs/${outName}`,
       duration: result.duration,
       metadataClean: result.metadataClean,
+      audioReport: result.audioReport ?? null,
+      warnings: result.warnings ?? [],
     });
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : "Assembly failed";

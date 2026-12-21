@@ -39,6 +39,7 @@ type CategoryWorkflowCard = {
   seedPromptMn: string;
   seedPromptEn: string;
   accent: string;
+  image: string;
 };
 
 const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
@@ -57,7 +58,8 @@ const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
     targetSection: "canvas",
     seedPromptMn: "12 секундийн дулаан гэрэлтүүлэгтэй брэндийн богино сурталчилгаа найруулъя.",
     seedPromptEn: "Direct a 12-second warm-lit brand commercial.",
-    accent: "linear-gradient(135deg, #1b3a4b, #0f2027)",
+    accent: "linear-gradient(135deg, #3b1019, #0e0a0d)",
+    image: "/home-templates/ad-brand.jpg",
   },
   {
     id: "ad-social",
@@ -71,7 +73,8 @@ const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
     targetSection: "video",
     seedPromptMn: "Эхний хоёр секундэд анхаарал татах шинэ бүтээгдэхүүний босоо реклам.",
     seedPromptEn: "Vertical promo video with an instant 2-second hook.",
-    accent: "linear-gradient(135deg, #1f3d2b, #0e1c14)",
+    accent: "linear-gradient(135deg, #47121e, #120b0f)",
+    image: "/home-templates/ad-social.jpg",
   },
   {
     id: "ad-voice",
@@ -85,7 +88,8 @@ const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
     targetSection: "audio",
     seedPromptMn: "Өглөө бүрийг шинэ эрч хүчээр эхлүүлээрэй.",
     seedPromptEn: "Start every morning with fresh energy.",
-    accent: "linear-gradient(135deg, #3b2a4a, #17121f)",
+    accent: "linear-gradient(135deg, #2e1945, #0e0a14)",
+    image: "/home-templates/ad-voice.jpg",
   },
   {
     id: "ad-poster",
@@ -99,7 +103,8 @@ const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
     targetSection: "image",
     seedPromptMn: "Тансаг студийн гэрэлтүүлэгтэй брэндийн гол зураг, цэвэр зохиомж.",
     seedPromptEn: "Luxury studio-lit brand hero keyframe with clean composition.",
-    accent: "linear-gradient(135deg, #3c2f1d, #19140d)",
+    accent: "linear-gradient(135deg, #3f131d, #0f0a0c)",
+    image: "/home-templates/ad-poster.jpg",
   },
 
   // 2. Анимэ
@@ -117,7 +122,8 @@ const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
     targetSection: "canvas",
     seedPromptMn: "Нар жаргах Улаанбаатарын гудамжинд уулзаж буй хоёр залуугийн анимэ богино кино.",
     seedPromptEn: "Anime short film of two characters meeting at sunset.",
-    accent: "linear-gradient(135deg, #253459, #101628)",
+    accent: "linear-gradient(135deg, #35111b, #0d0a0e)",
+    image: "/home-templates/anime-short.jpg",
   },
   {
     id: "anime-char",
@@ -131,7 +137,8 @@ const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
     targetSection: "characters",
     seedPromptMn: "Анимэ хэв маягийн гол дүр, тод харц, дулаан палитр.",
     seedPromptEn: "Stylized anime lead character sheet.",
-    accent: "linear-gradient(135deg, #3f2447, #170e1c)",
+    accent: "linear-gradient(135deg, #36194a, #100a17)",
+    image: "/home-templates/anime-char.jpg",
   },
   {
     id: "anime-clip",
@@ -145,7 +152,8 @@ const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
     targetSection: "video",
     seedPromptMn: "Зөөлөн салхинд үс нь хийсэж гэрэл тусах анимэ хөдөлгөөнт хэсэг.",
     seedPromptEn: "Gentle wind and sunset light animation.",
-    accent: "linear-gradient(135deg, #1b3c46, #0d1d24)",
+    accent: "linear-gradient(135deg, #4a1420, #110a0d)",
+    image: "/home-templates/anime-clip.jpg",
   },
   {
     id: "anime-voice",
@@ -159,7 +167,8 @@ const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
     targetSection: "audio",
     seedPromptMn: "Чи энд ирнэ гэж би мэдэж байлаа.",
     seedPromptEn: "I knew you would come here.",
-    accent: "linear-gradient(135deg, #273b2f, #101a14)",
+    accent: "linear-gradient(135deg, #2c1018, #0c090c)",
+    image: "/home-templates/anime-voice.jpg",
   },
 
   // 3. Богино бичлэг
@@ -177,7 +186,8 @@ const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
     targetSection: "canvas",
     seedPromptMn: "10 секундийн босоо сошиал рийл, хурдан хэмнэлтэй, тод хадмалтай.",
     seedPromptEn: "10-second vertical social reel with crisp subtitles.",
-    accent: "linear-gradient(135deg, #1f3c33, #0e1c17)",
+    accent: "linear-gradient(135deg, #42121e, #100a0e)",
+    image: "/home-templates/short-reel.jpg",
   },
   {
     id: "short-microdrama",
@@ -191,7 +201,8 @@ const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
     targetSection: "canvas",
     seedPromptMn: "Оройн хотын гэрэлтэй гудамжинд өрнөх 15 секундийн микродрама анги.",
     seedPromptEn: "15-second vertical city night microdrama episode.",
-    accent: "linear-gradient(135deg, #3c222e, #180d12)",
+    accent: "linear-gradient(135deg, #4f1523, #130b0f)",
+    image: "/home-templates/short-microdrama.jpg",
   },
   {
     id: "short-ugc",
@@ -205,7 +216,8 @@ const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
     targetSection: "video",
     seedPromptMn: "Гар утсаар авсан мэт байгалийн гэрэлтэй дотно богино бичлэг.",
     seedPromptEn: "Natural daylight creator handheld clip.",
-    accent: "linear-gradient(135deg, #2d3849, #131822)",
+    accent: "linear-gradient(135deg, #24132b, #0c0910)",
+    image: "/home-templates/short-ugc.jpg",
   },
   {
     id: "short-film",
@@ -219,7 +231,8 @@ const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
     targetSection: "canvas",
     seedPromptMn: "Өглөөний манан дунд эхлэх уран сайхны богино кино.",
     seedPromptEn: "Cinematic short film opening in morning mist.",
-    accent: "linear-gradient(135deg, #262e3d, #0f1218)",
+    accent: "linear-gradient(135deg, #32101a, #0c0a0d)",
+    image: "/home-templates/short-film.jpg",
   },
 
   // 4. Бараа бүтээгдэхүүн бичлэг
@@ -237,7 +250,8 @@ const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
     targetSection: "video",
     seedPromptMn: "Бүтээгдэхүүнийг зөөлөн студийн гэрлээр тойрон харуулах ойрын дүрс.",
     seedPromptEn: "Smooth studio orbit product showcase close-up.",
-    accent: "linear-gradient(135deg, #1d3942, #0d191e)",
+    accent: "linear-gradient(135deg, #3e121e, #0e0a0d)",
+    image: "/home-templates/prod-hero.jpg",
   },
   {
     id: "prod-studio",
@@ -251,7 +265,8 @@ const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
     targetSection: "image",
     seedPromptMn: "Байгалийн сүүдэр, цэвэр дэвсгэртэй бүтээгдэхүүний студийн зураг.",
     seedPromptEn: "Clean editorial studio product shot with natural shadows.",
-    accent: "linear-gradient(135deg, #353024, #17150f)",
+    accent: "linear-gradient(135deg, #2e111a, #0d0a0d)",
+    image: "/home-templates/prod-studio.jpg",
   },
   {
     id: "prod-story",
@@ -265,7 +280,8 @@ const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
     targetSection: "canvas",
     seedPromptMn: "Өдөр тутмын хэрэглээ ба бодит үр дүнг харуулсан 3 үзэгдэлтэй барааны бичлэг.",
     seedPromptEn: "3-shot product demonstration video.",
-    accent: "linear-gradient(135deg, #1f392d, #0d1914)",
+    accent: "linear-gradient(135deg, #451320, #110a0e)",
+    image: "/home-templates/prod-story.jpg",
   },
   {
     id: "prod-brandkit",
@@ -279,7 +295,8 @@ const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
     targetSection: "characters",
     seedPromptMn: "Брэндийн үндсэн бүтээгдэхүүн ба савлагааны лавлах зураг.",
     seedPromptEn: "Core product packaging reference asset.",
-    accent: "linear-gradient(135deg, #2d2942, #14121f)",
+    accent: "linear-gradient(135deg, #2b1840, #0d0a14)",
+    image: "/home-templates/prod-brandkit.jpg",
   },
 
   // 5. Тайлбарт бичлэг
@@ -297,7 +314,8 @@ const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
     targetSection: "canvas",
     seedPromptMn: "Шинэ үйлчилгээг 3 энгийн алхмаар ойлгомжтой тайлбарлах 15 секундийн бичлэг.",
     seedPromptEn: "15-second 3-step service explainer video.",
-    accent: "linear-gradient(135deg, #1c364b, #0c1721)",
+    accent: "linear-gradient(135deg, #39111c, #0d0a0d)",
+    image: "/home-templates/exp-walkthrough.jpg",
   },
   {
     id: "exp-voice",
@@ -311,7 +329,8 @@ const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
     targetSection: "audio",
     seedPromptMn: "Энэ богино заавраар бид танд гурван энгийн алхмыг танилцуулъя.",
     seedPromptEn: "In this short walkthrough we will show three simple steps.",
-    accent: "linear-gradient(135deg, #233b35, #0e1a17)",
+    accent: "linear-gradient(135deg, #481320, #120a0e)",
+    image: "/home-templates/exp-voice.jpg",
   },
   {
     id: "exp-chat",
@@ -325,7 +344,8 @@ const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
     targetSection: "chat",
     seedPromptMn: "Манай үйлчилгээний давуу талыг энгийн, ойлгомжтой монгол хэлээр 30 секундийн зохиол болгож өгөөч.",
     seedPromptEn: "Write a clear 30-second explainer script.",
-    accent: "linear-gradient(135deg, #332a47, #14101f)",
+    accent: "linear-gradient(135deg, #311746, #0f0a15)",
+    image: "/home-templates/exp-chat.jpg",
   },
   {
     id: "exp-visual",
@@ -339,7 +359,8 @@ const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
     targetSection: "image",
     seedPromptMn: "Цэвэр орчин үеийн хэв маягтай үйлчилгээний тайлбар зураг.",
     seedPromptEn: "Clean modern explainer illustration.",
-    accent: "linear-gradient(135deg, #2f3342, #12141c)",
+    accent: "linear-gradient(135deg, #33111c, #0d0a0e)",
+    image: "/home-templates/exp-visual.jpg",
   },
 ];
 
@@ -1304,6 +1325,15 @@ export function HomeHub({
                     onClick={() => launchCategoryCard(card)}
                   >
                     <div className="kl-showcase-art" style={{ background: card.accent }}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={card.image}
+                        alt={mn ? card.titleMn : card.titleEn}
+                        className="kl-showcase-img"
+                        loading="lazy"
+                        decoding="async"
+                      />
+                      <div className="kl-showcase-scrim" aria-hidden="true" />
                       {(mn ? card.badgeMn : card.badgeEn) && (
                         <span className="kl-showcase-badge">
                           {mn ? card.badgeMn : card.badgeEn}
@@ -1348,6 +1378,15 @@ export function HomeHub({
                   onClick={() => launchCategoryCard(card)}
                 >
                   <div className="kl-tool-thumb" style={{ background: card.accent }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={card.image}
+                      alt={mn ? card.titleMn : card.titleEn}
+                      className="kl-showcase-img"
+                      loading="lazy"
+                      decoding="async"
+                    />
+                    <div className="kl-showcase-scrim" aria-hidden="true" />
                     <span className="kl-showcase-ratio cm-mono">{card.aspectRatio}</span>
                   </div>
                   <div className="kl-tool-meta">

@@ -12,6 +12,7 @@ import {
 } from "./credentials";
 import { createPlatformClient } from "./platform";
 import type { StatusResult } from "./platform";
+import { assertSpendAllowed, recordSpend } from "./spend";
 import { resolveActiveApiKey, resolveOpenRouterAuth } from "./server-auth";
 import { toOpenRouterRequest } from "./to-platform";
 
@@ -36,12 +37,22 @@ export async function submitGeneration(plane: GenerationPlane) {
     ...plane,
     settings: parseSettings(model, plane.settings),
   };
+  // estUsd is a catalog-rate estimate, not billed actuals — upstream invoices
+  // are only approximated, so the ledger records estimates by design.
+  const estUsd = await assertSpendAllowed(model.id, parsed.settings);
   const request = await toOpenRouterRequest(parsed);
   const client = createPlatformClient(await resolveOpenRouterAuth());
-  if (request.surface === "image") {
-    return client.submitImage(request.body);
-  }
-  return client.submitVideo(request.body);
+  const queued =
+    request.surface === "image"
+      ? await client.submitImage(request.body)
+      : await client.submitVideo(request.body);
+  await recordSpend({
+    modelId: model.id,
+    surface: request.surface,
+    estUsd,
+    requestId: queued.requestId,
+  });
+  return queued;
 }
 
 export async function getGenerationStatuses(data: unknown): Promise<StatusResult[]> {

@@ -5,6 +5,11 @@ import { persist } from "zustand/middleware";
 
 import type { AgentUsage } from "@/generation/agent-cache";
 import type { ModelProposal } from "@/generation/catalog/agent-models";
+import {
+  hasSubstantiveDirectorFeed,
+  pruneEmptyDirectorSessions,
+  type DirectorFeedItem,
+} from "@/openhiggsfield/director/director-helpers";
 import type { ContentFormat } from "./projects";
 import { browserStorage } from "./browser-storage";
 
@@ -33,6 +38,14 @@ export type PersistedChatSession = {
   updatedAt: number;
 };
 
+export type PersistedDirectorSession = {
+  id: string;
+  projectId: string;
+  title: string;
+  feed: DirectorFeedItem[];
+  updatedAt: number;
+};
+
 export type DirectorMemoryContext = {
   fromSessionId: string;
   sessionTitle: string;
@@ -43,7 +56,7 @@ export type DirectorMemoryContext = {
   handedOffAt: number;
 };
 
-const MAX_SESSIONS = 20;
+const MAX_SESSIONS = 50;
 const DEFAULT_MAX_MEMORY_CHARS = 32_000;
 
 /**
@@ -115,12 +128,34 @@ export function formatMemoryForDirector(
 type AgentHandoffState = {
   chatSessions: PersistedChatSession[];
   activeChatId: string;
+  directorSessions: PersistedDirectorSession[];
+  activeDirectorSessionId: string | null;
   directorMemory: DirectorMemoryContext | null;
   setActiveChatId: (id: string) => void;
   createChatSession: (title: string) => PersistedChatSession;
   updateChatSession: (
     id: string,
     updater: (prev: PersistedChatSession) => PersistedChatSession,
+  ) => void;
+  renameChatSession: (id: string, title: string) => void;
+  deleteChatSession: (id: string) => void;
+  hydrateChatSessions: (sessions: PersistedChatSession[], activeId?: string) => void;
+  setActiveDirectorSessionId: (id: string | null) => void;
+  createDirectorSession: (
+    projectId: string,
+    title: string,
+    initialFeed?: DirectorFeedItem[],
+  ) => PersistedDirectorSession;
+  updateDirectorSession: (
+    id: string,
+    updater: (prev: PersistedDirectorSession) => PersistedDirectorSession,
+  ) => void;
+  renameDirectorSession: (id: string, title: string) => void;
+  deleteDirectorSession: (id: string) => void;
+  deleteProjectDirectorSessions: (projectId: string) => void;
+  hydrateDirectorSessions: (
+    sessions: PersistedDirectorSession[],
+    activeId?: string | null,
   ) => void;
   commitDirectorHandoff: (memory: DirectorMemoryContext) => void;
   clearDirectorMemory: () => void;
@@ -138,6 +173,8 @@ export const useAgentHandoff = create<AgentHandoffState>()(
     (set) => ({
       chatSessions: [INITIAL_SESSION],
       activeChatId: INITIAL_SESSION.id,
+      directorSessions: [],
+      activeDirectorSessionId: null,
       directorMemory: null,
 
       setActiveChatId: (activeChatId) => set({ activeChatId }),
@@ -162,6 +199,158 @@ export const useAgentHandoff = create<AgentHandoffState>()(
             sess.id === id ? { ...updater(sess), updatedAt: Date.now() } : sess,
           ),
         })),
+
+      renameChatSession: (id, title) => {
+        const clean = title.trim();
+        if (!clean) return;
+        set((s) => ({
+          chatSessions: s.chatSessions.map((sess) =>
+            sess.id === id ? { ...sess, title: clean.slice(0, 80), updatedAt: Date.now() } : sess,
+          ),
+        }));
+      },
+
+      deleteChatSession: (id) =>
+        set((s) => {
+          const remaining = s.chatSessions.filter((sess) => sess.id !== id);
+          if (remaining.length === 0) {
+            const fresh: PersistedChatSession = {
+              id: `chat-${Date.now().toString(36)}`,
+              title: "Шинэ ярилцлага",
+              messages: [],
+              updatedAt: Date.now(),
+            };
+            return { chatSessions: [fresh], activeChatId: fresh.id };
+          }
+          const nextActive =
+            s.activeChatId === id ? remaining[0]!.id : s.activeChatId;
+          return { chatSessions: remaining, activeChatId: nextActive };
+        }),
+
+      hydrateChatSessions: (sessions, activeId) =>
+        set((s) => {
+          if (!Array.isArray(sessions) || sessions.length === 0) return s;
+          // Merge by id, preferring the session with more messages or newer updatedAt
+          const map = new Map<string, PersistedChatSession>();
+          for (const item of sessions) {
+            if (item && typeof item.id === "string" && Array.isArray(item.messages)) {
+              map.set(item.id, item);
+            }
+          }
+          for (const local of s.chatSessions) {
+            const prev = map.get(local.id);
+            if (
+              !prev ||
+              local.messages.length > prev.messages.length ||
+              local.updatedAt > prev.updatedAt
+            ) {
+              map.set(local.id, local);
+            }
+          }
+          const merged = Array.from(map.values())
+            .sort((a, b) => b.updatedAt - a.updatedAt)
+            .slice(0, MAX_SESSIONS);
+          const nextActive =
+            activeId && merged.some((m) => m.id === activeId)
+              ? activeId
+              : merged.some((m) => m.id === s.activeChatId)
+                ? s.activeChatId
+                : merged[0]!.id;
+          return { chatSessions: merged, activeChatId: nextActive };
+        }),
+
+      setActiveDirectorSessionId: (activeDirectorSessionId) => set({ activeDirectorSessionId }),
+
+      createDirectorSession: (projectId, title, initialFeed = []) => {
+        const created: PersistedDirectorSession = {
+          id: `dir-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+          projectId,
+          title: title.trim().slice(0, 80) || "Шинэ найруулга",
+          feed: initialFeed,
+          updatedAt: Date.now(),
+        };
+        set((s) => ({
+          directorSessions: [created, ...s.directorSessions].slice(0, MAX_SESSIONS),
+          activeDirectorSessionId: created.id,
+        }));
+        return created;
+      },
+
+      updateDirectorSession: (id, updater) =>
+        set((s) => ({
+          directorSessions: s.directorSessions.map((sess) =>
+            sess.id === id ? { ...updater(sess), updatedAt: Date.now() } : sess,
+          ),
+        })),
+
+      renameDirectorSession: (id, title) => {
+        const clean = title.trim();
+        if (!clean) return;
+        set((s) => ({
+          directorSessions: s.directorSessions.map((sess) =>
+            sess.id === id ? { ...sess, title: clean.slice(0, 80), updatedAt: Date.now() } : sess,
+          ),
+        }));
+      },
+
+      deleteDirectorSession: (id) =>
+        set((s) => {
+          const remaining = s.directorSessions.filter((sess) => sess.id !== id);
+          const nextActive =
+            s.activeDirectorSessionId === id ? (remaining[0]?.id ?? null) : s.activeDirectorSessionId;
+          return { directorSessions: remaining, activeDirectorSessionId: nextActive };
+        }),
+
+      deleteProjectDirectorSessions: (projectId) =>
+        set((s) => {
+          const remaining = s.directorSessions.filter((sess) => sess.projectId !== projectId);
+          const activeStillExists =
+            s.activeDirectorSessionId &&
+            remaining.some((sess) => sess.id === s.activeDirectorSessionId);
+          return {
+            directorSessions: remaining,
+            activeDirectorSessionId: activeStillExists
+              ? s.activeDirectorSessionId
+              : (remaining[0]?.id ?? null),
+          };
+        }),
+
+      hydrateDirectorSessions: (sessions, activeId) =>
+        set((s) => {
+          if (!Array.isArray(sessions) || sessions.length === 0) return s;
+          const map = new Map<string, PersistedDirectorSession>();
+          for (const item of sessions) {
+            if (item && typeof item.id === "string" && Array.isArray(item.feed)) {
+              map.set(item.id, item);
+            }
+          }
+          for (const local of s.directorSessions) {
+            const prev = map.get(local.id);
+            if (!prev || local.feed.length > prev.feed.length || local.updatedAt > prev.updatedAt) {
+              map.set(local.id, local);
+            }
+          }
+          const sorted = Array.from(map.values())
+            .sort((a, b) => b.updatedAt - a.updatedAt);
+          const merged = pruneEmptyDirectorSessions(sorted).slice(0, MAX_SESSIONS);
+          const candidateActive =
+            activeId && merged.some((m) => m.id === activeId)
+              ? activeId
+              : s.activeDirectorSessionId && merged.some((m) => m.id === s.activeDirectorSessionId)
+                ? s.activeDirectorSessionId
+                : null;
+          const activeSession = candidateActive
+            ? merged.find((m) => m.id === candidateActive)
+            : undefined;
+          const nextActive =
+            activeSession && hasSubstantiveDirectorFeed(activeSession.feed)
+              ? activeSession.id
+              : (merged.find((m) => hasSubstantiveDirectorFeed(m.feed))?.id ??
+                activeSession?.id ??
+                merged[0]?.id ??
+                null);
+          return { directorSessions: merged, activeDirectorSessionId: nextActive };
+        }),
 
       commitDirectorHandoff: (directorMemory) => set({ directorMemory }),
 
