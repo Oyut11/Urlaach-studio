@@ -193,8 +193,8 @@ export function Sidebar({
     );
   }
 
-  const hideProjectSwitcher =
-    section === "home" || section === "chat" || section === "director";
+  const showProjectSwitcher =
+    section === "projects" || section === "canvas";
 
   // OpenArt-style 232px expanded grouped sidebar
   return (
@@ -225,8 +225,8 @@ export function Sidebar({
         </button>
       </div>
 
-      {/* Project Switcher (hidden on Home, Chat, and Director screens) */}
-      {!hideProjectSwitcher && (
+      {/* Project Switcher (shown only on Projects and Canvas screens) */}
+      {showProjectSwitcher && (
         <div className="kl-sb-project">
           {addingProject ? (
             <form

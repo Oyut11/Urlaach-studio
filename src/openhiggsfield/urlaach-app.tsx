@@ -31,12 +31,14 @@ import {
   type AgentMemorySnapshot,
 } from "@/generation/stores/memory";
 import { useElements, type ElementKind } from "@/generation/stores/elements";
+import { mergeProjectsLists, unionStringIds } from "@/generation/project-merge";
 import {
   compileLockedStyleDirective,
   resolveEffectiveAspectRatio,
   useActiveProject,
   useProjects,
   type ContentFormat,
+  type StudioProject,
 } from "@/generation/stores/projects";
 import { useImagePrompt, useVideoPrompt } from "@/generation/stores/prompt";
 import { useSettings } from "@/generation/stores/settings";
@@ -216,6 +218,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
   const setSection = useWorkspace((s) => s.setSection);
   const activeProjectId = useProjects((s) => s.activeProjectId);
   const projectsList = useProjects((s) => s.projects);
+  const deletedProjectIds = useProjects((s) => s.deletedProjectIds);
   const shotsByProject = useStoryboard((s) => s.shotsByProject);
   const chatSessions = useAgentHandoff((s) => s.chatSessions);
   const activeChatId = useAgentHandoff((s) => s.activeChatId);
@@ -302,12 +305,26 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!live || !data || data.exists === false) return;
-        const projPatch: Partial<ReturnType<typeof useProjects.getState>> = {};
-        if (Array.isArray(data.projects) && data.projects.length > 0) {
-          projPatch.projects = data.projects;
+        const localProjState = useProjects.getState();
+        const mergedDeletedIds = unionStringIds(
+          localProjState.deletedProjectIds,
+          Array.isArray(data.deletedProjectIds) ? data.deletedProjectIds : undefined,
+        );
+        const projPatch: Partial<ReturnType<typeof useProjects.getState>> = {
+          deletedProjectIds: mergedDeletedIds,
+        };
+        const mergedProjects = mergeProjectsLists<StudioProject>(
+          localProjState.projects,
+          Array.isArray(data.projects) ? data.projects : undefined,
+          mergedDeletedIds,
+        );
+        if (mergedProjects.length > 0) {
+          projPatch.projects = mergedProjects;
         }
         if (typeof data.activeProjectId === "string" && data.activeProjectId) {
-          projPatch.activeProjectId = data.activeProjectId;
+          projPatch.activeProjectId = mergedProjects.some((p) => p.id === data.activeProjectId)
+            ? data.activeProjectId
+            : (mergedProjects[0]?.id ?? localProjState.activeProjectId);
         }
         if (data.folderByRunId && typeof data.folderByRunId === "object") {
           projPatch.folderByRunId = data.folderByRunId;
@@ -322,7 +339,10 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
           useElements.setState({ elements: data.elements });
         }
         if (data.shotsByProject && typeof data.shotsByProject === "object") {
-          useStoryboard.setState({ shotsByProject: data.shotsByProject });
+          const localShots = useStoryboard.getState().shotsByProject;
+          useStoryboard.setState({
+            shotsByProject: { ...localShots, ...data.shotsByProject },
+          });
         }
         const chPatch: Partial<ReturnType<typeof useChapters.getState>> = {};
         if (data.chaptersByProject && typeof data.chaptersByProject === "object") {
@@ -398,6 +418,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
         body: JSON.stringify({
           activeProjectId,
           projects: projectsList,
+          deletedProjectIds,
           elements,
           shotsByProject,
           history,
@@ -430,6 +451,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     historyLoaded,
     activeProjectId,
     projectsList,
+    deletedProjectIds,
     elements,
     shotsByProject,
     history,
