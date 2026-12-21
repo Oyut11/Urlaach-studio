@@ -29,7 +29,12 @@ async function checkOptionalHashReputation(sha256: string): Promise<HashScanResu
 export async function uploadMedia(
   file: File,
   options?: { onScanStatus?: (phase: UploadScanPhase) => void },
-): Promise<{ url: string; sha256: string | null; category: "media" | "document" }> {
+): Promise<{
+  url: string;
+  sha256: string | null;
+  category: "media" | "document";
+  extractedText?: string;
+}> {
   options?.onScanStatus?.({
     state: "scanning",
     fileName: file.name,
@@ -84,9 +89,16 @@ export async function uploadMedia(
     throw new Error(body?.error || `Upload failed (${res.status})`);
   }
 
-  const data = (await res.json()) as { url?: unknown };
+  const data = (await res.json()) as { url?: unknown; extractedText?: unknown };
   if (typeof data.url !== "string" || !data.url) {
     throw new Error("Upload response missing media URL");
   }
-  return { url: data.url, sha256: report.sha256, category: report.result.category };
+  return {
+    url: data.url,
+    sha256: report.sha256,
+    category: report.result.category,
+    ...(typeof data.extractedText === "string" && data.extractedText
+      ? { extractedText: data.extractedText }
+      : {}),
+  };
 }

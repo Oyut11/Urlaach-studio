@@ -245,3 +245,113 @@ export const OPENROUTER_MODELS: readonly OpenRouterModelEntry[] = [
     maxRefs: 4,
   }),
 ];
+
+/** Creator-friendly video clip duration presets (seconds). */
+export const VIDEO_DURATION_PRESETS = [4, 5, 6, 8, 10, 12, 15, 20, 30] as const;
+
+export type DurationChoice = {
+  seconds: number;
+  supported: boolean;
+  /** When the active model's OpenRouter API caps below this duration, names a verified compatible model. */
+  switchToModel?: { id: string; label: string };
+};
+
+export function isDurationValidForModel(
+  field: { min: number; max: number; step?: number },
+  seconds: number,
+): boolean {
+  if (seconds < field.min || seconds > field.max) return false;
+  if (field.step && field.step > 1) {
+    return (seconds - field.min) % field.step === 0;
+  }
+  return true;
+}
+
+/**
+ * Returns ordered duration choices for any video model.
+ * Always surfaces core durations (4s, 6s, 8s, 10s, 15s) plus any extra presets the active
+ * model supports (e.g. 5s, 12s, 20s, 30s). If a preset exceeds the active model's API max
+ * (for example Veo 3.1 Lite caps at 8s), `switchToModel` points to a verified compatible
+ * OpenRouter video model so selecting 10s or 15s never triggers an invalid-duration error.
+ */
+export function getVideoDurationChoices(modelId: string): DurationChoice[] {
+  const current = OPENROUTER_MODELS.find((m) => m.id === modelId);
+  const curDur = current?.settings.duration;
+  if (!current || !curDur || curDur.type !== "range") return [];
+
+  const preferredFallbacks = [
+    "seedance-2.5",
+    "seedance-2.0",
+    "wan-3",
+    "grok-imagine-video-1.5",
+    "happy-horse-1.1",
+  ];
+  const findCompatible = (sec: number): { id: string; label: string } | undefined => {
+    for (const fid of preferredFallbacks) {
+      const m = OPENROUTER_MODELS.find((x) => x.id === fid);
+      const fd = m?.settings.duration;
+      if (m && fd?.type === "range" && isDurationValidForModel(fd, sec)) {
+        return { id: m.id, label: m.label };
+      }
+    }
+    const anyMatch = OPENROUTER_MODELS.find(
+      (m) =>
+        m.surface === "video" &&
+        m.settings.duration?.type === "range" &&
+        isDurationValidForModel(m.settings.duration, sec),
+    );
+    return anyMatch ? { id: anyMatch.id, label: anyMatch.label } : undefined;
+  };
+
+  const coreSet = new Set<number>([4, 6, 8, 10, 15]);
+  const candidates = new Set<number>();
+  for (const p of VIDEO_DURATION_PRESETS) {
+    if (coreSet.has(p) || isDurationValidForModel(curDur, p)) {
+      candidates.add(p);
+    }
+  }
+  for (const v of [curDur.min, curDur.default, curDur.max]) {
+    if (v >= 4 && v <= 30 && isDurationValidForModel(curDur, v)) {
+      candidates.add(v);
+    }
+  }
+
+  return Array.from(candidates)
+    .sort((a, b) => a - b)
+    .map((seconds) => {
+      if (isDurationValidForModel(curDur, seconds)) {
+        return { seconds, supported: true };
+      }
+      const switchToModel = findCompatible(seconds);
+      return { seconds, supported: false, ...(switchToModel ? { switchToModel } : {}) };
+    });
+}
+
+/** Builds a valid settings patch when switching to a target model for a chosen duration. */
+export function buildDurationSwitchPatch(
+  targetModelId: string,
+  seconds: number,
+  currentSettings: Record<string, unknown>,
+): Record<string, unknown> {
+  const target = OPENROUTER_MODELS.find((m) => m.id === targetModelId);
+  const patch: Record<string, unknown> = { duration: seconds };
+  if (!target) return patch;
+
+  const ar = target.settings.aspectRatio;
+  if (
+    ar?.type === "enum" &&
+    typeof currentSettings.aspectRatio === "string" &&
+    ar.values.includes(currentSettings.aspectRatio)
+  ) {
+    patch.aspectRatio = currentSettings.aspectRatio;
+  }
+  const res = target.settings.resolution;
+  if (
+    res?.type === "enum" &&
+    typeof currentSettings.resolution === "string" &&
+    res.values.includes(currentSettings.resolution)
+  ) {
+    patch.resolution = currentSettings.resolution;
+  }
+  return patch;
+}

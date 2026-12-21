@@ -52,6 +52,18 @@ export async function POST(request: Request): Promise<NextResponse> {
         ? { folderByRunId: body.folderByRunId }
         : {}),
       ...(Array.isArray(body.trashedIds) ? { trashedIds: body.trashedIds } : {}),
+      ...(body.chaptersByProject && typeof body.chaptersByProject === "object"
+        ? { chaptersByProject: body.chaptersByProject }
+        : {}),
+      ...(body.activeChapterByProject && typeof body.activeChapterByProject === "object"
+        ? { activeChapterByProject: body.activeChapterByProject }
+        : {}),
+      ...(body.worldLockByProject && typeof body.worldLockByProject === "object"
+        ? { worldLockByProject: body.worldLockByProject }
+        : {}),
+      ...(body.masterSettingsByProject && typeof body.masterSettingsByProject === "object"
+        ? { masterSettingsByProject: body.masterSettingsByProject }
+        : {}),
     };
 
     await writeFile(tmpPath, JSON.stringify(record, null, 2), "utf8");
