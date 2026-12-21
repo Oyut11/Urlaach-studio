@@ -50,8 +50,8 @@ test("compileLockedStyleDirective preserves user-locked style verbatim", () => {
 test("getProcessLabel distinguishes active, done, error, and cancelled states", () => {
   assert.equal(getProcessLabel("generating_images", "active", true), "Зураг үүсгэж байна");
   assert.equal(getProcessLabel("generating_images", "done", true), "Гол зургууд бэлэн боллоо");
-  assert.match(getProcessLabel("generating_images", "error", true), /алдаа гарлаа/);
-  assert.match(getProcessLabel("generating_images", "cancelled", true), /зогслоо/);
-  assert.equal(getProcessLabel("generating_images", "error", false), "Generating keyframes failed");
-  assert.equal(getProcessLabel("generating_images", "cancelled", false), "Generating keyframes stopped");
+  assert.equal(getProcessLabel("generating_images", "error", true), "Гол зураг үүсгэхэд алдаа гарлаа");
+  assert.equal(getProcessLabel("generating_images", "cancelled", true), "Зураг үүсгэх ажил зогслоо");
+  assert.equal(getProcessLabel("generating_images", "error", false), "Failed to generate keyframes");
+  assert.equal(getProcessLabel("generating_images", "cancelled", false), "Keyframe generation stopped");
 });
