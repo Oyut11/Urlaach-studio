@@ -1,8 +1,13 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { MODELS, getModel, parseSettings, type Surface } from "@/generation/catalog";
+import {
+  buildDurationSwitchPatch,
+  getVideoDurationChoices,
+  type DurationChoice,
+} from "@/generation/catalog/openrouter-models";
 import { estimateGenerationCostUsd, formatUsd } from "@/generation/pricing";
 import { MAX_BATCH, useActive } from "@/generation/stores/active";
 import {
@@ -22,7 +27,17 @@ import { useT } from "@/i18n";
 
 import { ModelIcon } from "./model-icon";
 
-type OpenMenu = null | "filmSetup" | "camera" | "colorPalette" | "lighting" | "models" | "elements";
+type OpenMenu =
+  | null
+  | "filmSetup"
+  | "camera"
+  | "colorPalette"
+  | "lighting"
+  | "models"
+  | "elements"
+  | "resolution"
+  | "aspectRatio"
+  | "duration";
 
 export function CinemaComposer({
   busy,
@@ -74,6 +89,25 @@ export function CinemaComposer({
   const [modelSearch, setModelSearch] = useState("");
   const [uploadingRef, setUploadingRef] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menu) return;
+    function onPointerDown(e: MouseEvent) {
+      if (dockRef.current && !dockRef.current.contains(e.target as Node)) {
+        setMenu(null);
+      }
+    }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setMenu(null);
+    }
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menu]);
 
   const totalRefs = allAttached.length;
   const maxRefs = model.surface === "image" ? (model.roles.reference ?? 4) : 10;
@@ -126,22 +160,25 @@ export function CinemaComposer({
   const durField = model.settings.duration;
   const audioField = model.settings.generateAudio;
 
-  function cycleEnum(key: string, values: readonly string[], current: unknown) {
-    const idx = values.indexOf(String(current));
-    const next = values[(idx + 1) % values.length] ?? values[0];
-    setSetting(modelId, { [key]: next });
-  }
+  const durationChoices = useMemo<DurationChoice[]>(() => {
+    if (!durField || durField.type !== "range") return [];
+    return getVideoDurationChoices(modelId);
+  }, [durField, modelId]);
 
-  function cycleDuration() {
-    if (!durField || durField.type !== "range") return;
-    const cur = Number(resolvedSettings.duration ?? durField.default);
-    const step = durField.step ?? 1;
-    const next = cur + step > durField.max ? durField.min : cur + step;
-    setSetting(modelId, { duration: next });
+  function selectDuration(choice: DurationChoice) {
+    if (choice.supported) {
+      setSetting(modelId, { duration: choice.seconds });
+    } else if (choice.switchToModel) {
+      const targetId = choice.switchToModel.id;
+      const patch = buildDurationSwitchPatch(targetId, choice.seconds, resolvedSettings);
+      setModel(targetId);
+      setSetting(targetId, patch);
+    }
+    setMenu(null);
   }
 
   return (
-    <div className="us-composer-dock">
+    <div className="us-composer-dock" ref={dockRef} data-tour="composer">
       {/* Left Vertical Surface Toggle Pill */}
       <div className="us-surface-rail" role="tablist" aria-label="Surface">
         <button
@@ -497,36 +534,132 @@ export function CinemaComposer({
               )}
             </div>
 
-            {/* Resolution Pill */}
+            {/* Resolution Pill Popover */}
             {resField && resField.type === "enum" && (
-              <button
-                type="button"
-                className="us-param-pill"
-                onClick={() => cycleEnum("resolution", resField.values, resolvedSettings.resolution)}
-              >
-                <span>◈</span>
-                <span>{String(resolvedSettings.resolution)}</span>
-              </button>
+              <div className="us-pop-wrap">
+                <button
+                  type="button"
+                  className="us-param-pill"
+                  data-open={menu === "resolution"}
+                  aria-expanded={menu === "resolution"}
+                  onClick={() => setMenu(menu === "resolution" ? null : "resolution")}
+                >
+                  <span>◈</span>
+                  <span>{String(resolvedSettings.resolution)}</span>
+                </button>
+                {menu === "resolution" && (
+                  <div className="us-popover us-popover-up us-param-popover">
+                    <div className="us-model-list">
+                      {resField.values.map((val) => {
+                        const active = String(resolvedSettings.resolution) === val;
+                        return (
+                          <button
+                            key={val}
+                            type="button"
+                            className="us-pop-item"
+                            data-selected={active}
+                            onClick={() => {
+                              setSetting(modelId, { resolution: val });
+                              setMenu(null);
+                            }}
+                          >
+                            <span>{val}</span>
+                            {active && <span className="us-model-slug">✓</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
 
-            {/* Aspect Ratio Pill */}
+            {/* Aspect Ratio Pill Popover */}
             {aspectField && aspectField.type === "enum" && (
-              <button
-                type="button"
-                className="us-param-pill"
-                onClick={() => cycleEnum("aspectRatio", aspectField.values, resolvedSettings.aspectRatio)}
-              >
-                <span>▭</span>
-                <span>{String(resolvedSettings.aspectRatio)}</span>
-              </button>
+              <div className="us-pop-wrap">
+                <button
+                  type="button"
+                  className="us-param-pill"
+                  data-open={menu === "aspectRatio"}
+                  aria-expanded={menu === "aspectRatio"}
+                  onClick={() => setMenu(menu === "aspectRatio" ? null : "aspectRatio")}
+                >
+                  <span>▭</span>
+                  <span>{String(resolvedSettings.aspectRatio)}</span>
+                </button>
+                {menu === "aspectRatio" && (
+                  <div className="us-popover us-popover-up us-param-popover">
+                    <div className="us-model-list">
+                      {aspectField.values.map((val) => {
+                        const active = String(resolvedSettings.aspectRatio) === val;
+                        return (
+                          <button
+                            key={val}
+                            type="button"
+                            className="us-pop-item"
+                            data-selected={active}
+                            onClick={() => {
+                              setSetting(modelId, { aspectRatio: val });
+                              setMenu(null);
+                            }}
+                          >
+                            <span>{val}</span>
+                            {active && <span className="us-model-slug">✓</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
 
-            {/* Duration Pill */}
+            {/* Duration Pill Popover */}
             {durField && durField.type === "range" && (
-              <button type="button" className="us-param-pill" onClick={cycleDuration}>
-                <span>⏱</span>
-                <span>{String(resolvedSettings.duration)}s</span>
-              </button>
+              <div className="us-pop-wrap">
+                <button
+                  type="button"
+                  className="us-param-pill"
+                  data-open={menu === "duration"}
+                  aria-expanded={menu === "duration"}
+                  onClick={() => setMenu(menu === "duration" ? null : "duration")}
+                >
+                  <span>⏱</span>
+                  <span>{String(resolvedSettings.duration)}s</span>
+                </button>
+                {menu === "duration" && (
+                  <div className="us-popover us-popover-up us-param-popover">
+                    <div className="us-model-list">
+                      {durationChoices.map((choice) => {
+                        const active = choice.supported && Number(resolvedSettings.duration) === choice.seconds;
+                        const disabled = !choice.supported && !choice.switchToModel;
+                        return (
+                          <button
+                            key={choice.seconds}
+                            type="button"
+                            className="us-pop-item"
+                            data-selected={active}
+                            disabled={disabled}
+                            title={
+                              choice.switchToModel
+                                ? `${choice.seconds}s (${choice.switchToModel.label})`
+                                : undefined
+                            }
+                            onClick={() => selectDuration(choice)}
+                          >
+                            <span>{choice.seconds}s</span>
+                            {active ? (
+                              <span className="us-model-slug">✓</span>
+                            ) : choice.switchToModel ? (
+                              <span className="us-model-slug">{choice.switchToModel.label}</span>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
 
             {/* Audio Toggle Pill */}

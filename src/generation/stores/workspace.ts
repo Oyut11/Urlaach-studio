@@ -3,18 +3,28 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { DEFAULT_AGENT_MODEL_ID, isAllowedAgentModel } from "@/generation/catalog/agent-models";
 import { browserStorage } from "./browser-storage";
 
 export type StudioSection =
+  | "home"
   | "canvas"
+  | "video"
+  | "image"
+  | "audio"
+  | "chat"
+  | "characters"
+  | "brand"
   | "assets"
   | "brief"
   | "elements"
   | "storyboard"
   | "director"
-  | "chat"
   | "settings";
 
+export type HomeTab = "agents" | "tools";
+export type AgentMode = "director" | "chat";
+export type RunMode = "ask" | "direct";
 export type CopilotTab = "brief" | "director" | "chat";
 
 export type AssetFilter = "all" | "image" | "video" | "favorites";
@@ -31,18 +41,26 @@ type WorkspaceState = {
   sidebarCollapsed: boolean;
   toolsExpanded: boolean;
   section: StudioSection;
+  homeTab: HomeTab;
+  agentMode: AgentMode;
+  runMode: RunMode;
   activeFolderId: string; // "all" | "trash" | folder.id
   filter: AssetFilter;
   viewMode: AssetViewMode;
   copilotOpen: boolean;
   copilotTab: CopilotTab;
   advancedMode: boolean;
+  /** Selected OpenRouter Lead Agent model synced across Chat Mode and Director Mode. */
+  agentModelId: string;
   /** Transient link so a render launched from Canvas/Storyboard auto-binds back to its shot. */
   pendingShotLink: PendingShotLink | null;
   setSidebarCollapsed: (v: boolean) => void;
   toggleSidebar: () => void;
   toggleTools: () => void;
   setSection: (section: StudioSection) => void;
+  setHomeTab: (tab: HomeTab) => void;
+  setAgentMode: (mode: AgentMode) => void;
+  setRunMode: (mode: RunMode) => void;
   setActiveFolder: (folderId: string) => void;
   setFilter: (filter: AssetFilter) => void;
   setViewMode: (mode: AssetViewMode) => void;
@@ -50,54 +68,84 @@ type WorkspaceState = {
   toggleCopilot: () => void;
   setCopilotTab: (tab: CopilotTab) => void;
   setAdvancedMode: (v: boolean) => void;
+  setAgentModelId: (id: string) => void;
   setPendingShotLink: (link: PendingShotLink | null) => void;
   clearPendingShotLink: () => void;
 };
+
+const VALID_SECTIONS = new Set<StudioSection>([
+  "home",
+  "canvas",
+  "video",
+  "image",
+  "audio",
+  "chat",
+  "characters",
+  "brand",
+  "assets",
+  "director",
+  "settings",
+]);
 
 function normalizeLegacySection(raw: unknown): {
   section: StudioSection;
   copilotOpen?: boolean;
   copilotTab?: CopilotTab;
 } {
-  if (raw === "brief" || raw === "director" || raw === "chat") {
-    return { section: "canvas", copilotOpen: true, copilotTab: raw };
+  if (raw === "brief") {
+    return { section: "canvas", copilotOpen: true, copilotTab: "brief" };
   }
-  if (raw === "elements" || raw === "storyboard") {
+  if (raw === "elements") {
+    return { section: "characters" };
+  }
+  if (raw === "storyboard") {
     return { section: "canvas" };
   }
-  if (raw === "assets" || raw === "settings" || raw === "canvas") {
-    return { section: raw };
+  if (typeof raw === "string" && VALID_SECTIONS.has(raw as StudioSection)) {
+    return { section: raw as StudioSection };
   }
-  return { section: "canvas" };
+  return { section: "home" };
 }
 
 export const useWorkspace = create<WorkspaceState>()(
   persist(
     (set) => ({
-      sidebarCollapsed: false,
+      // Default to Kling's airy 68px icon rail; users can expand to OpenArt's 232px grouped rail anytime
+      sidebarCollapsed: true,
       toolsExpanded: true,
-      section: "canvas",
+      section: "home",
+      homeTab: "agents",
+      agentMode: "director",
+      runMode: "ask",
       activeFolderId: "all",
       filter: "all",
       viewMode: "masonry",
       copilotOpen: false,
       copilotTab: "brief",
       advancedMode: false,
+      agentModelId: DEFAULT_AGENT_MODEL_ID,
       pendingShotLink: null,
       setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
       toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
       toggleTools: () => set((s) => ({ toolsExpanded: !s.toolsExpanded })),
       setSection: (section) => {
-        if (section === "brief" || section === "director" || section === "chat") {
-          set({ section: "canvas", copilotOpen: true, copilotTab: section });
+        if (section === "brief") {
+          set({ section: "canvas", copilotOpen: true, copilotTab: "brief" });
           return;
         }
-        if (section === "elements" || section === "storyboard") {
+        if (section === "elements") {
+          set({ section: "characters" });
+          return;
+        }
+        if (section === "storyboard") {
           set({ section: "canvas" });
           return;
         }
         set({ section });
       },
+      setHomeTab: (homeTab) => set({ homeTab }),
+      setAgentMode: (agentMode) => set({ agentMode }),
+      setRunMode: (runMode) => set({ runMode }),
       setActiveFolder: (activeFolderId) => set({ activeFolderId, section: "assets" }),
       setFilter: (filter) => set({ filter }),
       setViewMode: (viewMode) => set({ viewMode }),
@@ -105,6 +153,8 @@ export const useWorkspace = create<WorkspaceState>()(
       toggleCopilot: () => set((s) => ({ copilotOpen: !s.copilotOpen })),
       setCopilotTab: (copilotTab) => set({ copilotTab, copilotOpen: true }),
       setAdvancedMode: (advancedMode) => set({ advancedMode }),
+      setAgentModelId: (agentModelId) =>
+        set({ agentModelId: isAllowedAgentModel(agentModelId) ? agentModelId : DEFAULT_AGENT_MODEL_ID }),
       setPendingShotLink: (pendingShotLink) => set({ pendingShotLink }),
       clearPendingShotLink: () => set({ pendingShotLink: null }),
     }),
@@ -115,12 +165,16 @@ export const useWorkspace = create<WorkspaceState>()(
         sidebarCollapsed: state.sidebarCollapsed,
         toolsExpanded: state.toolsExpanded,
         section: state.section,
+        homeTab: state.homeTab,
+        agentMode: state.agentMode,
+        runMode: state.runMode,
         activeFolderId: state.activeFolderId,
         filter: state.filter,
         viewMode: state.viewMode,
         copilotOpen: state.copilotOpen,
         copilotTab: state.copilotTab,
         advancedMode: state.advancedMode,
+        agentModelId: state.agentModelId,
       }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<WorkspaceState>;
@@ -129,9 +183,15 @@ export const useWorkspace = create<WorkspaceState>()(
           ...current,
           ...p,
           section: mapped.section,
+          homeTab: p.homeTab === "tools" ? "tools" : "agents",
+          agentMode: p.agentMode === "chat" ? "chat" : "director",
+          runMode: p.runMode === "direct" ? "direct" : "ask",
           copilotOpen: mapped.copilotOpen ?? p.copilotOpen ?? current.copilotOpen,
           copilotTab: mapped.copilotTab ?? p.copilotTab ?? current.copilotTab,
           advancedMode: typeof p.advancedMode === "boolean" ? p.advancedMode : current.advancedMode,
+          agentModelId: isAllowedAgentModel(p.agentModelId)
+            ? p.agentModelId
+            : DEFAULT_AGENT_MODEL_ID,
         };
       },
     },

@@ -8,7 +8,7 @@ import { useActiveProject } from "@/generation/stores/projects";
 import { useTour } from "@/generation/stores/tour";
 import { useWorkspace, type AssetFilter } from "@/generation/stores/workspace";
 import { uploadMedia, type UploadScanPhase } from "@/generation/upload";
-import { useT } from "@/i18n";
+import { useLocale, useT } from "@/i18n";
 
 function Ic({ d, size = 13 }: { d: string; size?: number }) {
   return (
@@ -18,7 +18,7 @@ function Ic({ d, size = 13 }: { d: string; size?: number }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.65"
+      strokeWidth="1.7"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -42,7 +42,10 @@ export function WorkspaceTopbar({
   publishing: boolean;
 }) {
   const t = useT();
+  const locale = useLocale((s) => s.locale);
+  const setLocale = useLocale((s) => s.setLocale);
   const project = useActiveProject();
+
   const section = useWorkspace((s) => s.section);
   const setSection = useWorkspace((s) => s.setSection);
   const activeFolderId = useWorkspace((s) => s.activeFolderId);
@@ -52,6 +55,7 @@ export function WorkspaceTopbar({
   const toggleCopilot = useWorkspace((s) => s.toggleCopilot);
   const advancedMode = useWorkspace((s) => s.advancedMode);
   const setAdvancedMode = useWorkspace((s) => s.setAdvancedMode);
+
   const canvasView = useCanvasState((s) => s.canvasView);
   const setCanvasView = useCanvasState((s) => s.setCanvasView);
   const resetCanvasView = useCanvasState((s) => s.resetCanvasView);
@@ -67,14 +71,22 @@ export function WorkspaceTopbar({
   const isCanvas = section === "canvas";
   const isGallery = section === "assets";
 
-  const sectionTitle = (() => {
+  const breadcrumb = (() => {
+    if (section === "home") return project.name;
+    if (section === "video") return `${t.hub.railCreate} · ${t.hub.navVideo}`;
+    if (section === "image") return `${t.hub.railCreate} · ${t.hub.navImage}`;
+    if (section === "audio") return `${t.hub.railCreate} · ${t.hub.navAudio}`;
+    if (section === "chat") return t.hub.navChatMode;
+    if (section === "characters") return `${t.hub.railAssets} · ${t.hub.navCharWorld}`;
+    if (section === "brand") return `${t.hub.railAssets} · ${t.hub.navBrandKit}`;
     if (section === "settings") return t.nav.settings;
     if (isGallery && activeFolderId === "trash") return t.nav.trash;
     if (isGallery && activeFolderId !== "all") {
       const f = project.folders.find((item) => item.id === activeFolderId);
-      if (f) return `${project.name} / ${f.name}`;
+      if (f) return `${t.hub.navMedia} · ${f.name}`;
     }
-    return project.name;
+    if (isGallery) return `${t.hub.railAssets} · ${t.hub.navMedia}`;
+    return `${t.hub.railCanvas} · ${project.name}`;
   })();
 
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -86,7 +98,7 @@ export function WorkspaceTopbar({
       const { url } = await uploadMedia(file, { onScanStatus });
       onUploaded(url, file);
     } catch {
-      // Blocked or error state is surfaced cleanly via onScanStatus
+      // Surfacing handled via scan status toast
     } finally {
       setUploading(false);
     }
@@ -100,70 +112,71 @@ export function WorkspaceTopbar({
   ];
 
   return (
-    <header className="us-topbar cm-topbar">
-      <div className="cm-tb-left">
-        <h1 className="cm-tb-title">{sectionTitle}</h1>
-        <span className="cm-saved-pill" role="status" aria-live="polite">
-          <span className="cm-saved-dot" aria-hidden="true" />
-          <span>{t.canvas.saved}</span>
-        </span>
-      </div>
-
-      {/* Primary 2-Surface Segmented Toggle: Канвас / Цомог */}
-      <div className="cm-seg" role="tablist" aria-label="Workspace view" data-tour="view-toggle">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={isCanvas}
-          className="cm-seg-btn"
-          data-active={isCanvas}
-          onClick={() => setSection("canvas")}
-        >
-          <Ic d="M3 4h5v16H3zM11 4h10v7H11zM11 13h10v7H11z" />
-          <span>{t.canvas.tabCanvas}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={isGallery}
-          className="cm-seg-btn"
-          data-active={isGallery}
-          onClick={() => setSection("assets")}
-        >
-          <Ic d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" />
-          <span>{t.canvas.tabGallery}</span>
-        </button>
-      </div>
-
-      <div className="us-tb-actions">
-        {/* Zoom HUD (Canvas only) */}
+    <header className="kl-topbar">
+      <div className="kl-tb-left">
+        <span className="kl-tb-crumb">{breadcrumb}</span>
         {isCanvas && (
-          <div className="cm-zoom-bar" aria-label="Canvas zoom">
+          <span className="kl-saved-pill" role="status" aria-live="polite">
+            <span className="kl-saved-dot" aria-hidden="true" />
+            <span>{t.canvas.saved}</span>
+          </span>
+        )}
+      </div>
+
+      {/* Center Canvas / Gallery Toggle when in deep production */}
+      {(isCanvas || isGallery) && (
+        <div className="kl-seg" role="tablist" aria-label="Workspace view" data-tour="view-toggle">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={isCanvas}
+            className="kl-seg-btn"
+            data-active={isCanvas}
+            onClick={() => setSection("canvas")}
+          >
+            {t.canvas.tabCanvas}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={isGallery}
+            className="kl-seg-btn"
+            data-active={isGallery}
+            onClick={() => setSection("assets")}
+          >
+            {t.canvas.tabGallery}
+          </button>
+        </div>
+      )}
+
+      <div className="kl-tb-right">
+        {isCanvas && (
+          <div className="kl-zoom-bar" aria-label="Canvas zoom">
             <button
               type="button"
-              className="cm-zoom-btn"
+              className="kl-zoom-btn"
               aria-label="Zoom out"
               onClick={() => setCanvasView({ zoom: Number((canvasView.zoom - 0.1).toFixed(2)) })}
             >
               <Ic d="M5 12h14" size={12} />
             </button>
-            <span className="cm-mono cm-zoom-val">{Math.round(canvasView.zoom * 100)}%</span>
+            <span className="cm-mono kl-zoom-val">{Math.round(canvasView.zoom * 100)}%</span>
             <button
               type="button"
-              className="cm-zoom-btn"
+              className="kl-zoom-btn"
               aria-label="Zoom in"
               onClick={() => setCanvasView({ zoom: Number((canvasView.zoom + 0.1).toFixed(2)) })}
             >
               <Ic d="M12 5v14M5 12h14" size={12} />
             </button>
-            <span className="cm-zoom-sep" aria-hidden="true" />
-            <button type="button" className="cm-zoom-btn cm-zoom-fit" onClick={resetCanvasView}>
+            <span className="kl-zoom-sep" aria-hidden="true" />
+            <button type="button" className="kl-zoom-btn kl-zoom-txt" onClick={resetCanvasView}>
               {t.canvas.fitView}
             </button>
-            <span className="cm-zoom-sep" aria-hidden="true" />
+            <span className="kl-zoom-sep" aria-hidden="true" />
             <button
               type="button"
-              className="cm-zoom-btn cm-zoom-fit"
+              className="kl-zoom-btn kl-zoom-txt"
               onClick={() => {
                 resetCanvasView();
                 resetNodePositions(project.id);
@@ -174,27 +187,26 @@ export function WorkspaceTopbar({
           </div>
         )}
 
-        {/* Gallery Filter Popover (Gallery only) */}
         {isGallery && (
-          <div className="us-pop-wrap">
+          <div className="kl-pop-wrap">
             <button
               type="button"
-              className="us-tb-btn"
+              className="kl-tb-btn"
               data-active={filter !== "all"}
               onClick={() => {
                 setHelpOpen(false);
                 setFilterOpen((v) => !v);
               }}
             >
-              <span>{t.topbar.filter}</span>
+              {t.topbar.filter}
             </button>
             {filterOpen && (
-              <div className="us-popover us-popover-right">
+              <div className="kl-menu-pop kl-menu-right">
                 {filterOptions.map((opt) => (
                   <button
                     key={opt.id}
                     type="button"
-                    className="us-pop-item"
+                    className="kl-menu-item"
                     data-selected={filter === opt.id}
                     onClick={() => {
                       setFilter(opt.id);
@@ -209,19 +221,17 @@ export function WorkspaceTopbar({
           </div>
         )}
 
-        {/* Calm / Advanced Mode Switch */}
-        <button
-          type="button"
-          className="us-tb-btn"
-          data-active={advancedMode}
-          onClick={() => setAdvancedMode(!advancedMode)}
-          title={advancedMode ? t.canvas.advancedHint : t.canvas.calmHint}
-        >
-          <Ic d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" size={12} />
-          <span>{advancedMode ? t.canvas.advancedMode : t.canvas.calmMode}</span>
-        </button>
+        {isCanvas && (
+          <button
+            type="button"
+            className="kl-tb-btn"
+            data-active={advancedMode}
+            onClick={() => setAdvancedMode(!advancedMode)}
+          >
+            {advancedMode ? t.canvas.advancedMode : t.canvas.calmMode}
+          </button>
+        )}
 
-        {/* Universal Upload with Browser-Side Safety Scan */}
         <input
           ref={fileRef}
           type="file"
@@ -231,7 +241,7 @@ export function WorkspaceTopbar({
         />
         <button
           type="button"
-          className="us-tb-btn"
+          className="kl-tb-btn"
           disabled={uploading}
           onClick={() => fileRef.current?.click()}
         >
@@ -239,42 +249,51 @@ export function WorkspaceTopbar({
           <span>{uploading ? t.topbar.uploading : t.topbar.upload}</span>
         </button>
 
-        {/* Advanced Export + Publish shortcuts */}
-        {advancedMode && (
-          <button type="button" className="us-tb-btn" onClick={onExportManifest}>
-            <Ic d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" size={12} />
-            <span>{t.topbar.export}</span>
+        {isCanvas && advancedMode && (
+          <button type="button" className="kl-tb-btn" onClick={onExportManifest}>
+            {t.topbar.export}
           </button>
         )}
 
+        {isCanvas && (
+          <>
+            <button
+              type="button"
+              data-tour="topbar-publish"
+              className="kl-tb-lime"
+              disabled={publishing}
+              onClick={onPublish}
+            >
+              {publishing ? t.topbar.publishing : t.canvas.assembleBtn}
+            </button>
+            <button
+              type="button"
+              data-tour="copilot-btn"
+              className="kl-tb-btn"
+              data-active={copilotOpen}
+              onClick={toggleCopilot}
+              aria-pressed={copilotOpen}
+            >
+              {t.canvas.assistantBtn}
+            </button>
+          </>
+        )}
+
+        {/* Quick MN / EN Toggle */}
         <button
           type="button"
-          data-tour="topbar-publish"
-          className="cm-tb-publish"
-          disabled={publishing}
-          onClick={onPublish}
+          className="kl-tb-btn cm-mono"
+          aria-label="Switch language"
+          onClick={() => setLocale(locale === "mn" ? "en" : "mn")}
         >
-          <span>{publishing ? t.topbar.publishing : t.canvas.assembleBtn}</span>
+          {locale === "mn" ? "MN" : "EN"}
         </button>
 
-        {/* Assistant / Copilot Right Drawer Trigger */}
-        <button
-          type="button"
-          data-tour="copilot-btn"
-          className="us-tb-btn cm-copilot-btn"
-          data-active={copilotOpen}
-          onClick={toggleCopilot}
-          aria-pressed={copilotOpen}
-        >
-          <Ic d="M3 4h18v16H3zM15 4v16" size={13} />
-          <span>{t.canvas.assistantBtn}</span>
-        </button>
-
-        {/* Persistent Help (?) Menu */}
-        <div className="us-pop-wrap">
+        {/* Help (?) Tour Menu */}
+        <div className="kl-pop-wrap">
           <button
             type="button"
-            className="us-tb-btn us-tb-help"
+            className="kl-tb-btn kl-tb-icon"
             data-active={helpOpen}
             aria-label={t.tour.helpLabel}
             title={t.tour.helpLabel}
@@ -286,34 +305,27 @@ export function WorkspaceTopbar({
             ?
           </button>
           {helpOpen && (
-            <div className="us-popover us-popover-right us-help-popover">
+            <div className="kl-menu-pop kl-menu-right kl-menu-wide">
               <button
                 type="button"
-                className="us-pop-item"
+                className="kl-menu-item"
                 onClick={() => {
                   setHelpOpen(false);
                   startTour(0);
                 }}
               >
-                <span>{t.tour.giveMeTour}</span>
+                {t.tour.giveMeTour}
               </button>
               <button
                 type="button"
-                className="us-pop-item"
+                className="kl-menu-item"
                 onClick={() => {
                   setHelpOpen(false);
                   openWelcome();
                 }}
               >
-                <span>{t.tour.pickFocus}</span>
+                {t.tour.pickFocus}
               </button>
-              <div className="us-help-divider" />
-              <div className="us-help-meta">
-                <div className="us-help-heading">{t.tour.shortcutsTitle}</div>
-                <div>{t.tour.shortcutGenerate}</div>
-                <div>{t.tour.shortcutClose}</div>
-                <div>{t.tour.shortcutArrows}</div>
-              </div>
             </div>
           )}
         </div>

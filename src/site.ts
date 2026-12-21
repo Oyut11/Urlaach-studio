@@ -22,8 +22,8 @@ export const SITE_TITLE = `${SITE_NAME} — ${SITE_DESCRIPTOR}`;
 export const SITE_DESCRIPTION =
   "Urlaach Studio — OpenRouter-powered AI image and video production studio for commercials, brand films, microdramas, explainers, and social reels.";
 
-/** Matte charcoal Cinema Monograph ground; also installed-app and browser-chrome color. */
-export const STUDIO_BG = "#0f0f10";
+/** Obsidian Kling cinema studio ground; also installed-app and browser-chrome color. */
+export const STUDIO_BG = "#090a0d";
 
 /* The card built by scripts/build-brand-assets.mjs. It lives in public/ rather
    than as an app/opengraph-image file on purpose: the file convention outranks
