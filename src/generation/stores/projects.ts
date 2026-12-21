@@ -3,17 +3,28 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import {
+  aspectRatioToCss,
+  compileLockedStyleDirective,
+  resolveEffectiveAspectRatio,
+  type ContentFormat,
+  type LockedVisualStyle,
+  type ProjectAspectRatio,
+  type ProjectDynamicRange,
+  type ProjectResolution,
+} from "../creative-types";
 import { browserStorage } from "./browser-storage";
 
-export type ContentFormat =
-  | "explainer"
-  | "short_film"
-  | "commercial_ad"
-  | "brand_ad"
-  | "short_animation"
-  | "microdrama"
-  | "ugc"
-  | "social_content";
+export {
+  aspectRatioToCss,
+  compileLockedStyleDirective,
+  resolveEffectiveAspectRatio,
+  type ContentFormat,
+  type LockedVisualStyle,
+  type ProjectAspectRatio,
+  type ProjectDynamicRange,
+  type ProjectResolution,
+};
 
 export type StudioFolder = {
   id: string;
@@ -26,6 +37,10 @@ export type StudioProject = {
   format: ContentFormat;
   targetDuration: number;
   aspectRatio: string;
+  resolution?: ProjectResolution;
+  dynamicRange?: ProjectDynamicRange;
+  clipDuration?: number;
+  lockedStyle?: LockedVisualStyle;
   concept: string;
   voiceoverScript: string;
   voiceoverAudioUrl?: string;
@@ -58,6 +73,9 @@ const DEFAULT_PROJECT: StudioProject = {
   format: "commercial_ad",
   targetDuration: 8,
   aspectRatio: "9:16",
+  resolution: "1080p",
+  dynamicRange: "standard",
+  clipDuration: 5,
   concept: "",
   voiceoverScript: "",
   folders: [{ id: "folder-getting-started", name: "Эхлэл" }],
@@ -81,6 +99,9 @@ export const useProjects = create<ProjectsState>()(
           format: "social_content",
           targetDuration: 15,
           aspectRatio: "9:16",
+          resolution: "1080p",
+          dynamicRange: "standard",
+          clipDuration: 5,
           concept: "",
           voiceoverScript: "",
           folders: [{ id: `folder-start-${Date.now().toString(36)}`, name: "Эхлэл" }],
@@ -112,6 +133,9 @@ export const useProjects = create<ProjectsState>()(
               format: "commercial_ad",
               targetDuration: 60,
               aspectRatio: "16:9",
+              resolution: "1080p",
+              dynamicRange: "standard",
+              clipDuration: 5,
               concept: "",
               voiceoverScript: "",
               folders: [{ id: `folder-start-${Date.now().toString(36)}`, name: "Эхлэл" }],

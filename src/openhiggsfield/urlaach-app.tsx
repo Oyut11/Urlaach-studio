@@ -22,9 +22,22 @@ import { compileCinemaPrompt, resolveScopedElements, useCinema } from "@/generat
 import {
   formatMemoryForDirector,
   useAgentHandoff,
+  type PersistedChatSession,
+  type PersistedDirectorSession,
 } from "@/generation/stores/handoff";
+import {
+  compileAgentMemoryContext,
+  useAgentMemory,
+  type AgentMemorySnapshot,
+} from "@/generation/stores/memory";
 import { useElements, type ElementKind } from "@/generation/stores/elements";
-import { useActiveProject, useProjects, type ContentFormat } from "@/generation/stores/projects";
+import {
+  compileLockedStyleDirective,
+  resolveEffectiveAspectRatio,
+  useActiveProject,
+  useProjects,
+  type ContentFormat,
+} from "@/generation/stores/projects";
 import { useImagePrompt, useVideoPrompt } from "@/generation/stores/prompt";
 import { useSettings } from "@/generation/stores/settings";
 import {
@@ -204,6 +217,12 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
   const activeProjectId = useProjects((s) => s.activeProjectId);
   const projectsList = useProjects((s) => s.projects);
   const shotsByProject = useStoryboard((s) => s.shotsByProject);
+  const chatSessions = useAgentHandoff((s) => s.chatSessions);
+  const activeChatId = useAgentHandoff((s) => s.activeChatId);
+  const directorSessions = useAgentHandoff((s) => s.directorSessions);
+  const activeDirectorSessionId = useAgentHandoff((s) => s.activeDirectorSessionId);
+  const memoryUpdatedAt = useAgentMemory((s) => s.updatedAt);
+  const memoryEnabled = useAgentMemory((s) => s.enabled);
   const [diskHydrated, setDiskHydrated] = useState(false);
 
   const [history, setHistory] = useState<RunRecord[]>([]);
@@ -248,6 +267,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
   const galleryRef = useRef<HTMLDivElement>(null);
   const press = useRef(0);
   const alive = useRef(true);
+  const generateBusyRef = useRef(false);
 
   useEffect(() => {
     let live = true;
@@ -323,6 +343,29 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
         if (Array.isArray(data.history) && data.history.length > 0) {
           setHistory((cur) => mergeHistory(data.history as RunRecord[], cur));
         }
+        if (Array.isArray(data.chatSessions) && data.chatSessions.length > 0) {
+          useAgentHandoff
+            .getState()
+            .hydrateChatSessions(
+              data.chatSessions as PersistedChatSession[],
+              typeof data.activeChatId === "string" ? data.activeChatId : undefined,
+            );
+        }
+        if (Array.isArray(data.directorSessions) && data.directorSessions.length > 0) {
+          useAgentHandoff
+            .getState()
+            .hydrateDirectorSessions(
+              data.directorSessions as PersistedDirectorSession[],
+              typeof data.activeDirectorSessionId === "string"
+                ? data.activeDirectorSessionId
+                : null,
+            );
+        }
+        if (data.agentMemory && typeof data.agentMemory === "object") {
+          useAgentMemory
+            .getState()
+            .hydrateFromDisk(data.agentMemory as Partial<AgentMemorySnapshot>);
+        }
       })
       .catch(() => {})
       .finally(() => {
@@ -333,13 +376,25 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     };
   }, []);
 
-  // Auto-persist full Studio State (incl. gallery history, folders & trash) to disk JSON (debounced)
+  // Auto-persist full Studio State (incl. gallery history, chat history & agent memory) to disk JSON (debounced + keepalive flush on pagehide)
   useEffect(() => {
     if (!diskHydrated || !historyLoaded) return;
-    const timer = setTimeout(() => {
+    const flushState = (keepalive: boolean) => {
+      const mem = useAgentMemory.getState();
+      const agentMemorySnapshot: AgentMemorySnapshot = {
+        enabled: mem.enabled,
+        talkingStyle: mem.talkingStyle,
+        visualPreferences: mem.visualPreferences,
+        projectTendencies: mem.projectTendencies,
+        preferredDurations: mem.preferredDurations,
+        workHistory: mem.workHistory,
+        customNotes: mem.customNotes,
+        updatedAt: mem.updatedAt,
+      };
       void fetch("/api/studio-state", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        keepalive,
         body: JSON.stringify({
           activeProjectId,
           projects: projectsList,
@@ -352,10 +407,24 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
           activeChapterByProject,
           worldLockByProject,
           masterSettingsByProject,
+          chatSessions,
+          activeChatId,
+          directorSessions,
+          activeDirectorSessionId,
+          agentMemory: agentMemorySnapshot,
         }),
       }).catch(() => {});
-    }, 900);
-    return () => clearTimeout(timer);
+    };
+    const timer = setTimeout(() => flushState(false), 900);
+    const onPageHide = () => {
+      clearTimeout(timer);
+      flushState(true);
+    };
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("pagehide", onPageHide);
+    };
   }, [
     diskHydrated,
     historyLoaded,
@@ -370,6 +439,12 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     activeChapterByProject,
     worldLockByProject,
     masterSettingsByProject,
+    chatSessions,
+    activeChatId,
+    directorSessions,
+    activeDirectorSessionId,
+    memoryUpdatedAt,
+    memoryEnabled,
   ]);
 
   // Single source of truth: invalidate cached chapter/master MP4s whenever any writer
@@ -479,7 +554,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     }
   }, []);
 
-  const generate = useCallback(async () => {
+  const generateInner = useCallback(async () => {
     if (!keyConfigured) {
       setKeysOpen(true);
       return;
@@ -606,6 +681,18 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     );
   }, [activeFolderId, assignRunToFolder, elements, keyConfigured, resume]);
 
+  // Re-entry guard: a second click while submissions are in flight must never
+  // spawn duplicate paid OpenRouter jobs (double-click / impatient retry).
+  const generate = useCallback(async () => {
+    if (generateBusyRef.current) return;
+    generateBusyRef.current = true;
+    try {
+      await generateInner();
+    } finally {
+      generateBusyRef.current = false;
+    }
+  }, [generateInner]);
+
   const handleUploaded = useCallback(
     (url: string, file: File) => {
       const lower = file.name.toLowerCase();
@@ -688,7 +775,9 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
           transitionDurationSec: ms.transitionDurationSec,
           bgmUrl: project.bgmAudioUrl,
           targetLufs: ms.targetLufs,
-          aspectRatio: project.aspectRatio,
+          aspectRatio: resolveEffectiveAspectRatio(project.aspectRatio, project.format),
+          resolution: project.resolution ?? "1080p",
+          dynamicRange: project.dynamicRange ?? "standard",
         }),
       });
       const data = (await res.json()) as { url?: string; error?: string };
@@ -702,8 +791,8 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
         modelId: "veo-3.1-lite",
         modelLabel: "Urlaach Full Master (Clean)",
         prompt: `${project.name} — Full Chapter Master (${orderedUrls.length} ch)`,
-        ratio: ratioToCss(project.aspectRatio, "16 / 9"),
-        meta: `${orderedUrls.length} Chapters · AI Metadata Stripped`,
+        ratio: ratioToCss(resolveEffectiveAspectRatio(project.aspectRatio, project.format), "16 / 9"),
+        meta: `${orderedUrls.length} Chapters · ${project.resolution ?? "1080p"} · AI Metadata Stripped`,
         kind: "video",
         urls: [data.url],
         status: "completed",
@@ -722,8 +811,11 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     masterSettingsByProject,
     project.aspectRatio,
     project.bgmAudioUrl,
+    project.dynamicRange,
+    project.format,
     project.id,
     project.name,
+    project.resolution,
     projectChapters,
     setMasterSettings,
     t.chapters.needChapterVideo,
@@ -743,6 +835,8 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
         videoUrl: s.videoUrl!,
         subtitle: s.subtitle,
         voiceAudioUrl: s.voiceAudioUrl,
+        voiceActorId: s.voiceActorId,
+        duration: s.duration,
       }));
     const fromHistory = history
       .filter(
@@ -774,11 +868,25 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
           voiceoverUrl: project.voiceoverAudioUrl,
           bgmUrl: project.bgmAudioUrl,
           targetLufs,
-          aspectRatio: project.aspectRatio,
+          targetDuration: project.targetDuration,
+          aspectRatio: resolveEffectiveAspectRatio(project.aspectRatio, project.format),
+          resolution: project.resolution ?? "1080p",
+          dynamicRange: project.dynamicRange ?? "standard",
         }),
       });
-      const data = (await res.json()) as { url?: string; error?: string };
+      const data = (await res.json()) as {
+        url?: string;
+        error?: string;
+        warnings?: string[];
+      };
       if (!res.ok || !data.url) throw new Error(data.error || "Assembly failed");
+      if (Array.isArray(data.warnings) && data.warnings.length > 0) {
+        setNotice(
+          locale === "mn"
+            ? `⚠ Дууны анхааруулга ${data.warnings.length}: ${data.warnings[0]}`
+            : `⚠ Audio warning (${data.warnings.length}): ${data.warnings[0]}`,
+        );
+      }
       const id = `master-${Date.now().toString(36)}`;
       const masterRec: RunRecord = {
         id,
@@ -787,8 +895,8 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
         modelId: "veo-3.1-lite",
         modelLabel: "Urlaach Master (Clean)",
         prompt: `${project.name} — Final Clean Master`,
-        ratio: ratioToCss(project.aspectRatio, "9 / 16"),
-        meta: "1080p · AI Metadata Stripped",
+        ratio: ratioToCss(resolveEffectiveAspectRatio(project.aspectRatio, project.format), "9 / 16"),
+        meta: `${project.resolution ?? "1080p"} · AI Metadata Stripped`,
         kind: "video",
         urls: [data.url],
         status: "completed",
@@ -807,13 +915,17 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     history,
     project.aspectRatio,
     project.bgmAudioUrl,
+    project.dynamicRange,
     project.format,
     project.name,
+    project.resolution,
+    project.targetDuration,
     project.voiceoverAudioUrl,
     projectChapters.length,
     shots,
     stitchMaster,
     trashedIds,
+    locale,
   ]);
 
   const visible = useMemo(() => {
@@ -833,6 +945,17 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
 
   const pickedSet = useMemo(() => new Set(selected), [selected]);
   const busy = runs.length > 0 || history.some((r) => r.status === "running");
+
+  // Guard against accidental tab/window close while renders, directing, or FFmpeg assembly are active.
+  useEffect(() => {
+    if (!busy && !publishing && !stitchingMaster && !directing) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [busy, publishing, stitchingMaster, directing]);
 
   const viewerItem = viewerId
     ? (history.find((r) => r.id === viewerId && r.status !== "running") ?? null)
@@ -885,9 +1008,11 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
           videoUrl: s.videoUrl!,
           subtitle: s.subtitle,
           voiceAudioUrl: s.voiceAudioUrl,
+          voiceActorId: s.voiceActorId,
+          duration: s.duration,
         }));
       if (chShots.length === 0) {
-        setError("Энэ бүлэгт угсрах бэлэн видео хараахан алга.");
+        setError("Энэ бүлэгт нэгтгэх бэлэн видео хараахан алга.");
         return;
       }
       const ms = masterSettingsByProject[project.id] ?? DEFAULT_MASTER_SETTINGS;
@@ -904,11 +1029,25 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             // Stage A keeps chapter previews BGM-free so Stage B (stitchMaster) mixes
             // continuous ducked BGM once across the entire stitched master without doubling.
             targetLufs: ms.targetLufs,
-            aspectRatio: project.aspectRatio,
+            targetDuration: ch.targetDuration,
+            aspectRatio: resolveEffectiveAspectRatio(project.aspectRatio, project.format),
+            resolution: project.resolution ?? "1080p",
+            dynamicRange: project.dynamicRange ?? "standard",
           }),
         });
-        const data = (await res.json()) as { url?: string; error?: string };
+        const data = (await res.json()) as {
+          url?: string;
+          error?: string;
+          warnings?: string[];
+        };
         if (!res.ok || !data.url) throw new Error(data.error || "Chapter assembly failed");
+        if (Array.isArray(data.warnings) && data.warnings.length > 0) {
+          setNotice(
+            locale === "mn"
+              ? `⚠ Дууны анхааруулга ${data.warnings.length}: ${data.warnings[0]}`
+              : `⚠ Audio warning (${data.warnings.length}): ${data.warnings[0]}`,
+          );
+        }
         updateChapter(project.id, chapterId, {
           chapterVideoUrl: data.url,
           status: "assembled",
@@ -941,12 +1080,16 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     [
       masterSettingsByProject,
       project.aspectRatio,
+      project.dynamicRange,
+      project.format,
       project.id,
       project.name,
+      project.resolution,
       projectChapters,
       shots,
       t.chapters.chapterPrefix,
       updateChapter,
+      locale,
     ],
   );
 
@@ -978,13 +1121,18 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             mode: "chapter_shots",
             agentModelId,
             conversationMemory: conversationMemory || undefined,
+            agentMemory: compileAgentMemoryContext() || undefined,
             projectName: project.name,
             format: project.format,
-            aspectRatio: project.aspectRatio,
+            aspectRatio: resolveEffectiveAspectRatio(project.aspectRatio, project.format),
+            resolution: project.resolution ?? "1080p",
+            dynamicRange: project.dynamicRange ?? "standard",
+            clipDuration: project.clipDuration ?? 5,
             locale,
             concept: project.concept,
             script: project.voiceoverScript || project.concept,
-            styleNote: wl.styleNote,
+            styleNote: compileLockedStyleDirective(project.lockedStyle, wl.styleNote),
+            lockedStyle: project.lockedStyle,
             chapter: {
               index: ch.index,
               title: ch.title,
@@ -1054,10 +1202,14 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
       elements,
       locale,
       project.aspectRatio,
+      project.clipDuration,
       project.concept,
+      project.dynamicRange,
       project.format,
       project.id,
+      project.lockedStyle,
       project.name,
+      project.resolution,
       project.voiceoverScript,
       projectChapters,
       setChapterShots,
@@ -1100,6 +1252,12 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
       try {
         // Long-video Chapter Mode automatically activates at >= 120s (2+ minutes)
         const agentModelId = useWorkspace.getState().agentModelId;
+        const currentWorldLock =
+          useChapters.getState().worldLockByProject[project.id] ?? DEFAULT_WORLD_LOCK;
+        const activeStyleNote = compileLockedStyleDirective(
+          project.lockedStyle,
+          currentWorldLock.styleNote,
+        );
         if (targetDur >= 120) {
           const res = await fetch("/api/director", {
             method: "POST",
@@ -1108,12 +1266,18 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
               mode: "outline",
               agentModelId,
               conversationMemory,
+              agentMemory: compileAgentMemoryContext() || undefined,
               projectName: project.name,
               concept: clean,
               script: scriptText,
               format: fmt ?? project.format,
-              aspectRatio: project.aspectRatio,
+              aspectRatio: resolveEffectiveAspectRatio(project.aspectRatio, fmt ?? project.format),
+              resolution: project.resolution ?? "1080p",
+              dynamicRange: project.dynamicRange ?? "standard",
+              clipDuration: project.clipDuration ?? 5,
               targetDuration: targetDur,
+              styleNote: activeStyleNote || undefined,
+              lockedStyle: project.lockedStyle,
               elements: elements.map((e) => ({
                 kind: e.kind,
                 name: e.name,
@@ -1166,7 +1330,8 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
               description: se.description?.trim() || "",
               voiceActorId: se.voiceActorId,
               projectId: project.id,
-              locked: false,
+              projectName: project.name,
+              locked: true,
             });
             attachedIds.push(savedEl.id);
             if (!defaultVoiceActorId && se.voiceActorId) {
@@ -1176,9 +1341,12 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
 
           setChapters(project.id, builtChapters);
           setWorldLock(project.id, {
-            locked: false,
+            locked: Boolean(project.lockedStyle) || currentWorldLock.locked,
             elementIds: attachedIds,
-            styleNote: data.styleNote?.trim() || "",
+            // Never let the LLM overwrite a user-chosen visual style lock
+            styleNote: project.lockedStyle
+              ? compileLockedStyleDirective(project.lockedStyle)
+              : data.styleNote?.trim() || currentWorldLock.styleNote || "",
             defaultVoiceActorId,
           });
           setShots(project.id, []);
@@ -1186,8 +1354,8 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
           return;
         }
 
-        // Standard short-video flow (<= 90s): single lane of shots
-        clearProjectChapters(project.id);
+        // Standard short-video flow (<= 90s): single lane of shots; preserve user's locked world style
+        clearProjectChapters(project.id, { preserveWorldLock: true });
         const res = await fetch("/api/director", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1195,12 +1363,27 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             mode: "shots",
             agentModelId,
             conversationMemory,
+            agentMemory: compileAgentMemoryContext() || undefined,
             projectName: project.name,
             concept: clean,
             script: scriptText,
             format: fmt ?? project.format,
-            aspectRatio: project.aspectRatio,
+            aspectRatio: resolveEffectiveAspectRatio(project.aspectRatio, fmt ?? project.format),
+            resolution: project.resolution ?? "1080p",
+            dynamicRange: project.dynamicRange ?? "standard",
+            clipDuration: project.clipDuration ?? 5,
             targetDuration: targetDur,
+            styleNote: activeStyleNote || undefined,
+            lockedStyle: project.lockedStyle,
+            elements: elements
+              .filter((e) => !e.projectId || e.projectId === project.id)
+              .map((e) => ({
+                kind: e.kind,
+                name: e.name,
+                handle: e.handle,
+                description: e.description,
+                voiceActorId: e.voiceActorId,
+              })),
             locale,
           }),
         });
@@ -1212,14 +1395,56 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             subtitle?: string;
             modelId?: string;
           }>;
+          suggestedElements?: Array<{
+            kind?: ElementKind;
+            name?: string;
+            handle?: string;
+            description?: string;
+            voiceActorId?: string;
+          }>;
+          trimmedShotCount?: number;
         } | null;
+
+        // Persist recurring @Elements (cast, wardrobe, objects, setting) for short videos too
+        // so keyframes and videos share one locked world instead of drifting scene-to-scene.
+        if (res.ok && Array.isArray(data?.suggestedElements) && data.suggestedElements.length > 0) {
+          const attachedIds = new Set<string>(currentWorldLock.elementIds);
+          let defaultVoiceActorId = currentWorldLock.defaultVoiceActorId;
+          for (const se of data.suggestedElements) {
+            if (!se.name?.trim()) continue;
+            const savedEl = upsertElementByHandle({
+              kind: se.kind ?? "character",
+              name: se.name.trim(),
+              handle: se.handle?.trim() || se.name.trim(),
+              description: se.description?.trim() || "",
+              voiceActorId: se.voiceActorId,
+              projectId: project.id,
+              projectName: project.name,
+              locked: true,
+            });
+            attachedIds.add(savedEl.id);
+            if (!defaultVoiceActorId && se.voiceActorId) {
+              defaultVoiceActorId = se.voiceActorId;
+            }
+          }
+          setWorldLock(project.id, {
+            ...currentWorldLock,
+            locked: true,
+            elementIds: Array.from(attachedIds),
+            ...(activeStyleNote ? { styleNote: activeStyleNote } : {}),
+            ...(defaultVoiceActorId ? { defaultVoiceActorId } : {}),
+          });
+        }
 
         const mapped: StoryboardShot[] =
           res.ok && Array.isArray(data?.shots) && data.shots.length > 0
             ? data.shots.map((s, idx) => ({
                 id: `shot-${Date.now().toString(36)}-${idx + 1}`,
                 title: s.title?.trim() || `Үзэгдэл ${idx + 1}`,
-                duration: typeof s.duration === "number" && s.duration > 0 ? s.duration : 5,
+                duration:
+                  typeof s.duration === "number" && s.duration > 0
+                    ? s.duration
+                    : (project.clipDuration ?? 5),
                 prompt: s.prompt?.trim() || clean,
                 subtitle: s.subtitle?.trim() || "",
                 modelId: s.modelId?.trim() || "veo-3.1-lite",
@@ -1229,7 +1454,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                 {
                   id: `shot-${Date.now().toString(36)}-1`,
                   title: "Үзэгдэл 1",
-                  duration: 5,
+                  duration: project.clipDuration ?? 5,
                   prompt: clean,
                   subtitle: "",
                   modelId: "veo-3.1-lite",
@@ -1237,6 +1462,14 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                 },
               ];
         setShots(project.id, mapped);
+        if (typeof data?.trimmedShotCount === "number" && data.trimmedShotCount > 0) {
+          setNotice(
+            locale === "en"
+              ? `${data.trimmedShotCount} excess scene(s) trimmed to strictly fit your ${targetDur}s budget.`
+              : `Таны сонгосон ${targetDur}с хугацаанд багтаахын тулд илүү ${data.trimmedShotCount} үзэгдлийг хаслаа.`,
+          );
+          setTimeout(() => setNotice(null), 6000);
+        }
         if (!options?.stayInDirector) setSection("canvas");
       } catch (caught) {
         if (targetDur >= 120) {
@@ -1246,7 +1479,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             {
               id: `shot-${Date.now().toString(36)}-1`,
               title: "Үзэгдэл 1",
-              duration: 5,
+              duration: project.clipDuration ?? 5,
               prompt: clean,
               subtitle: "",
               modelId: "veo-3.1-lite",
@@ -1264,9 +1497,13 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
       elements,
       locale,
       project.aspectRatio,
+      project.clipDuration,
+      project.dynamicRange,
       project.format,
       project.id,
+      project.lockedStyle,
       project.name,
+      project.resolution,
       project.targetDuration,
       setChapters,
       setSection,

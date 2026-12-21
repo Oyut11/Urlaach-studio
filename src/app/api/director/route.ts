@@ -1,12 +1,25 @@
+import { createHash } from "node:crypto";
+
 import { NextResponse } from "next/server";
 
+import { TTS_MODELS } from "@/audio/tts-models";
 import { VOICE_CAST } from "@/audio/voice-cast";
 import { callOpenRouterAgent } from "@/generation/agent-cache";
 import {
   DEFAULT_AGENT_MODEL_ID,
   isAllowedAgentModel,
 } from "@/generation/catalog/agent-models";
+import { CREATIVE_STYLE_AGNOSTIC_DOCTRINE_EN } from "@/generation/catalog/creative-doctrine";
+import {
+  URLAACH_SAFETY_POLICY_EN,
+  checkPreFlightSafety,
+} from "@/generation/safety-policy";
 import { clampDurationForModel } from "@/generation/catalog/openrouter-models";
+import {
+  commentMentionsDuration,
+  compileLockedStyleDirective,
+  fitShotDurationsToBudget,
+} from "@/generation/creative-types";
 import { resolveOpenRouterAuth } from "@/generation/server-auth";
 import type { ElementKind } from "@/generation/stores/elements";
 
@@ -49,14 +62,28 @@ type DirectorRequestBody = {
   projectName?: string;
   format?: string;
   targetDuration?: number;
+  clipDuration?: number;
   aspectRatio?: string;
+  resolution?: string;
+  dynamicRange?: string;
   concept?: string;
   script?: string;
   /** Full conversation memory transferred seamlessly from Chat Mode Assistant. */
   conversationMemory?: string;
+  /** System-wide Main Agent Memory (empty when disabled in Settings). */
+  agentMemory?: string;
   elements?: DirectorElementInput[];
   lockedElements?: DirectorElementInput[];
   styleNote?: string;
+  lockedStyle?: {
+    styleId?: string;
+    titleEn?: string;
+    titleMn?: string;
+    directive?: string;
+    references?: string;
+    toneDirection?: string;
+    lockedByUser?: boolean;
+  };
   chapter?: {
     index?: number;
     title?: string;
@@ -82,6 +109,13 @@ type DirectorRequestBody = {
   existingScenesSummary?: string;
   /** When true, the user explicitly asked to produce the concrete plan now. */
   requestPlanNow?: boolean;
+  /** Live project audio choices so the Lead Director never re-asks what the user already configured. */
+  audioContext?: {
+    hasBgm?: boolean;
+    ttsSelection?: string;
+    ttsApproved?: boolean;
+    ttsSkipped?: boolean;
+  };
   locale?: "mn" | "en";
 };
 
@@ -100,6 +134,10 @@ const VALID_VIDEO_MODELS = new Set([
   "wan-3",
   "seedance-2.5",
 ]);
+
+const TTS_MODEL_GUIDE_EN = TTS_MODELS.map(
+  (m) => `${m.label} [${m.id} · ${m.provider}] (${m.tagEn}): ${m.descEn}`,
+).join(" | ");
 
 const VALID_VOICE_IDS = new Set(VOICE_CAST.map((v) => v.id));
 
@@ -152,34 +190,8 @@ function normalizeShots(raw: unknown, locale: "mn" | "en"): DirectorShot[] {
   return out;
 }
 
-function normalizeOutline(
-  parsed: Record<string, unknown>,
-  expectedChapters: number,
-  targetDuration: number,
-  locale: "mn" | "en",
-): { chapters: OutlineChapter[]; suggestedElements: SuggestedElement[]; styleNote: string } {
-  const rawChapters = Array.isArray(parsed.chapters) ? parsed.chapters : [];
-  const defaultPerChapter = Math.max(30, Math.min(90, Math.round(targetDuration / expectedChapters)));
-
-  const chapters: OutlineChapter[] = [];
-  for (let i = 0; i < rawChapters.length && chapters.length < 10; i++) {
-    const c = rawChapters[i] as Record<string, unknown> | null;
-    if (!c || typeof c !== "object") continue;
-    const title =
-      typeof c.title === "string" && c.title.trim()
-        ? c.title.trim()
-        : locale === "en"
-          ? `Chapter ${i + 1}`
-          : `Бүлэг ${i + 1}`;
-    const summary = typeof c.summary === "string" ? c.summary.trim() : "";
-    const durNum = Number(c.targetDuration);
-    const dur = Number.isFinite(durNum)
-      ? Math.max(30, Math.min(90, Math.round(durNum)))
-      : defaultPerChapter;
-    chapters.push({ title, summary, targetDuration: dur });
-  }
-
-  const rawElements = Array.isArray(parsed.suggestedElements) ? parsed.suggestedElements : [];
+function normalizeSuggestedElements(raw: unknown): SuggestedElement[] {
+  const rawElements = Array.isArray(raw) ? raw : [];
   const seenHandles = new Set<string>();
   const suggestedElements: SuggestedElement[] = [];
 
@@ -208,6 +220,37 @@ function normalizeOutline(
       ...(voiceRaw && VALID_VOICE_IDS.has(voiceRaw) ? { voiceActorId: voiceRaw } : {}),
     });
   }
+  return suggestedElements;
+}
+
+function normalizeOutline(
+  parsed: Record<string, unknown>,
+  expectedChapters: number,
+  targetDuration: number,
+  locale: "mn" | "en",
+): { chapters: OutlineChapter[]; suggestedElements: SuggestedElement[]; styleNote: string } {
+  const rawChapters = Array.isArray(parsed.chapters) ? parsed.chapters : [];
+  const defaultPerChapter = Math.max(30, Math.min(90, Math.round(targetDuration / expectedChapters)));
+
+  const chapters: OutlineChapter[] = [];
+  for (let i = 0; i < rawChapters.length && chapters.length < 10; i++) {
+    const c = rawChapters[i] as Record<string, unknown> | null;
+    if (!c || typeof c !== "object") continue;
+    const title =
+      typeof c.title === "string" && c.title.trim()
+        ? c.title.trim()
+        : locale === "en"
+          ? `Chapter ${i + 1}`
+          : `Бүлэг ${i + 1}`;
+    const summary = typeof c.summary === "string" ? c.summary.trim() : "";
+    const durNum = Number(c.targetDuration);
+    const dur = Number.isFinite(durNum)
+      ? Math.max(30, Math.min(90, Math.round(durNum)))
+      : defaultPerChapter;
+    chapters.push({ title, summary, targetDuration: dur });
+  }
+
+  const suggestedElements = normalizeSuggestedElements(parsed.suggestedElements);
 
   const styleNote = typeof parsed.styleNote === "string" ? parsed.styleNote.trim() : "";
   return { chapters, suggestedElements, styleNote };
@@ -255,7 +298,7 @@ async function callDirectorLlm(params: {
     baseUrl: params.baseUrl,
     apiKey: params.apiKey,
     requestedModelId: params.model,
-    staticSystemPrompt: params.systemPrompt,
+    staticSystemPrompt: `${params.systemPrompt}\n\n${URLAACH_SAFETY_POLICY_EN}`,
     turns: [{ role: "user", content: params.userMessage }],
     temperature: params.repairHint ? 0.25 : 0.45,
     maxTokens: params.maxTokens,
@@ -286,8 +329,51 @@ function boundMemoryPreserveEdges(raw: string, maxChars: number): string {
   return `${clean.slice(0, headLen)}${marker}${clean.slice(-tailLen)}`;
 }
 
+// ---------- revise_shot loop guard ----------
+// Bounds paid LLM revisions per shot and replays identical requests instead of
+// re-billing the model. In-memory only: a dev-server restart resets the window,
+// which is acceptable for this local-first single-user app.
+const REVISE_WINDOW_MS = 60 * 60 * 1000;
+const REVISE_MAX_PER_WINDOW = 8;
+const REVISE_DEDUPE_MS = 2 * 60 * 1000;
+
+type ReviseShotLedgerEntry = {
+  windowStart: number;
+  count: number;
+  /** fingerprint -> { at, result } for idempotent replay of identical requests */
+  fingerprints: Map<string, { at: number; result: Record<string, unknown> }>;
+};
+const reviseShotLedger = new Map<string, ReviseShotLedgerEntry>();
+
+function reviseShotKey(shot: { id?: string; title?: string; prompt?: string }): string {
+  if (typeof shot.id === "string" && shot.id.trim()) return `id:${shot.id.trim()}`;
+  return `fp:${createHash("sha256")
+    .update(`${shot.title ?? ""}|${shot.prompt ?? ""}`)
+    .digest("hex")
+    .slice(0, 24)}`;
+}
+
+function reviseFingerprint(shotPrompt: string, shotSubtitle: string, comment: string): string {
+  return createHash("sha256")
+    .update(`${shotPrompt}${shotSubtitle}${comment}`)
+    .digest("hex")
+    .slice(0, 32);
+}
+
 const MONGOLIAN_SUBTITLE_RULES =
   `Mongolian subtitle quality rules: write natural, active spoken Mongolian; minimize passive "-гд-" and abstract "-лт" nominalizations; never place a comma before "харин" (end the previous sentence with "." and start "Харин ..."); use standard double quotes "..." (never «...»); keep each subtitle comfortable to speak within its shot duration (~3 words/sec).`;
+
+const USER_CREATIVE_LOCK_RULE =
+  `ABSOLUTE USER CREATIVE SOVEREIGNTY (STRICTLY FORBIDDEN TO ALTER):
+- It is STRICTLY FORBIDDEN to alter, soften, reinterpret, substitute, or override the user's chosen visual style (whether picked from Urlaach Studio's 60 visual styles or explicitly written/invented by the user), tone, creative direction, or duration.
+- When a Locked Visual Style is provided, you MUST preserve it verbatim in "styleNote" and reflect its exact visual medium, rendering aesthetic, texture, color palette, and lighting inside EVERY shot prompt and visual element description. Never drift toward generic photorealism or live-action if the user chose an animation, painterly, comic, anime, clay, or stylized look.
+- Never alter the user's chosen target duration or preferred clip duration.
+
+${CREATIVE_STYLE_AGNOSTIC_DOCTRINE_EN}`;
+
+function resolveVerbatimLockedStyle(body: DirectorRequestBody): string {
+  return compileLockedStyleDirective(body.lockedStyle, body.styleNote);
+}
 
 export async function POST(request: Request): Promise<NextResponse> {
   try {
@@ -359,7 +445,20 @@ export async function POST(request: Request): Promise<NextResponse> {
         );
       }
 
+      const lastUserTurn = [...turns].reverse().find((m) => m.role === "user")?.content ?? "";
+      const coworkSafety = checkPreFlightSafety(lastUserTurn);
+      if (coworkSafety.blocked) {
+        return NextResponse.json({
+          phase: "conversation",
+          replyMn: coworkSafety.messageMn,
+          replyEn: coworkSafety.messageEn,
+          planProposal: null,
+        });
+      }
+
       const targetDur = Math.max(15, Math.min(600, Number(body.targetDuration) || 60));
+      const verbatimLockedStyle = resolveVerbatimLockedStyle(body);
+      const hasUserStyleLock = Boolean(body.lockedStyle?.lockedByUser && verbatimLockedStyle);
       const lockedText =
         Array.isArray(body.elements) && body.elements.length > 0
           ? body.elements
@@ -371,17 +470,29 @@ export async function POST(request: Request): Promise<NextResponse> {
 Your core rule is: Conversation -> Plan -> Execution -> Deliver.
 You are NEVER a bossy director who jumps straight into generating videos without talking first. You are a warm, attentive, respectful creative partner who works strictly under the user's permission.
 
+${URLAACH_SAFETY_POLICY_EN}
+
+${USER_CREATIVE_LOCK_RULE}
+
 How to behave in each phase:
 1. CONVERSATION ("phase": "conversation"):
    - When the user shares an initial or broad idea (e.g. "Байгууллагын сурталчилгааны бичлэг хийх"), welcome their idea warmly and brainstorm TOGETHER first.
-   - Ask 2 to 4 simple, natural, high-value co-working questions:
-     * What imagery, visual mood, or colors do they picture?
+   - If the user has ALREADY locked a visual style, tone, direction, or duration, acknowledge and honor it faithfully—never propose replacing or changing their chosen style or duration.
+   - Ask 2 to 4 simple, natural, high-value co-working questions only about details that are NOT yet specified:
+     * What imagery, mood, or colors do they picture (skip if already locked)?
      * Do they already have reference images, brand logos, or product photos they want to attach (using the + button)?
      * Would they like you to draft the script/narration together first, or do they already have text?
+     * MANDATORY TTS & BACKGROUND MUSIC CHECK (ALWAYS ASK UNLESS ALREADY DECIDED):
+       - Ask whether they want AI voiceover/narration (TTS) for this project, or no voiceover. When the project benefits from speech/narration, proactively advise which TTS AI model fits best from the developer-configured studio TTS catalog: ${TTS_MODEL_GUIDE_EN}.
+       - Ask whether they want Background Music (BGM) — specifically whether they want to upload their own music file (via the Music or + button), plan/generate background music, or keep it without background music.
+       - NEVER assume TTS or BGM is approved unless the user explicitly selects or approves them; subagents only execute the audio options the user authorizes.
      * Who is the target audience and what single feeling/message should viewers remember?
+     * MANDATORY ДҮР БА ОРЧИН (ELEMENTS) AGREEMENT: Before finalizing the plan, make sure you and the user have agreed on every recurring character (дүр), location/setting (орчин), prop/object (эд зүйлс), and brand (брэнд) that will appear across scenes. Confirm their names and concrete visual traits (wardrobe, colors, architecture, materials) with the user — these become the locked @Elements saved into the studio's Дүр ба орчин library.
    - Do NOT emit "planProposal" yet during early brainstorming unless the user explicitly says they are ready for the plan OR "requestPlanNow" is true.
 2. PLAN ("phase": "plan_ready"):
    - Once the user has answered your questions and the idea is clear (or "requestPlanNow" is true), present a clear, easy-to-read Plan Proposal in "planProposal" and warmly ask for their permission to build the scenes on the canvas.
+   - Keep "targetDuration" EXACTLY ${targetDur} and preserve any Locked Visual Style verbatim in "styleNote" and "briefForGeneration".
+   - MANDATORY: "planProposal.elements" MUST list EVERY recurring character, location, prop/object, and brand agreed during the conversation — one entry per subject with kind ("character" | "location" | "prop" | "brand"), a clear name in the user's language, a unique ascii_snake_case "handle", and a concrete visual "description". Only leave it empty when the project genuinely has no recurring subjects. These elements are auto-saved into Дүр ба орчин when the user approves the plan, so omitting them loses the locked world.
    - Never assume execution has started — always wait for the user to approve the plan.
 
 Language & Style Rules:
@@ -400,21 +511,44 @@ Output ONLY valid JSON:
     "sceneCount": 6,
     "styleNote": "Concise visual mood, lighting, color palette description",
     "scriptOutline": "Short beat-by-beat narrative / voiceover outline",
-    "briefForGeneration": "Complete consolidated brief combining every agreed detail, visual note, and script beat for scene generation"
+    "briefForGeneration": "Complete consolidated brief combining every agreed detail, visual note, and script beat for scene generation",
+    "elements": [
+      {
+        "kind": "character" | "location" | "prop" | "brand",
+        "name": "Clear name in user's language (e.g. 'Гол дүр — Аялагч', 'Тал нутаг', 'Морь')",
+        "handle": "ascii_snake_case_handle",
+        "description": "Concrete visual traits, wardrobe, colors, architecture, or object details agreed with the user"
+      }
+    ],
+    "audioPlan": {
+      "needsTts": true | false,
+      "recommendedTtsModel": "One of the studio TTS model labels (e.g. Gemini 3.8 Flash, Gemini 2.5 Pro, ElevenLabs v4) or empty string",
+      "needsBgm": true | false,
+      "bgmPreference": "upload" | "generate" | "none" | "undecided",
+      "bgmMood": "Optional short mood note (e.g. warm acoustic morin khuur, upbeat modern synth)"
+    }
   }
 }`;
 
       const contextLines = [
         `Project: ${body.projectName || "Шинэ төсөл"}`,
-        `Format: ${body.format || "commercial_ad"} | Aspect Ratio: ${body.aspectRatio || "16:9"} | Target Duration: ${targetDur}s`,
+        `Format: ${body.format || "commercial_ad"} | Aspect Ratio: ${body.aspectRatio || "16:9"} | Resolution: ${body.resolution || "1080p"} | Dynamic Range: ${body.dynamicRange || "standard"} | Target Duration: ${targetDur}s${typeof body.clipDuration === "number" ? ` | Preferred Clip Duration: ${Math.max(3, Math.min(30, Math.round(body.clipDuration)))}s` : ""}`,
         `Locale: ${locale}`,
         `User explicitly requested Plan now: ${Boolean(body.requestPlanNow)}`,
-        body.styleNote ? `Current Style Note: ${body.styleNote}` : "",
+        body.audioContext
+          ? `Current Project Audio State: TTS=${body.audioContext.ttsSkipped ? "Skipped by user" : body.audioContext.ttsApproved ? `Approved (${body.audioContext.ttsSelection || "selected"})` : "Not yet approved — must ask user"} | BGM=${body.audioContext.hasBgm ? "Uploaded/Attached by user" : "None attached yet — ask if user wants to upload, generate, or skip"}`
+          : "",
+        hasUserStyleLock
+          ? `MANDATORY USER-LOCKED VISUAL STYLE (FORBIDDEN TO ALTER — PASS VERBATIM):\n${verbatimLockedStyle}`
+          : verbatimLockedStyle
+            ? `Current Style Note (Preserve Faithfully):\n${verbatimLockedStyle}`
+            : "",
         `Current Project Assets:\n${lockedText}`,
         body.existingScenesSummary ? `Existing Canvas Scenes:\n${body.existingScenesSummary}` : "",
         body.conversationMemory
           ? `Prior Chat Mode Memory:\n${boundMemoryPreserveEdges(body.conversationMemory, 16000)}`
           : "",
+        body.agentMemory?.trim() ? body.agentMemory.trim().slice(0, 3000) : "",
         body.script ? `Attached Script/Document:\n${body.script.slice(0, 12000)}` : "",
       ]
         .filter(Boolean)
@@ -468,17 +602,49 @@ Output ONLY valid JSON:
         styleNote: string;
         scriptOutline: string;
         briefForGeneration: string;
+        elements?: SuggestedElement[];
+        audioPlan?: {
+          needsTts: boolean;
+          recommendedTtsModel?: string;
+          needsBgm: boolean;
+          bgmPreference?: "generate" | "upload" | "none" | "undecided";
+          bgmMood?: string;
+        };
       } | null = null;
 
       if (phase === "plan_ready" && parsed?.planProposal && typeof parsed.planProposal === "object") {
         const pp = parsed.planProposal as Record<string, unknown>;
-        const ppDur = Math.max(15, Math.min(600, Math.round(Number(pp.targetDuration) || targetDur)));
-        const ppScenes = Math.max(1, Math.min(40, Math.round(Number(pp.sceneCount) || Math.ceil(ppDur / 10))));
+        // Strictly enforce the user's chosen targetDuration — never allow the LLM to alter it
+        const ppDur = targetDur;
+        const prefClip = Math.max(3, Math.min(30, Math.round(Number(body.clipDuration) || 6)));
+        const ppScenes = Math.max(
+          1,
+          Math.min(40, Math.round(Number(pp.sceneCount) || Math.ceil(ppDur / Math.max(4, Math.min(12, prefClip))))),
+        );
         const summary = typeof pp.summary === "string" ? pp.summary.trim() : "";
         const briefForGeneration =
           typeof pp.briefForGeneration === "string" && pp.briefForGeneration.trim()
             ? pp.briefForGeneration.trim()
             : summary || turns[turns.length - 1]!.content;
+        // Strictly preserve the user's locked visual style verbatim
+        const enforcedStyleNote = hasUserStyleLock
+          ? verbatimLockedStyle
+          : typeof pp.styleNote === "string" && pp.styleNote.trim()
+            ? pp.styleNote.trim()
+            : verbatimLockedStyle;
+
+        const rawAudio =
+          pp.audioPlan && typeof pp.audioPlan === "object"
+            ? (pp.audioPlan as Record<string, unknown>)
+            : null;
+        const rawBgmPref = typeof rawAudio?.bgmPreference === "string" ? rawAudio.bgmPreference : "";
+        const validBgmPref =
+          rawBgmPref === "generate" ||
+          rawBgmPref === "upload" ||
+          rawBgmPref === "none" ||
+          rawBgmPref === "undecided"
+            ? rawBgmPref
+            : undefined;
 
         planProposal = {
           title:
@@ -488,9 +654,25 @@ Output ONLY valid JSON:
           summary,
           targetDuration: ppDur,
           sceneCount: ppScenes,
-          styleNote: typeof pp.styleNote === "string" ? pp.styleNote.trim() : "",
+          styleNote: enforcedStyleNote,
           scriptOutline: typeof pp.scriptOutline === "string" ? pp.scriptOutline.trim() : "",
           briefForGeneration,
+          elements: normalizeSuggestedElements(pp.elements ?? pp.suggestedElements),
+          ...(rawAudio
+            ? {
+                audioPlan: {
+                  needsTts: Boolean(rawAudio.needsTts),
+                  ...(typeof rawAudio.recommendedTtsModel === "string" && rawAudio.recommendedTtsModel.trim()
+                    ? { recommendedTtsModel: rawAudio.recommendedTtsModel.trim() }
+                    : {}),
+                  needsBgm: Boolean(rawAudio.needsBgm),
+                  ...(validBgmPref ? { bgmPreference: validBgmPref } : {}),
+                  ...(typeof rawAudio.bgmMood === "string" && rawAudio.bgmMood.trim()
+                    ? { bgmMood: rawAudio.bgmMood.trim() }
+                    : {}),
+                },
+              }
+            : {}),
         };
       }
 
@@ -520,6 +702,37 @@ Output ONLY valid JSON:
               .join("\n")
           : "None";
 
+      // Loop guard: identical request within the dedupe window replays the
+      // previous result; the hourly cap bounds paid LLM calls per shot.
+      const ledgerKey = reviseShotKey(shot);
+      const fingerprint = reviseFingerprint(shot.prompt ?? "", shot.subtitle ?? "", comment);
+      const now = Date.now();
+      let ledger = reviseShotLedger.get(ledgerKey);
+      if (!ledger || now - ledger.windowStart > REVISE_WINDOW_MS) {
+        ledger = { windowStart: now, count: 0, fingerprints: new Map() };
+        reviseShotLedger.set(ledgerKey, ledger);
+      }
+      for (const [fp, rec] of ledger.fingerprints) {
+        if (now - rec.at > REVISE_DEDUPE_MS) ledger.fingerprints.delete(fp);
+      }
+      const duplicate = ledger.fingerprints.get(fingerprint);
+      if (duplicate) {
+        return NextResponse.json({ ...duplicate.result, deduplicated: true });
+      }
+      if (ledger.count >= REVISE_MAX_PER_WINDOW) {
+        return NextResponse.json(
+          {
+            error:
+              locale === "en"
+                ? `Revision limit reached for this shot (${REVISE_MAX_PER_WINDOW} per hour). Adjust the prompt manually or try again later.`
+                : `Энэ үзэгдлийн засварын хязгаар хүрлээ (${REVISE_MAX_PER_WINDOW} удаа/цаг). Зааврыг гараар засах эсвэл дараа дахин оролдоно уу.`,
+          },
+          { status: 429 },
+        );
+      }
+      // Count the attempt up front so repeated failures cannot loop unbounded.
+      ledger.count += 1;
+
       const effectiveModelId =
         shot.modelId && VALID_VIDEO_MODELS.has(shot.modelId) ? shot.modelId : "seedance-2.5";
 
@@ -538,12 +751,18 @@ Output ONLY valid JSON:
   "agentReplyEn": "1-2 concise English sentences confirming what you changed in this exact scene."
 }
 Rules:
+- ${USER_CREATIVE_LOCK_RULE}
+- Keep this scene's duration unchanged (${shot.duration ?? 6}s) unless the user's edit comment explicitly asks to change duration.
 - Set regenerateTarget to "keyframe" if visuals/lighting/framing/character appearance changed; "video" if only camera/motion pacing changed and the keyframe can stay; "voice" if only narration/subtitle changed.
 - ${MONGOLIAN_SUBTITLE_RULES}`;
 
+      const verbatimReviseStyle = resolveVerbatimLockedStyle(body);
       const userMessage = [
         `Project: ${body.projectName || "Urlaach Project"}`,
-        body.styleNote ? `Locked Style Note: ${body.styleNote}` : "",
+        verbatimReviseStyle
+          ? `MANDATORY LOCKED VISUAL STYLE (FORBIDDEN TO ALTER): ${verbatimReviseStyle}`
+          : "",
+        body.agentMemory?.trim() ? body.agentMemory.trim().slice(0, 2600) : "",
         `Locked @Elements:\n${lockedText}`,
         `Current Scene:\n- Title: ${shot.title || "Scene"}\n- Duration: ${shot.duration ?? 8}s\n- Visual Prompt: ${shot.prompt || ""}\n- Subtitle: ${shot.subtitle || ""}`,
         `User's Edit Comment:\n${comment.slice(0, 2000)}`,
@@ -575,7 +794,9 @@ Rules:
           : `${shot.prompt || ""} ${comment}`.trim();
       const subtitle =
         typeof parsed.subtitle === "string" ? parsed.subtitle.trim() : (shot.subtitle ?? "");
-      const duration = clampShotDuration(parsed.duration ?? shot.duration ?? 8, effectiveModelId);
+      const duration = commentMentionsDuration(comment)
+        ? clampShotDuration(parsed.duration ?? shot.duration ?? 8, effectiveModelId)
+        : clampShotDuration(shot.duration ?? 8, effectiveModelId);
       const regenRaw = parsed.regenerateTarget;
       const regenerateTarget: "keyframe" | "video" | "voice" =
         regenRaw === "video" || regenRaw === "voice" ? regenRaw : "keyframe";
@@ -588,7 +809,7 @@ Rules:
           ? parsed.agentReplyEn.trim()
           : "Updated this scene's direction based on your comment.";
 
-      return NextResponse.json({
+      const result: Record<string, unknown> = {
         title,
         duration,
         prompt,
@@ -596,7 +817,9 @@ Rules:
         regenerateTarget,
         agentReplyMn,
         agentReplyEn,
-      });
+      };
+      ledger.fingerprints.set(fingerprint, { at: now, result });
+      return NextResponse.json(result);
     }
 
     // ---------- MODE 1: Long-Video Chapter Outline (2 to 10 minutes, up to 600s) ----------
@@ -634,9 +857,13 @@ Output ONLY valid JSON matching:
   ]
 }
 Rules:
+- ${USER_CREATIVE_LOCK_RULE}
 - Produce exactly ${chapterCount} chapters whose targetDuration values sum close to ${targetDuration}s (each 45-75s).
-- Extract 3 to 7 high-value recurring @Elements adapted to the chosen genre (always include a narrator or lead character + primary location + style element).
+- Extract 3 to 7 high-value recurring @Elements adapted to the chosen genre and strictly styled in the user's Locked Visual Style (always include a narrator or lead character + primary location + style element).
 - ${MONGOLIAN_SUBTITLE_RULES}`;
+
+      const verbatimOutlineStyle = resolveVerbatimLockedStyle(body);
+      const hasOutlineStyleLock = Boolean(body.lockedStyle?.lockedByUser && verbatimOutlineStyle);
 
       const userMessage = [
         `Project: ${body.projectName || "Urlaach Project"}`,
@@ -644,10 +871,14 @@ Rules:
         `Aspect Ratio: ${body.aspectRatio || "16:9"}`,
         `Target Total Duration: ${targetDuration}s (${chapterCount} chapters)`,
         `Locale: ${locale}`,
+        verbatimOutlineStyle
+          ? `MANDATORY LOCKED VISUAL STYLE (FORBIDDEN TO ALTER — MUST BE PRESERVED VERBATIM):\n${verbatimOutlineStyle}`
+          : "",
         `Core Idea:\n${(body.concept || "").slice(0, 6000)}`,
         body.conversationMemory
           ? `Chat Mode Conversation Memory (honor every detail, tone, character, and constraint agreed with the user):\n${boundMemoryPreserveEdges(body.conversationMemory, 32000)}`
           : "",
+        body.agentMemory?.trim() ? body.agentMemory.trim().slice(0, 3000) : "",
         body.script && body.script !== body.concept
           ? `Uploaded Script / Brief:\n${body.script.slice(0, 18000)}`
           : "",
@@ -702,7 +933,9 @@ Rules:
         mode: "outline",
         chapters: normalized.chapters,
         suggestedElements: normalized.suggestedElements,
-        styleNote: normalized.styleNote,
+        styleNote: hasOutlineStyleLock
+          ? verbatimOutlineStyle
+          : normalized.styleNote || verbatimOutlineStyle,
         model: lastMeta.model,
         usage: lastMeta.usage,
         fallbackUsed: lastMeta.fallbackUsed,
@@ -730,9 +963,14 @@ Rules:
               .join("\n")
           : "None";
 
-      const targetShotCount = Math.max(4, Math.min(12, Math.round(chDuration / 6)));
+      const prefClipDur = Math.max(3, Math.min(30, Math.round(Number(body.clipDuration) || 6)));
+      const targetShotCount = Math.max(
+        3,
+        Math.min(12, Math.round(chDuration / Math.max(4, Math.min(15, prefClipDur)))),
+      );
+      const defaultModelHint = prefClipDur > 8 ? "seedance-2.5" : "veo-3.1-lite";
 
-      const systemPrompt = `You are the AI Director for Urlaach Studio expanding ONE chapter (~${chDuration}s) of a multi-chapter video into ${targetShotCount} cohesive shots.
+      const systemPrompt = `You are the AI Director for Urlaach Studio expanding ONE chapter (~${chDuration}s) of a multi-chapter video into ${targetShotCount} cohesive shots (target ~${prefClipDur}s per clip; prefer "${defaultModelHint}" for ${prefClipDur}s clips).
 Output ONLY valid JSON matching:
 {
   "shots": [
@@ -747,10 +985,13 @@ Output ONLY valid JSON matching:
   ]
 }
 Strict rules:
+- ${USER_CREATIVE_LOCK_RULE}
 - Produce ${Math.max(3, targetShotCount - 2)} to ${Math.min(12, targetShotCount + 2)} shots whose total duration stays close to ${chDuration}s.
-- Keep visual continuity locked to the provided @Elements and Global Style Note—never alter character faces, outfits, or environments unless an override @Element explicitly calls for it.
+- Keep visual continuity strictly locked to the provided @Elements and Mandatory Locked Visual Style—never alter the chosen visual medium, style, tone, character faces, outfits, or environments.
 - If a previous chapter summary or final shot is provided, transition naturally into Shot 1.
 - ${MONGOLIAN_SUBTITLE_RULES}`;
+
+      const verbatimChapterStyle = resolveVerbatimLockedStyle(body);
 
       const userMessage = [
         `Project: ${body.projectName || "Urlaach Project"}`,
@@ -760,7 +1001,9 @@ Strict rules:
         `Chapter #${chIndex + 1}: ${ch.title || `Chapter ${chIndex + 1}`}`,
         `Chapter Target Duration: ${chDuration}s`,
         `Chapter Beat Summary:\n${ch.summary || body.concept || ""}`,
-        body.styleNote ? `Locked Global Visual Style:\n${body.styleNote}` : "",
+        verbatimChapterStyle
+          ? `MANDATORY LOCKED VISUAL STYLE (FORBIDDEN TO ALTER — EMBED IN EVERY SHOT PROMPT):\n${verbatimChapterStyle}`
+          : "",
         `Locked World @Elements (auto-carried):\n${lockedBlock}`,
         body.previousChapterSummary
           ? `Previous Chapter Summary:\n${body.previousChapterSummary}`
@@ -771,12 +1014,14 @@ Strict rules:
         body.conversationMemory
           ? `Chat Mode Conversation Memory:\n${boundMemoryPreserveEdges(body.conversationMemory, 16000)}`
           : "",
+        body.agentMemory?.trim() ? body.agentMemory.trim().slice(0, 3000) : "",
         body.script ? `Reference Project Concept / Script Excerpt:\n${body.script.slice(0, 6000)}` : "",
       ]
         .filter(Boolean)
         .join("\n\n");
 
       let shots: DirectorShot[] = [];
+      let trimmedShotCount = 0;
       let lastMeta: { model: string; usage?: unknown; fallbackUsed?: boolean } = { model: llmModel };
       for (let attempt = 0; attempt < 2; attempt++) {
         const result = await callDirectorLlm({
@@ -800,7 +1045,8 @@ Strict rules:
         if (candidate) {
           const norm = normalizeShots(candidate.shots, locale);
           if (norm.length > 0) {
-            shots = norm;
+            shots = fitShotDurationsToBudget(norm, chDuration, { minShotSec: 3 });
+            trimmedShotCount = Math.max(0, norm.length - shots.length);
             break;
           }
         }
@@ -816,6 +1062,7 @@ Strict rules:
       return NextResponse.json({
         mode: "chapter_shots",
         shots,
+        ...(trimmedShotCount > 0 ? { trimmedShotCount } : {}),
         model: lastMeta.model,
         usage: lastMeta.usage,
         fallbackUsed: lastMeta.fallbackUsed,
@@ -824,6 +1071,8 @@ Strict rules:
 
     // ---------- MODE 3 (Default): Legacy Single-Lane Short Video Shots (<= 180s) ----------
     const targetDuration = Math.max(4, Math.min(180, Number(body.targetDuration) || 8));
+    const prefClipDur = Math.max(3, Math.min(30, Math.round(Number(body.clipDuration) || 5)));
+    const preferredModel = prefClipDur > 8 ? "seedance-2.5" : "veo-3.1-lite";
     const elementsBlock =
       Array.isArray(body.elements) && body.elements.length > 0
         ? body.elements.map((e) => `- @${e.handle} (${e.name}): ${e.description}`).join("\n")
@@ -832,34 +1081,56 @@ Strict rules:
     const systemPrompt = `You are the AI Director for Urlaach Studio (Урлаач Студи).
 Given a creative brief, content format, target duration, and script, output ONLY valid JSON matching:
 {
+  "suggestedElements": [
+    {
+      "kind": "character" | "location" | "prop" | "style" | "narrator" | "brand",
+      "name": "Readable name in ${locale === "en" ? "English" : "Mongolian"}",
+      "handle": "short_ascii_handle_without_at",
+      "description": "EXACT locked visual traits in English: face, age, hair, hat/headwear, exact clothing/deel color & pattern, boots, animals/objects, and lighting."
+    }
+  ],
   "shots": [
     {
       "title": "Үзэгдэл 1" (or "Shot 1" if locale is "en"),
-      "duration": 4 | 5 | 6 | 8,
-      "prompt": "Detailed cinematic English image/video generation prompt describing framing, subject, wardrobe, environment, lighting, camera move, zero text/watermarks. Include @handle if relevant.",
-      "subtitle": "Fluent, natural Mongolian subtitle line for this shot.",
+      "duration": ${prefClipDur},
+      "prompt": "Detailed cinematic English image/video generation prompt describing framing, subject, wardrobe, environment, lighting, camera move, zero text/watermarks. MUST include the exact @handle tokens from suggestedElements/Saved @Elements AND repeat exact wardrobe/face/object consistency across EVERY shot.",
+      "subtitle": "Concise, fluent natural spoken ${locale === "en" ? "English" : "Mongolian"} line that comfortably fits within this shot's exact duration (at most ~2.2 words per second).",
       "modelId": "veo-3.1-lite" | "veo-3.1-fast" | "wan-3" | "seedance-2.5"
     }
   ]
 }
-Keep total shot durations close to ${targetDuration}s. Each shot should be 4-8 seconds and focus on ONE clear visual beat.
+STRICT DURATION & VISUAL CONTINUITY RULES:
+- HARD DURATION CAP: The sum of all shot durations MUST equal or be strictly <= ${targetDuration}s (NEVER exceed ${targetDuration}s). Keep subtitles concise so narration finishes comfortably inside each shot's exact duration.
+- SINGLE LOCKED VISUAL WORLD (FORBIDDEN TO CHANGE DESIGNS BETWEEN SCENES): All shots MUST share the EXACT SAME characters (identical faces, hair, hats, clothing colors and garments), identical animals/objects/props, and the same coherent environment & time-of-day lighting. NEVER invent different characters, different outfits, or unrelated backgrounds from shot to shot.
+- Target ~${prefClipDur} seconds per shot (using "${preferredModel}" when clips exceed 8s) and focus each shot on ONE clear visual beat.
+${USER_CREATIVE_LOCK_RULE}
 ${MONGOLIAN_SUBTITLE_RULES}`;
+
+    const verbatimShotsStyle = resolveVerbatimLockedStyle(body);
 
     const userMessage = [
       `Project: ${body.projectName || "Urlaach Project"}`,
       `Format: ${body.format || "commercial_ad"}`,
       `Aspect Ratio: ${body.aspectRatio || "9:16"}`,
+      `Resolution: ${body.resolution || "1080p"} | Dynamic Range: ${body.dynamicRange || "standard"}`,
+      `Preferred Clip Duration: ${prefClipDur}s`,
       `Target Total Duration: ${targetDuration}s`,
       `Locale: ${locale}`,
+      verbatimShotsStyle
+        ? `MANDATORY LOCKED VISUAL STYLE (FORBIDDEN TO ALTER — EMBED IN EVERY SHOT PROMPT):\n${verbatimShotsStyle}`
+        : "",
       `Concept: ${body.concept || ""}`,
       body.conversationMemory
         ? `Chat Mode Conversation Memory (honor every detail, tone, character, and constraint agreed with the user):\n${boundMemoryPreserveEdges(body.conversationMemory, 32000)}`
         : "",
+      body.agentMemory?.trim() ? body.agentMemory.trim().slice(0, 3000) : "",
       `Script / Voiceover:\n${(body.script || "").slice(0, 10000)}`,
       `Saved @Elements:\n${elementsBlock}`,
     ].join("\n\n");
 
     let shots: DirectorShot[] = [];
+    let trimmedShotCount = 0;
+    let suggestedElements: SuggestedElement[] = [];
     let lastMeta: { model: string; usage?: unknown; fallbackUsed?: boolean } = { model: llmModel };
     for (let attempt = 0; attempt < 2; attempt++) {
       const result = await callDirectorLlm({
@@ -869,7 +1140,7 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
         systemPrompt,
         userMessage,
         cacheScope: `director-shots-${locale}`,
-        maxTokens: 2000,
+        maxTokens: 2200,
         repairHint:
           attempt === 1
             ? "Return ONLY a valid JSON object containing a non-empty shots array."
@@ -883,7 +1154,9 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
       if (candidate) {
         const norm = normalizeShots(candidate.shots, locale);
         if (norm.length > 0) {
-          shots = norm;
+          shots = fitShotDurationsToBudget(norm, targetDuration, { minShotSec: 3 });
+          trimmedShotCount = Math.max(0, norm.length - shots.length);
+          suggestedElements = normalizeOutline(candidate, 1, targetDuration, locale).suggestedElements;
           break;
         }
       }
@@ -892,6 +1165,8 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
     return NextResponse.json({
       mode: "shots",
       shots,
+      suggestedElements,
+      ...(trimmedShotCount > 0 ? { trimmedShotCount } : {}),
       model: lastMeta.model,
       usage: lastMeta.usage,
       fallbackUsed: lastMeta.fallbackUsed,

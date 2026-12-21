@@ -46,7 +46,7 @@ export const ELEVENLABS_VOICE_MAP: Readonly<Record<string, string>> = {
 export const VOICE_CAST: readonly VoiceActorProfile[] = [
   {
     id: "mn_female_warm_luxury",
-    labelMn: "Зөөлөн тансаг эмэгтэй (Спа / Брэнд)",
+    labelMn: "Зөөлөн тансаг эмэгтэй (Брэнд / Кино)",
     labelEn: "Warm Luxury Female",
     gender: "female",
     defaultWps: 2.9,

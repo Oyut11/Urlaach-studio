@@ -18,7 +18,12 @@ import {
 import { resolveScopedElements } from "@/generation/stores/cinema";
 import { useElements, type ElementKind, type StudioElement } from "@/generation/stores/elements";
 import { useImageMedia, useVideoMedia } from "@/generation/stores/media";
-import { useActiveProject, useProjects } from "@/generation/stores/projects";
+import { compileAgentMemoryContext } from "@/generation/stores/memory";
+import {
+  compileLockedStyleDirective,
+  useActiveProject,
+  useProjects,
+} from "@/generation/stores/projects";
 import { useImagePrompt, useVideoPrompt } from "@/generation/stores/prompt";
 import { EMPTY_SHOTS, useStoryboard, type StoryboardShot } from "@/generation/stores/storyboard";
 import { useWorkspace } from "@/generation/stores/workspace";
@@ -30,6 +35,7 @@ import { StarterTemplates, type StarterTemplate } from "./canvas/starter-templat
 import { useCanvasGestures } from "./canvas/use-canvas-gestures";
 import { ChapterCrewBar } from "./chapter-crew-bar";
 import { ChapterStrip } from "./chapter-strip";
+import { buildShotRevisionPatch } from "./director/director-helpers";
 import { saveFile } from "./download";
 import type { RunRecord } from "./history";
 import { WorldLockPanel } from "./world-lock-panel";
@@ -64,6 +70,7 @@ const I = {
   film: "M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM7 4v16M17 4v16",
   lock: "M6 11h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM8 11V7a4 4 0 0 1 8 0v4",
   mic: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3",
+  comment: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
   image: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 9h.01M21 16l-5-5-11 9",
 };
 
@@ -178,6 +185,7 @@ export function CanvasView({
     isChapterMode && !masterPanelOpen && (worldPanelOverride !== null ? worldPanelOverride : !worldLock.locked);
 
   const advancedMode = useWorkspace((s) => s.advancedMode);
+  const agentModelId = useWorkspace((s) => s.agentModelId);
   const setPendingShotLink = useWorkspace((s) => s.setPendingShotLink);
   const setCopilotTab = useWorkspace((s) => s.setCopilotTab);
 
@@ -217,6 +225,10 @@ export function CanvasView({
 
   const [ttsShotId, setTtsShotId] = useState<string | null>(null);
   const [ttsStatus, setTtsStatus] = useState<Record<string, { ok: boolean; text: string }>>({});
+  const [commentShotId, setCommentShotId] = useState<string | null>(null);
+  const [commentText, setCommentText] = useState("");
+  const [revisingShotId, setRevisingShotId] = useState<string | null>(null);
+  const [reviseStatus, setReviseStatus] = useState<Record<string, { ok: boolean; text: string }>>({});
   const [recordingShotId, setRecordingShotId] = useState<string | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -379,6 +391,105 @@ export function CanvasView({
       addVideoMedia({ id: `kf-${shot.id}`, url: shot.keyframeUrl, role: "start" });
     }
     document.querySelector<HTMLTextAreaElement>(".us-prompt-input")?.focus();
+  }
+
+  /**
+   * Sends a per-shot revision comment to the Director agent (`revise_shot`), then
+   * applies the returned patch via `buildShotRevisionPatch` so stale keyframes,
+   * clips, and voice audio are cleared exactly like the Director Studio flow.
+   */
+  async function submitShotComment(shot: StoryboardShot) {
+    const clean = commentText.trim();
+    if (!clean || revisingShotId) return;
+    const mn = locale === "mn";
+    setRevisingShotId(shot.id);
+    setReviseStatus((prev) => ({
+      ...prev,
+      [shot.id]: { ok: true, text: mn ? "Найруулагчид илгээж байна…" : "Sending to director…" },
+    }));
+
+    try {
+      const res = await fetch("/api/director", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "revise_shot",
+          agentModelId,
+          agentMemory: compileAgentMemoryContext() || undefined,
+          projectName: project.name,
+          styleNote: compileLockedStyleDirective(project.lockedStyle, worldLock.styleNote),
+          lockedStyle: project.lockedStyle,
+          elements: worldElements.map((e) => ({
+            kind: e.kind,
+            name: e.name,
+            handle: e.handle,
+            description: e.description,
+          })),
+          shot: {
+            id: shot.id,
+            title: shot.title,
+            duration: shot.duration,
+            prompt: shot.prompt,
+            subtitle: shot.subtitle,
+            modelId: shot.modelId,
+          },
+          comment: clean,
+          locale,
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        title?: string;
+        duration?: number;
+        prompt?: string;
+        subtitle?: string;
+        regenerateTarget?: "keyframe" | "video" | "voice";
+        agentReplyMn?: string;
+        agentReplyEn?: string;
+        error?: string;
+      } | null;
+
+      if (!res.ok || !data?.prompt) {
+        throw new Error(
+          data?.error || (mn ? "Үзэгдэл засварлахад алдаа гарлаа." : "Failed to revise shot."),
+        );
+      }
+
+      const patch = buildShotRevisionPatch(shot, {
+        title: data.title,
+        duration: data.duration,
+        prompt: data.prompt,
+        subtitle: data.subtitle,
+        regenerateTarget: data.regenerateTarget,
+      });
+      updateShot(project.id, shot.id, patch);
+
+      setCommentShotId(null);
+      setCommentText("");
+      setReviseStatus((prev) => ({
+        ...prev,
+        [shot.id]: {
+          ok: true,
+          text: mn
+            ? data.agentReplyMn || "Энэ үзэгдлийн найруулгыг шинэчиллээ."
+            : data.agentReplyEn || "Shot direction updated.",
+        },
+      }));
+    } catch (err) {
+      setReviseStatus((prev) => ({
+        ...prev,
+        [shot.id]: {
+          ok: false,
+          text:
+            err instanceof Error
+              ? err.message
+              : mn
+                ? "Засвар илгээхэд алдаа гарлаа."
+                : "Revision failed.",
+        },
+      }));
+    } finally {
+      setRevisingShotId(null);
+    }
   }
 
   function generateRefImageForElement(el: StudioElement) {
@@ -1220,6 +1331,19 @@ export function CanvasView({
                           <button
                             type="button"
                             className="cm-icon-btn"
+                            aria-label={t.canvas.shotComment}
+                            aria-pressed={commentShotId === shot.id}
+                            title={t.canvas.shotComment}
+                            onClick={() => {
+                              setCommentShotId(commentShotId === shot.id ? null : shot.id);
+                              setCommentText("");
+                            }}
+                          >
+                            <SvgIcon d={I.comment} size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            className="cm-icon-btn"
                             disabled={idx === 0}
                             aria-label="Move shot left"
                             onClick={() => moveShot(idx, -1)}
@@ -1310,6 +1434,35 @@ export function CanvasView({
                           )}
                         </div>
 
+                        {commentShotId === shot.id && (
+                          <div className="cm-revise">
+                            <input
+                              type="text"
+                              className="cm-input"
+                              aria-label={t.canvas.shotComment}
+                              placeholder={t.canvas.shotCommentPlaceholder}
+                              value={commentText}
+                              onChange={(e) => setCommentText(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  void submitShotComment(shot);
+                                }
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className="cm-btn-accent cm-btn-xs"
+                              disabled={revisingShotId === shot.id || !commentText.trim()}
+                              onClick={() => void submitShotComment(shot)}
+                            >
+                              {revisingShotId === shot.id
+                                ? t.canvas.revisingShot
+                                : t.canvas.applyEdit}
+                            </button>
+                          </div>
+                        )}
+
                         <div className="cm-voice-strip">
                           <Waveform active={Boolean(shot.voiceAudioUrl)} />
                           <div className="cm-voice-actions">
@@ -1369,6 +1522,16 @@ export function CanvasView({
                             aria-live="polite"
                           >
                             {ttsStatus[shot.id]!.text}
+                          </div>
+                        )}
+                        {reviseStatus[shot.id] && (
+                          <div
+                            className="cm-tts-note"
+                            data-ok={reviseStatus[shot.id]!.ok}
+                            role="status"
+                            aria-live="polite"
+                          >
+                            {reviseStatus[shot.id]!.text}
                           </div>
                         )}
 

@@ -19,8 +19,10 @@ export type StudioElement = {
   locked?: boolean;
   /** Optional 0-based chapter index where this element/override activates (undefined or 0 = all chapters). */
   startChapterIndex?: number;
-  /** Optional project scoping tag for chapter-mode world elements. */
+  /** Optional project scoping tag for project-bound elements. */
   projectId?: string;
+  /** Snapshot of the exact project name this element belongs to. */
+  projectName?: string;
   createdAt: number;
 };
 
@@ -73,6 +75,7 @@ export const useElements = create<ElementsState>()(
             imageUrl: existing.imageUrl ?? el.imageUrl,
             referenceImages: existing.referenceImages ?? el.referenceImages,
             voiceActorId: existing.voiceActorId ?? el.voiceActorId,
+            projectName: el.projectName ?? existing.projectName,
           };
           set((s) => ({
             elements: s.elements.map((e) => (e.id === existing.id ? updated : e)),

@@ -93,7 +93,7 @@ flowchart LR
 3. **Core Project Nav:**
    - **Project Brief:** Configure format (all 8 formats: *Explainer, Short Film, Commercial Ads, Brand Ads, Short Animation, Microdrama, UGC, Social Content*), target length, aspect ratio, voiceover upload, and Mongolian/English subtitle specs.
    - **Settings:** OpenRouter API key modal trigger, default resolution/model, automatic AI metadata stripping toggle, local storage usage info.
-   - **Elements (`@`):** Persistent Character Sheets (e.g. `@azi_spa_therapist`) and Clean Location Plates (e.g. `@serene_spa_suite`) with reference thumbnails.
+   - **Elements (`@`):** Persistent Character Sheets (e.g. `@hero_character`) and Clean Location Plates (e.g. `@main_studio_set`) with reference thumbnails.
 4. **Tools (Expandable Group):**
    - **Canvas / Storyboard:** Visual shot-by-shot storyboard board enforcing Stage 1 (Shot Plan) → Stage 2 (Core Keyframes) → Stage 3 (Approved Video Render).
    - **Chat:** Prompt refinement & creative brainstorming helper.
@@ -107,7 +107,7 @@ flowchart LR
 6. **Footer:** Clean **OpenRouter Status** bar (Cyan ready dot / Amber busy pulse) — no third-party pricing upsell banners.
 
 ### Zone 2 — Top Workspace Action Bar (`56px`)
-- **Left:** Active project & folder/section breadcrumb (e.g., `Azi Spa Reel / All assets`).
+- **Left:** Active project & folder/section breadcrumb (e.g., `Brand Film / All assets`).
 - **Right Controls:**
   - **Filter** popover (`All`, `Images`, `Videos`, `Favorites`, `By Model`),
   - **View** toggle (`Masonry`, `Uniform Grid`, `Storyboard Strip`),

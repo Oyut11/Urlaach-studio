@@ -11,6 +11,15 @@ import { estimateGenerationCostUsd } from "./pricing";
 import type { ProjectChapter, ProjectWorldLock } from "./stores/chapters";
 import { compileCinemaPrompt, resolveScopedElements, type CinemaPresets } from "./stores/cinema";
 import type { StudioElement } from "./stores/elements";
+import {
+  compileLockedStyleDirective,
+  resolveKeyframeContinuityRefs,
+} from "./creative-types";
+import type {
+  LockedVisualStyle,
+  ProjectDynamicRange,
+  ProjectResolution,
+} from "./stores/projects";
 import type { StoryboardShot } from "./stores/storyboard";
 
 export type CrewStage = "idle" | "voice" | "elements" | "keyframes" | "videos";
@@ -47,8 +56,10 @@ export type CrewDeps = {
   synthesizeTts: (
     payload: {
       text: string;
-      voiceId: string;
+      voiceActorId: string;
       actingStateId: string;
+      provider?: "openrouter" | "elevenlabs";
+      model?: string;
       projectId: string;
       shotId: string;
     },
@@ -105,11 +116,78 @@ export function pickFittedShotDuration(
   return { duration: max, clipped: true, maxModelSec: max, spokenSec };
 }
 
+function dynamicRangeDirective(dr?: ProjectDynamicRange): string {
+  if (dr === "hdr") {
+    return "high dynamic range HDR cinematography, luminous highlight roll-off, rich shadow detail, wide 10-bit color volume";
+  }
+  if (dr === "dolby_vision") {
+    return "Dolby Vision theatrical cinema mastering look, deep obsidian blacks, gleaming specular highlights, expanded tonal latitude";
+  }
+  return "";
+}
+
+function appendDynamicRange(prompt: string, dr?: ProjectDynamicRange): string {
+  const dir = dynamicRangeDirective(dr);
+  if (!dir) return prompt;
+  if (prompt.toLowerCase().includes("hdr") || prompt.toLowerCase().includes("dolby vision")) {
+    return prompt;
+  }
+  return `${prompt.replace(/[.\s]+$/, "")}. ${dir}.`;
+}
+
+function resolveModelResolution(
+  surface: "image" | "video",
+  supported: readonly string[],
+  fallback: string,
+  preferred?: ProjectResolution,
+): string {
+  if (!preferred) return fallback;
+  if (surface === "video") {
+    if (supported.includes(preferred)) return preferred;
+    if (preferred === "4K") {
+      if (supported.includes("2K")) return "2K";
+      if (supported.includes("1080p")) return "1080p";
+      if (supported.includes("768p")) return "768p";
+      if (supported.includes("720p")) return "720p";
+    }
+    if (preferred === "1080p") {
+      if (supported.includes("768p")) return "768p";
+      if (supported.includes("720p")) return "720p";
+    }
+    if (preferred === "720p") {
+      if (supported.includes("768p")) return "768p";
+      if (supported.includes("480p")) return "480p";
+    }
+    return fallback;
+  }
+  // Image surface: map 720p -> 1K, 1080p -> 1.5K or 2K, 4K -> 2K
+  if (preferred === "720p" && supported.includes("1K")) return "1K";
+  if (preferred === "4K" && supported.includes("2K")) return "2K";
+  if (preferred === "1080p") {
+    if (supported.includes("1.5K")) return "1.5K";
+    if (supported.includes("2K")) return "2K";
+    if (supported.includes("1K")) return "1K";
+  }
+  return fallback;
+}
+
+function resolveModelAspectRatio(
+  supported: readonly string[],
+  fallback: string,
+  preferred: string,
+): string {
+  if (supported.includes(preferred)) return preferred;
+  // Preserve orientation when a widescreen ratio like 21:9 is not natively listed
+  if (preferred === "21:9" && supported.includes("16:9")) return "16:9";
+  if (preferred === "4:5" && supported.includes("3:4")) return "3:4";
+  return fallback;
+}
+
 /** Resolves a model-safe resolution & aspect ratio settings object. */
 function buildModelSettings(
   modelId: string,
   preferredAspectRatio: string,
-  extra?: { duration?: number; generateAudio?: boolean },
+  extra?: { duration?: number; generateAudio?: boolean; resolution?: ProjectResolution },
 ): Record<string, unknown> {
   const model = OPENROUTER_MODELS.find((m) => m.id === modelId);
   const settings: Record<string, unknown> = {};
@@ -117,14 +195,17 @@ function buildModelSettings(
 
   const ar = model.settings.aspectRatio;
   if (ar?.type === "enum") {
-    settings.aspectRatio = ar.values.includes(preferredAspectRatio)
-      ? preferredAspectRatio
-      : ar.default;
+    settings.aspectRatio = resolveModelAspectRatio(ar.values, ar.default, preferredAspectRatio);
   }
 
   const res = model.settings.resolution;
   if (res?.type === "enum") {
-    settings.resolution = res.default;
+    settings.resolution = resolveModelResolution(
+      model.surface,
+      res.values,
+      res.default,
+      extra?.resolution,
+    );
   }
 
   const out = model.settings.outputFormat;
@@ -208,22 +289,27 @@ export function estimateChapterBatchCostUsd(params: {
   modelId: string;
   shots?: readonly StoryboardShot[];
   missingElementCount?: number;
+  resolution?: ProjectResolution;
 }): { count: number; totalUsd: number } {
   const { kind, modelId } = params;
   const model = OPENROUTER_MODELS.find((m) => m.id === modelId);
-  const defaultRes = model?.settings.resolution?.type === "enum" ? model.settings.resolution.default : undefined;
+  const resField = model?.settings.resolution;
+  const effectiveRes =
+    model && resField?.type === "enum"
+      ? resolveModelResolution(model.surface, resField.values, resField.default, params.resolution)
+      : undefined;
 
   if (kind === "elements") {
     const count = Math.max(0, params.missingElementCount ?? 0);
     if (count === 0) return { count: 0, totalUsd: 0 };
-    const perImg = estimateGenerationCostUsd(modelId, { resolution: defaultRes }, 1);
+    const perImg = estimateGenerationCostUsd(modelId, { resolution: effectiveRes }, 1);
     return { count, totalUsd: Math.round(perImg * count * 1000) / 1000 };
   }
 
   if (kind === "keyframes") {
     const pending = (params.shots ?? []).filter((s) => !s.keyframeUrl);
     if (pending.length === 0) return { count: 0, totalUsd: 0 };
-    const perImg = estimateGenerationCostUsd(modelId, { resolution: defaultRes }, 1);
+    const perImg = estimateGenerationCostUsd(modelId, { resolution: effectiveRes }, 1);
     return { count: pending.length, totalUsd: Math.round(perImg * pending.length * 1000) / 1000 };
   }
 
@@ -237,7 +323,7 @@ export function estimateChapterBatchCostUsd(params: {
     const { duration } = clampDurationForModel(shot.duration, modelId);
     total += estimateGenerationCostUsd(
       modelId,
-      { resolution: defaultRes, duration, generateAudio: false },
+      { resolution: effectiveRes, duration, generateAudio: false },
       1,
     );
   }
@@ -253,7 +339,12 @@ export async function runBatchVoiceCrew(params: {
   projectId: string;
   shots: readonly StoryboardShot[];
   videoModelId: string;
+  /** Optional hard total-duration ceiling (e.g. user-selected 15s) that voice fitting must NEVER exceed. */
+  targetDuration?: number;
   defaultVoiceActorId?: string;
+  /** User-selected TTS provider and model (never silently changed by subagents). */
+  ttsProvider?: "openrouter" | "elevenlabs";
+  ttsModel?: string;
   updateShot: (projectId: string, shotId: string, patch: Partial<StoryboardShot>) => void;
   onProgress?: (p: CrewProgress) => void;
   signal?: AbortSignal;
@@ -280,6 +371,17 @@ export async function runBatchVoiceCrew(params: {
     return progress;
   }
 
+  // Track live per-shot durations so concurrent voice synthesis never silently blows past targetDuration
+  const liveDurations = new Map<string, number>();
+  for (const s of params.shots) {
+    liveDurations.set(s.id, Math.max(3, Math.round(s.duration || 5)));
+  }
+  const hasHardBudget =
+    typeof params.targetDuration === "number" &&
+    Number.isFinite(params.targetDuration) &&
+    params.targetDuration >= 4;
+  const hardBudget = hasHardBudget ? Math.round(params.targetDuration!) : Infinity;
+
   await runWithConcurrency(pending, params.concurrency ?? 3, params.signal, async (shot) => {
     if (params.signal?.aborted) return;
     progress.currentLabel = shot.title;
@@ -291,8 +393,10 @@ export async function runBatchVoiceCrew(params: {
       const res = await deps.synthesizeTts(
         {
           text: shot.subtitle.trim(),
-          voiceId,
+          voiceActorId: voiceId,
           actingStateId,
+          ...(params.ttsProvider ? { provider: params.ttsProvider } : {}),
+          ...(params.ttsModel ? { model: params.ttsModel } : {}),
           projectId: params.projectId,
           shotId: shot.id,
         },
@@ -307,11 +411,37 @@ export async function runBatchVoiceCrew(params: {
 
       if (typeof res.durationSec === "number" && res.durationSec > 0) {
         const fitted = pickFittedShotDuration(res.durationSec, params.videoModelId);
-        patch.duration = fitted.duration;
-        if (fitted.clipped) {
-          progress.warnings.push(
-            `${shot.title}: яриа ${res.durationSec.toFixed(1)}с (сонгосон видео загвар дээд тал нь ${fitted.maxModelSec}с — Seedance 2.5 эсвэл Wan 3.0 сонговол бүтэн багтана).`,
-          );
+        const curDur = liveDurations.get(shot.id) ?? Math.max(3, Math.round(shot.duration || 5));
+
+        if (hasHardBudget) {
+          let otherTotal = 0;
+          for (const [sid, d] of liveDurations) {
+            if (sid !== shot.id) otherTotal += d;
+          }
+          const maxAllowed = Math.max(3, hardBudget - otherTotal);
+          const nextDur = Math.min(fitted.duration, maxAllowed);
+          patch.duration = nextDur;
+          liveDurations.set(shot.id, nextDur);
+          if (fitted.duration > maxAllowed) {
+            progress.warnings.push(
+              `${shot.title}: яриа ${res.durationSec.toFixed(1)}с боловч таны сонгосон ${hardBudget}с нийт уртыг хэтрүүлэхгүйн тулд ${nextDur}с болгож хязгаарлалаа.`,
+            );
+          } else if (fitted.clipped) {
+            progress.warnings.push(
+              `${shot.title}: яриа ${res.durationSec.toFixed(1)}с (сонгосон видео загвар дээд тал нь ${fitted.maxModelSec}с).`,
+            );
+          }
+        } else {
+          patch.duration = fitted.duration;
+          liveDurations.set(shot.id, fitted.duration);
+          if (fitted.clipped) {
+            progress.warnings.push(
+              `${shot.title}: яриа ${res.durationSec.toFixed(1)}с (сонгосон видео загвар дээд тал нь ${fitted.maxModelSec}с — Seedance 2.5 эсвэл Wan 3.0 сонговол бүтэн багтана).`,
+            );
+          }
+        }
+        if (patch.duration === undefined) {
+          patch.duration = curDur;
         }
       } else {
         progress.warnings.push(
@@ -353,7 +483,10 @@ export async function runBatchElementSheetsCrew(params: {
   elements: readonly StudioElement[];
   imageModelId: string;
   aspectRatio: string;
+  resolution?: ProjectResolution;
+  dynamicRange?: ProjectDynamicRange;
   styleNote?: string;
+  lockedStyle?: LockedVisualStyle;
   updateElement: (id: string, patch: Partial<Omit<StudioElement, "id" | "createdAt">>) => void;
   onProgress?: (p: CrewProgress) => void;
   signal?: AbortSignal;
@@ -387,23 +520,27 @@ export async function runBatchElementSheetsCrew(params: {
     params.onProgress?.({ ...progress });
 
     try {
+      const verbatimStyle = compileLockedStyleDirective(params.lockedStyle, params.styleNote);
       const roleHint =
         el.kind === "character"
-          ? "cinematic character reference portrait, clear face and wardrobe, neutral studio background, ultra sharp"
+          ? "character reference sheet, clear face, hairstyle, and wardrobe, clean uncluttered background"
           : el.kind === "location"
-            ? "cinematic environment establishing reference plate, architectural clarity, clean atmospheric lighting"
-            : "clean high-craft product and prop studio reference plate, crisp material detail";
+            ? "environment establishing reference plate, architectural clarity, coherent lighting"
+            : "product and prop reference plate, crisp material and silhouette detail";
+      // Place the user's exact locked visual style FIRST so reference sheets match the exact medium
       const promptParts = [
+        verbatimStyle,
         `${el.name}. ${el.description.trim()}`.trim(),
         roleHint,
-        params.styleNote?.trim() || "",
       ].filter(Boolean);
 
       const plane: GenerationPlane = {
         model: params.imageModelId,
-        prompt: { text: promptParts.join(". ") },
+        prompt: { text: appendDynamicRange(promptParts.join(". "), params.dynamicRange) },
         media: {},
-        settings: buildModelSettings(params.imageModelId, params.aspectRatio),
+        settings: buildModelSettings(params.imageModelId, params.aspectRatio, {
+          resolution: params.resolution,
+        }),
       };
 
       const queued = await raceWithAbort(deps.submit(plane), params.signal);
@@ -453,12 +590,17 @@ export async function runBatchKeyframesCrew(params: {
   projectId: string;
   chapter: ProjectChapter;
   shots: readonly StoryboardShot[];
+  /** Full ordered project shot list so targeted re-renders and partial resumes always resolve the true anchor & predecessor frames. */
+  allProjectShots?: readonly StoryboardShot[];
   elements: StudioElement[];
   presets: CinemaPresets;
   worldLock?: ProjectWorldLock;
+  lockedStyle?: LockedVisualStyle;
   prevChapterLastFrameUrl?: string;
   imageModelId: string;
   aspectRatio: string;
+  resolution?: ProjectResolution;
+  dynamicRange?: ProjectDynamicRange;
   updateShot: (projectId: string, shotId: string, patch: Partial<StoryboardShot>) => void;
   onProgress?: (p: CrewProgress) => void;
   signal?: AbortSignal;
@@ -493,7 +635,19 @@ export async function runBatchKeyframesCrew(params: {
     .flatMap((el) => [el.imageUrl, ...(el.referenceImages ?? [])])
     .filter((u): u is string => Boolean(u));
 
-  await runWithConcurrency(pending, params.concurrency ?? 2, params.signal, async (shot) => {
+  const fullOrderedShots =
+    params.allProjectShots && params.allProjectShots.length > 0
+      ? params.allProjectShots
+      : params.shots;
+  const effectiveFirstShotId = fullOrderedShots[0]?.id ?? firstShotId;
+
+  // Track frames generated during this run so sequential shots immediately see newly rendered predecessors
+  const generatedByShotId = new Map<string, string>();
+
+  // Clamp concurrency to 1 whenever chaining multiple shots so sequential reference chaining never races
+  const effectiveConcurrency = pending.length > 1 ? 1 : (params.concurrency ?? 1);
+
+  await runWithConcurrency(pending, effectiveConcurrency, params.signal, async (shot) => {
     if (params.signal?.aborted) return;
     progress.currentLabel = shot.title;
     params.onProgress?.({ ...progress });
@@ -506,28 +660,59 @@ export async function runBatchKeyframesCrew(params: {
         {
           activeChapterIndex: params.chapter.index,
           styleNote: params.worldLock?.styleNote,
+          lockedStyle: params.lockedStyle,
         },
       );
 
-      const refUrls = [...referencedImages];
+      const refUrls: string[] = [];
+      const pushUniqueRef = (url?: string) => {
+        if (url && !refUrls.includes(url)) refUrls.push(url);
+      };
+
+      // 1. Explicit @Element reference sheets first
+      for (const u of referencedImages) pushUniqueRef(u);
+
+      // 2. Cross-chapter continuity frame for Shot 1
       if (
-        shot.id === firstShotId &&
+        shot.id === effectiveFirstShotId &&
         params.chapter.continuityFromPrev &&
-        params.prevChapterLastFrameUrl &&
-        !refUrls.includes(params.prevChapterLastFrameUrl)
+        params.prevChapterLastFrameUrl
       ) {
-        refUrls.unshift(params.prevChapterLastFrameUrl);
+        pushUniqueRef(params.prevChapterLastFrameUrl);
       }
+
+      // 3. Locked world fallback references
       if (refUrls.length === 0 && lockedFallbackRefs.length > 0) {
-        refUrls.push(...lockedFallbackRefs.slice(0, 2));
+        for (const u of lockedFallbackRefs.slice(0, 2)) pushUniqueRef(u);
       }
+
+      // 4. Cross-shot anchor & true immediately-preceding shot continuity chaining
+      const continuity = resolveKeyframeContinuityRefs({
+        allShots: fullOrderedShots,
+        targetShotId: shot.id,
+        generatedByShotId,
+        prevChapterLastFrameUrl: params.prevChapterLastFrameUrl,
+      });
+      for (const u of continuity.refs) pushUniqueRef(u);
+
+      const continuityClause =
+        continuity.refs.length > 0 && !continuity.isAnchorOrigin
+          ? "STRICT VISUAL CONTINUITY WITH REFERENCE IMAGE(S): Preserve the exact same character faces, hairstyles, headwear/hats, clothing garments, colors, animals/objects, and world lighting from the reference frame(s). Only change camera angle, framing, pose, and action for this scene."
+          : "";
+
+      const basePrompt = compiledPrompt || shot.prompt || shot.title;
+      const fullPrompt = continuityClause ? `${basePrompt} ${continuityClause}` : basePrompt;
 
       const refs = toReferenceMedia(refUrls, params.imageModelId);
       const plane: GenerationPlane = {
         model: params.imageModelId,
-        prompt: { text: compiledPrompt || shot.prompt || shot.title },
+        prompt: {
+          text: appendDynamicRange(fullPrompt, params.dynamicRange),
+        },
         media: refs.length > 0 ? { reference: refs } : {},
-        settings: buildModelSettings(params.imageModelId, params.aspectRatio),
+        settings: buildModelSettings(params.imageModelId, params.aspectRatio, {
+          resolution: params.resolution,
+        }),
       };
 
       const queued = await raceWithAbort(deps.submit(plane), params.signal);
@@ -544,9 +729,12 @@ export async function runBatchKeyframesCrew(params: {
         );
       }
 
+      const generatedUrl = status.images[0].url;
+      generatedByShotId.set(shot.id, generatedUrl);
+
       // Stage 2 Core Images always arrive unapproved so the user inspects before Stage 3 Video
       params.updateShot(params.projectId, shot.id, {
-        keyframeUrl: status.images[0].url,
+        keyframeUrl: generatedUrl,
         keyframeApproved: false,
       });
       progress.completed += 1;
@@ -583,8 +771,11 @@ export async function runBatchVideosCrew(params: {
   elements: StudioElement[];
   presets: CinemaPresets;
   worldLock?: ProjectWorldLock;
+  lockedStyle?: LockedVisualStyle;
   videoModelId: string;
   aspectRatio: string;
+  resolution?: ProjectResolution;
+  dynamicRange?: ProjectDynamicRange;
   updateShot: (projectId: string, shotId: string, patch: Partial<StoryboardShot>) => void;
   onProgress?: (p: CrewProgress) => void;
   signal?: AbortSignal;
@@ -635,6 +826,7 @@ export async function runBatchVideosCrew(params: {
         {
           activeChapterIndex: params.chapter.index,
           styleNote: params.worldLock?.styleNote,
+          lockedStyle: params.lockedStyle,
         },
       );
 
@@ -657,7 +849,12 @@ export async function runBatchVideosCrew(params: {
 
       const plane: GenerationPlane = {
         model: params.videoModelId,
-        prompt: { text: compiledPrompt || shot.prompt || shot.title },
+        prompt: {
+          text: appendDynamicRange(
+            compiledPrompt || shot.prompt || shot.title,
+            params.dynamicRange,
+          ),
+        },
         media: {
           start: [startItem],
           ...(refs.length > 0 ? { reference: refs } : {}),
@@ -665,6 +862,7 @@ export async function runBatchVideosCrew(params: {
         settings: buildModelSettings(params.videoModelId, params.aspectRatio, {
           duration,
           generateAudio: false,
+          resolution: params.resolution,
         }),
       };
 
@@ -682,10 +880,15 @@ export async function runBatchVideosCrew(params: {
         );
       }
 
+      // Preserve the shot's budgeted duration when the video model's discrete step was longer
+      // (e.g. Veo 3.1 Lite generates 6s for a 5s budgeted shot — FFmpeg trims cleanly to 5s).
+      const preservedDuration =
+        shot.duration > 0 && duration > shot.duration ? shot.duration : duration;
+
       params.updateShot(params.projectId, shot.id, {
         videoUrl: status.video.url,
         modelId: params.videoModelId,
-        duration,
+        duration: preservedDuration,
       });
       progress.completed += 1;
     } catch (err) {

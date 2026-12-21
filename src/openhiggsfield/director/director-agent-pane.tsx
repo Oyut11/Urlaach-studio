@@ -1,22 +1,20 @@
 "use client";
 
-import type { ModelProposal, ModelProposalOption } from "@/generation/catalog/agent-models";
-import {
-  estimateChapterBatchCostUsd,
-  type CrewProgress,
-  type CrewStage,
-} from "@/generation/crew-orchestrator";
-import { formatUsd } from "@/generation/pricing";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+import type { CrewStage } from "@/generation/crew-orchestrator";
+import type { PersistedDirectorSession } from "@/generation/stores/handoff";
 import type { StoryboardShot } from "@/generation/stores/storyboard";
 
 import { AgentModelPicker } from "../agent-model-picker";
 import { AttachmentMenuButton } from "../attachment-menu-button";
 import { AudioIcon, CheckIcon, CloseIcon, ImageIcon, VideoIcon } from "../icons";
+import type { AgentProcessStep } from "./agent-process";
+import { AgentProcessTray } from "./agent-process-tray";
 import type {
   DirectorFeedItem,
   DirectorPlanProposal,
   DirectorWorkflowStage,
-  PermissionGate,
 } from "./director-helpers";
 
 const STAGE_STEPS: ReadonlyArray<{
@@ -31,38 +29,18 @@ const STAGE_STEPS: ReadonlyArray<{
   { id: "deliver", num: 4, mn: "Хүлээлгэх", en: "Deliver" },
 ];
 
-const DURATION_PRESETS = [
-  { sec: 15, mn: "15с", en: "15s" },
-  { sec: 30, mn: "30с", en: "30s" },
-  { sec: 60, mn: "1 мин", en: "1 min" },
-  { sec: 180, mn: "3 мин", en: "3 min" },
-  { sec: 300, mn: "5 мин", en: "5 min" },
-  { sec: 600, mn: "10 мин", en: "10 min" },
-] as const;
-
 export function DirectorAgentPane(props: {
   mn: boolean;
   isBusy: boolean;
   workflowStage: DirectorWorkflowStage;
   hasScenes: boolean;
-  targetDuration: number;
-  onTargetDurationChange: (sec: number) => void;
   onRequestPlanNow: () => void;
-  onApprovePlan: (plan: DirectorPlanProposal) => void;
+  onApprovePlan: (plan: DirectorPlanProposal, feedMsgId?: string) => void;
   crewStage: CrewStage;
-  progress: CrewProgress | null;
-  onDismissProgress: () => void;
+  processSteps: readonly AgentProcessStep[];
+  onDismissProcess: () => void;
   onStopCrew: () => void;
-  imageModelLabel: string;
-  videoModelLabel: string;
-  imageConfirmed: boolean;
-  videoConfirmed: boolean;
-  permissionGate: PermissionGate | null;
-  activeProposal: ModelProposal | null;
-  onOpenPermission: (gate: PermissionGate | null) => void;
-  onConfirmPermission: (opt: ModelProposalOption) => void;
   visibleShots: readonly StoryboardShot[];
-  missingElementCount: number;
   stats: {
     voiceTotal: number;
     voiced: number;
@@ -87,30 +65,26 @@ export function DirectorAgentPane(props: {
   attachedFileName?: string | null;
   onClearAttachedFile?: () => void;
   onBackToPrompt?: () => void;
+  directorSessions?: readonly PersistedDirectorSession[];
+  activeDirectorSessionId?: string | null;
+  projectNameById?: Record<string, string>;
+  onResumeDirectorSession?: (sess: PersistedDirectorSession) => void;
+  onNewDirectorSession?: () => void;
+  onRenameDirectorSession?: (id: string, title: string) => void;
+  onDeleteDirectorSession?: (id: string) => void;
 }) {
   const {
     mn,
     isBusy,
     workflowStage,
     hasScenes,
-    targetDuration,
-    onTargetDurationChange,
     onRequestPlanNow,
     onApprovePlan,
     crewStage,
-    progress,
-    onDismissProgress,
+    processSteps,
+    onDismissProcess,
     onStopCrew,
-    imageModelLabel,
-    videoModelLabel,
-    imageConfirmed,
-    videoConfirmed,
-    permissionGate,
-    activeProposal,
-    onOpenPermission,
-    onConfirmPermission,
     visibleShots,
-    missingElementCount,
     stats,
     onRunVoice,
     onRunKeyframes,
@@ -126,7 +100,59 @@ export function DirectorAgentPane(props: {
     attachedFileName,
     onClearAttachedFile,
     onBackToPrompt,
+    directorSessions = [],
+    activeDirectorSessionId = null,
+    projectNameById = {},
+    onResumeDirectorSession,
+    onNewDirectorSession,
+    onRenameDirectorSession,
+    onDeleteDirectorSession,
   } = props;
+
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historySearch, setHistorySearch] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+
+  const sortedSessions = useMemo(
+    () => [...directorSessions].sort((a, b) => b.updatedAt - a.updatedAt),
+    [directorSessions],
+  );
+  const savedCount = useMemo(
+    () => sortedSessions.filter((s) => s.feed.some((m) => m.role === "user")).length,
+    [sortedSessions],
+  );
+  const filteredSessions = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    if (!q) return sortedSessions;
+    return sortedSessions.filter(
+      (s) =>
+        s.title.toLowerCase().includes(q) ||
+        (projectNameById[s.projectId] ?? "").toLowerCase().includes(q) ||
+        s.feed.some((m) => m.text.toLowerCase().includes(q)),
+    );
+  }, [historySearch, projectNameById, sortedSessions]);
+
+  function formatRelTime(ts: number): string {
+    if (!ts || ts <= 1) return mn ? "Шинэ" : "New";
+    const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (diffSec < 60) return mn ? "Саяхан" : "Just now";
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return mn ? `${diffMin} мин` : `${diffMin}m`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return mn ? `${diffHr} цаг` : `${diffHr}h`;
+    const diffDay = Math.floor(diffHr / 24);
+    if (diffDay === 1) return mn ? "Өчигдөр" : "Yesterday";
+    return new Date(ts).toLocaleDateString(mn ? "mn-MN" : "en-US", {
+      month: "short",
+      day: "numeric",
+    });
+  }
+
+  const feedEndRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    feedEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [feed.length]);
 
   return (
     <aside className="ds-left-pane" aria-label={mn ? "Найруулагч агент" : "Director Agent"}>
@@ -136,6 +162,18 @@ export function DirectorAgentPane(props: {
           <strong>{mn ? "Найруулагч агент" : "Director Agent"}</strong>
         </div>
         <div className="ds-pane-head-right">
+          {onResumeDirectorSession && (
+            <button
+              type="button"
+              className="ds-history-btn"
+              data-active={historyOpen}
+              onClick={() => setHistoryOpen((v) => !v)}
+              title={mn ? "Найруулагчийн ярилцлагын түүх" : "Director chat history"}
+            >
+              <span>{mn ? "Түүх" : "History"}</span>
+              {savedCount > 0 && <span className="ds-history-count">{savedCount}</span>}
+            </button>
+          )}
           <AgentModelPicker direction="down" />
           {onBackToPrompt && (
             <button
@@ -149,6 +187,139 @@ export function DirectorAgentPane(props: {
           )}
         </div>
       </div>
+
+      {/* Collapsible Resumable Director Chat History Drawer */}
+      {historyOpen && onResumeDirectorSession && (
+        <div
+          className="ds-history-drawer"
+          role="region"
+          aria-label={mn ? "Найруулагчийн ярилцлагын түүх" : "Director chat history"}
+        >
+          <div className="oa-history-top">
+            <input
+              type="search"
+              className="oa-history-search"
+              placeholder={mn ? "Найруулгын түүх хайх…" : "Search director chats…"}
+              value={historySearch}
+              onChange={(e) => setHistorySearch(e.target.value)}
+            />
+            {onNewDirectorSession && (
+              <button
+                type="button"
+                className="oa-history-new-btn"
+                onClick={() => {
+                  onNewDirectorSession();
+                  setHistoryOpen(false);
+                }}
+              >
+                + {mn ? "Шинэ" : "New"}
+              </button>
+            )}
+          </div>
+
+          <div className="oa-history-list">
+            {filteredSessions.length === 0 ? (
+              <p className="oa-history-empty">
+                {mn ? "Хадгалсан ярилцлага алга." : "No saved director conversations."}
+              </p>
+            ) : (
+              filteredSessions.map((sess) => {
+                const userTurns = sess.feed.filter((m) => m.role === "user");
+                const lastMsg = [...sess.feed].reverse().find((m) => m.id !== "welcome") ?? sess.feed[sess.feed.length - 1];
+                const isActive = sess.id === activeDirectorSessionId;
+                const isEditing = editingId === sess.id;
+                const projLabel = projectNameById[sess.projectId];
+                return (
+                  <div key={sess.id} className="oa-history-item" data-active={isActive}>
+                    {isEditing ? (
+                      <form
+                        className="oa-history-edit-form"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          onRenameDirectorSession?.(sess.id, editTitle);
+                          setEditingId(null);
+                        }}
+                      >
+                        <input
+                          className="oa-history-edit-input"
+                          value={editTitle}
+                          onChange={(e) => setEditTitle(e.target.value)}
+                          autoFocus
+                        />
+                        <button type="submit" className="oa-history-mini-btn">
+                          ✓
+                        </button>
+                        <button
+                          type="button"
+                          className="oa-history-mini-btn"
+                          onClick={() => setEditingId(null)}
+                        >
+                          ×
+                        </button>
+                      </form>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="oa-history-item-main"
+                          onClick={() => {
+                            onResumeDirectorSession(sess);
+                            setHistoryOpen(false);
+                          }}
+                        >
+                          <div className="oa-history-item-head">
+                            <span className="oa-history-item-title">{sess.title}</span>
+                            <span className="oa-history-item-time">
+                              {formatRelTime(sess.updatedAt)}
+                            </span>
+                          </div>
+                          {lastMsg && (
+                            <p className="oa-history-item-preview">
+                              {lastMsg.text.replace(/\s+/g, " ").slice(0, 88)}
+                            </p>
+                          )}
+                          <span className="oa-history-item-count">
+                            {projLabel ? `${projLabel} · ` : ""}
+                            {userTurns.length} {mn ? "асуулт" : "turns"}
+                            {!isActive ? (mn ? " · Үргэлжлүүлэх →" : " · Continue →") : ""}
+                          </span>
+                        </button>
+                        <div className="oa-history-item-actions">
+                          {onRenameDirectorSession && (
+                            <button
+                              type="button"
+                              className="oa-history-mini-btn"
+                              title={mn ? "Нэр засах" : "Rename"}
+                              aria-label={mn ? "Нэр засах" : "Rename"}
+                              onClick={() => {
+                                setEditingId(sess.id);
+                                setEditTitle(sess.title);
+                              }}
+                            >
+                              ✎
+                            </button>
+                          )}
+                          {onDeleteDirectorSession && (
+                            <button
+                              type="button"
+                              className="oa-history-mini-btn oa-history-del-btn"
+                              title={mn ? "Устгах" : "Delete"}
+                              aria-label={mn ? "Устгах" : "Delete"}
+                              onClick={() => onDeleteDirectorSession(sess.id)}
+                            >
+                              ×
+                            </button>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
 
       {/* 4-Stage Co-Working Flow Indicator: Conversation -> Plan -> Execution -> Deliver */}
       <div className="ds-stage-bar" role="status" aria-label={mn ? "Ажлын үе шат" : "Workflow stage"}>
@@ -170,237 +341,73 @@ export function DirectorAgentPane(props: {
         })}
       </div>
 
-      {/* Subagent Crew Compact Controls */}
-      <div className="ds-crew-panel">
-        <div className="ds-model-row">
-          <button
-            type="button"
-            className="ds-model-chip"
-            data-confirmed={imageConfirmed}
-            disabled={isBusy}
-            onClick={() => onOpenPermission({ kind: "image" })}
-          >
-            <span>{mn ? "Зураг:" : "Img:"}</span>
-            <strong>{imageModelLabel}</strong>
-            {imageConfirmed && <CheckIcon size={10} />}
-          </button>
-          <button
-            type="button"
-            className="ds-model-chip"
-            data-confirmed={videoConfirmed}
-            disabled={isBusy}
-            onClick={() => onOpenPermission({ kind: "video" })}
-          >
-            <span>{mn ? "Видео:" : "Vid:"}</span>
-            <strong>{videoModelLabel}</strong>
-            {videoConfirmed && <CheckIcon size={10} />}
-          </button>
-        </div>
-
-        <div className="ds-dur-row" role="group" aria-label={mn ? "Видеоны урт" : "Video duration"}>
-          <span className="ds-dur-lbl">{mn ? "Урт:" : "Length:"}</span>
-          <div className="ds-dur-pills">
-            {DURATION_PRESETS.map((opt) => (
-              <button
-                key={opt.sec}
-                type="button"
-                className="ds-dur-pill"
-                data-active={targetDuration === opt.sec}
-                disabled={isBusy}
-                onClick={() => onTargetDurationChange(opt.sec)}
-              >
-                {mn ? opt.mn : opt.en}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {hasScenes ? (
-          <div className="ds-crew-btns">
-            <button
-              type="button"
-              className="ds-step-btn"
-              disabled={isBusy || stats.pendingVoice === 0}
-              onClick={onRunVoice}
-            >
-              <AudioIcon size={12} />
-              <span>
-                {mn ? "1. Дуу хоолой" : "1. Voice"} ({stats.voiced}/{stats.voiceTotal})
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="ds-step-btn"
-              disabled={isBusy || stats.pendingKeyframes === 0}
-              onClick={onRunKeyframes}
-            >
-              <ImageIcon size={12} />
-              <span>
-                {mn ? "2. Гол зураг" : "2. Keyframes"} ({stats.keyframes}/{visibleShots.length})
-              </span>
-            </button>
-
-            {stats.unapproved > 0 && (
+      {/* Execution Crew Controls & Process Status (Options moved to Canvas Studio Options Bar) */}
+      {(hasScenes || processSteps.length > 0) && (
+        <div className="ds-crew-panel">
+          {hasScenes && (
+            <div className="ds-crew-btns">
               <button
                 type="button"
-                className="ds-step-btn ds-step-approve"
-                disabled={isBusy}
-                onClick={onApproveAllKeyframes}
+                className="ds-step-btn"
+                disabled={isBusy || stats.pendingVoice === 0}
+                onClick={onRunVoice}
               >
-                <CheckIcon size={12} />
+                <AudioIcon size={12} />
                 <span>
-                  {mn ? `Батлах (${stats.unapproved})` : `Approve (${stats.unapproved})`}
+                  {mn ? "1. Дуу хоолой" : "1. Voice"} ({stats.voiced}/{stats.voiceTotal})
                 </span>
               </button>
-            )}
 
-            <button
-              type="button"
-              className="ds-step-btn ds-step-primary"
-              disabled={isBusy || stats.approvedReady === 0}
-              onClick={onRunVideos}
-            >
-              <VideoIcon size={12} />
-              <span>
-                {mn ? "3. Видео" : "3. Videos"} ({stats.videos}/{visibleShots.length})
-              </span>
-            </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            className="ds-step-btn ds-step-plan-cta"
-            disabled={isBusy || feed.length < 2}
-            onClick={onRequestPlanNow}
-          >
-            <span>
-              {mn ? "Ярилцлагаа нэгтгэж төлөвлөгөө гаргах" : "Draft Production Plan"}
-            </span>
-          </button>
-        )}
-
-        {/* Live Progress Bar */}
-        {progress &&
-          (crewStage !== "idle" || progress.warnings.length > 0 || progress.errors.length > 0) && (
-            <div className="ds-progress-box">
-              <div className="ds-progress-head">
+              <button
+                type="button"
+                className="ds-step-btn"
+                disabled={isBusy || stats.pendingKeyframes === 0}
+                onClick={onRunKeyframes}
+              >
+                <ImageIcon size={12} />
                 <span>
-                  {crewStage !== "idle"
-                    ? `${progress.currentLabel || (mn ? "Ажиллаж байна" : "Running")} (${progress.completed + progress.failed}/${progress.total})`
-                    : mn
-                      ? `Дууслаа: ${progress.completed}/${progress.total}`
-                      : `Done: ${progress.completed}/${progress.total}`}
+                  {mn ? "2. Гол зураг" : "2. Keyframes"} ({stats.keyframes}/{visibleShots.length})
                 </span>
-                {crewStage !== "idle" ? (
-                  <button type="button" className="ds-stop-btn" onClick={onStopCrew}>
-                    {mn ? "Зогсоох" : "Stop"}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="ds-ghost-icon"
-                    onClick={onDismissProgress}
-                    aria-label={mn ? "Хаах" : "Dismiss"}
-                  >
-                    <CloseIcon size={11} />
-                  </button>
-                )}
-              </div>
-              {progress.total > 0 && (
-                <div className="ds-progress-track">
-                  <div
-                    className="ds-progress-fill"
-                    style={{
-                      width: `${Math.min(
-                        100,
-                        Math.round(((progress.completed + progress.failed) / progress.total) * 100),
-                      )}%`,
-                    }}
-                  />
-                </div>
+              </button>
+
+              {stats.unapproved > 0 && (
+                <button
+                  type="button"
+                  className="ds-step-btn ds-step-approve"
+                  disabled={isBusy}
+                  onClick={onApproveAllKeyframes}
+                >
+                  <CheckIcon size={12} />
+                  <span>
+                    {mn ? `Батлах (${stats.unapproved})` : `Approve (${stats.unapproved})`}
+                  </span>
+                </button>
               )}
-              {progress.warnings.slice(0, 2).map((w, i) => (
-                <p key={i} className="ds-warn-line">
-                  {w}
-                </p>
-              ))}
-              {progress.errors.slice(0, 2).map((e, i) => (
-                <p key={i} className="ds-err-line">
-                  {e}
-                </p>
-              ))}
+
+              <button
+                type="button"
+                className="ds-step-btn ds-step-primary"
+                disabled={isBusy || stats.approvedReady === 0}
+                onClick={onRunVideos}
+              >
+                <VideoIcon size={12} />
+                <span>
+                  {mn ? "3. Видео" : "3. Videos"} ({stats.videos}/{visibleShots.length})
+                </span>
+              </button>
             </div>
           )}
 
-        {/* Inline Model Permission Card */}
-        {permissionGate && activeProposal && (
-          <div className="ds-perm-box">
-            <div className="ds-perm-head">
-              <strong>
-                {permissionGate.kind === "image"
-                  ? mn
-                    ? "Зургийн загвар зөвшөөрөх"
-                    : "Approve Image Model"
-                  : mn
-                    ? "Видео загвар зөвшөөрөх"
-                    : "Approve Video Model"}
-              </strong>
-              <button
-                type="button"
-                className="ds-ghost-icon"
-                onClick={() => onOpenPermission(null)}
-              >
-                <CloseIcon size={12} />
-              </button>
-            </div>
-            <p className="ds-perm-sub">
-              {mn ? activeProposal.reasonMn : activeProposal.reasonEn}
-            </p>
-            <div className="ds-perm-list">
-              {activeProposal.options.map((opt) => {
-                const est = estimateChapterBatchCostUsd({
-                  kind:
-                    permissionGate.pendingRun?.type === "elements"
-                      ? "elements"
-                      : permissionGate.kind === "image"
-                        ? "keyframes"
-                        : "videos",
-                  modelId: opt.modelId,
-                  shots: visibleShots,
-                  missingElementCount,
-                });
-                return (
-                  <button
-                    key={opt.modelId}
-                    type="button"
-                    className="ds-perm-opt"
-                    onClick={() => onConfirmPermission(opt)}
-                  >
-                    <div className="ds-perm-opt-top">
-                      <strong>{opt.label}</strong>
-                      <span>
-                        {opt.maxDurationSec ? `${opt.maxDurationSec}${mn ? "с" : "s"} · ` : ""}
-                        {formatUsd(opt.estCostUsd)}
-                      </span>
-                    </div>
-                    <span className="ds-perm-opt-desc">
-                      {mn ? opt.bestForMn : opt.bestForEn}
-                    </span>
-                    {permissionGate.pendingRun && est.count > 0 && (
-                      <span className="ds-perm-opt-cta">
-                        {mn
-                          ? `Зөвшөөрч эхлүүлэх (${est.count} · ${formatUsd(est.totalUsd)})`
-                          : `Approve & Run (${est.count} · ${formatUsd(est.totalUsd)})`}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </div>
+          {/* Unified Process-Aware Ordered Activity Bar */}
+          <AgentProcessTray
+            mn={mn}
+            steps={processSteps}
+            canStop={crewStage !== "idle"}
+            onStop={onStopCrew}
+            onDismiss={onDismissProcess}
+          />
+        </div>
+      )}
 
       {/* Conversation Feed */}
       <div className="ds-feed">
@@ -432,25 +439,77 @@ export function DirectorAgentPane(props: {
                     <strong>{mn ? "Зохиол:" : "Script:"}</strong> {msg.planProposal.scriptOutline}
                   </p>
                 )}
+                {Array.isArray(msg.planProposal.elements) && msg.planProposal.elements.length > 0 && (
+                  <div className="ds-plan-detail">
+                    <strong>{mn ? "Дүр ба орчин:" : "Elements:"}</strong>{" "}
+                    {msg.planProposal.elements.map((el) => `${el.name} (@${el.handle})`).join(" · ")}
+                  </div>
+                )}
+                {msg.planProposal.audioPlan && (
+                  <p className="ds-plan-detail">
+                    <strong>{mn ? "Дуу & Хөгжим:" : "Audio & BGM:"}</strong>{" "}
+                    {msg.planProposal.audioPlan.needsTts
+                      ? mn
+                        ? `Яриа: ${msg.planProposal.audioPlan.recommendedTtsModel || "Зөвшөөрөл авна"}`
+                        : `TTS: ${msg.planProposal.audioPlan.recommendedTtsModel || "Awaiting choice"}`
+                      : mn
+                        ? "Яриа: Шаардлагагүй"
+                        : "TTS: None"}
+                    {" · "}
+                    {msg.planProposal.audioPlan.needsBgm
+                      ? mn
+                        ? `Хөгжим: ${
+                            msg.planProposal.audioPlan.bgmPreference === "upload"
+                              ? "Хэрэглэгч оруулна"
+                              : msg.planProposal.audioPlan.bgmPreference === "generate"
+                                ? "Төлөвлөнө"
+                                : "Тодруулна"
+                          }${msg.planProposal.audioPlan.bgmMood ? ` (${msg.planProposal.audioPlan.bgmMood})` : ""}`
+                        : `BGM: ${msg.planProposal.audioPlan.bgmPreference || "undecided"}${msg.planProposal.audioPlan.bgmMood ? ` (${msg.planProposal.audioPlan.bgmMood})` : ""}`
+                      : mn
+                        ? "Хөгжим: Хөгжимгүй"
+                        : "BGM: None"}
+                  </p>
+                )}
                 <button
                   type="button"
                   className="ds-plan-approve-btn"
-                  disabled={isBusy}
-                  onClick={() => onApprovePlan(msg.planProposal!)}
+                  data-approved={Boolean(msg.planApproved)}
+                  disabled={isBusy || Boolean(msg.planApproved)}
+                  onClick={() => onApprovePlan(msg.planProposal!, msg.id)}
                 >
                   <CheckIcon size={12} />
                   <span>
-                    {mn ? "Төлөвлөгөөг батлах — Үзэгдэл үүсгэх" : "Approve Plan — Build Scenes"}
+                    {msg.planApproved
+                      ? mn
+                        ? "Төлөвлөгөө батлагдсан"
+                        : "Plan Approved"
+                      : mn
+                        ? "Төлөвлөгөөг батлах — Үзэгдэл үүсгэх"
+                        : "Approve Plan — Build Scenes"}
                   </span>
                 </button>
               </div>
             )}
           </div>
         ))}
+        <div ref={feedEndRef} />
       </div>
 
       {/* Non-Destructive Director Consultation / Selected-Scene Edit Input */}
       <div className="ds-composer">
+        {!hasScenes && (
+          <button
+            type="button"
+            className="ds-step-btn ds-step-plan-cta"
+            disabled={isBusy || feed.length < 2}
+            onClick={onRequestPlanNow}
+          >
+            <span>
+              {mn ? "Ярилцлагаа нэгтгэж төлөвлөгөө гаргах" : "Draft Production Plan"}
+            </span>
+          </button>
+        )}
         {selectedShot && (
           <div className="ds-selected-pill">
             <span>

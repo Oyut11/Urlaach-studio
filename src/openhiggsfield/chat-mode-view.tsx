@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 
 import type { AgentUsage } from "@/generation/agent-cache";
 import type { ModelProposal } from "@/generation/catalog/agent-models";
@@ -9,14 +9,18 @@ import {
   type DirectorHandoffProposal,
   type PersistedChatMsg,
 } from "@/generation/stores/handoff";
+import { compileAgentMemoryContext, useAgentMemory } from "@/generation/stores/memory";
 import { useActiveProject, useProjects } from "@/generation/stores/projects";
 import { useImagePrompt } from "@/generation/stores/prompt";
 import { useWorkspace, type AssetFilter } from "@/generation/stores/workspace";
+import { formatProviderError } from "@/generation/error-messages";
 import { uploadMedia, type UploadScanPhase } from "@/generation/upload";
 import { useLocale, useT } from "@/i18n";
 
 import { AgentModelPicker } from "./agent-model-picker";
 import { AttachmentMenuButton } from "./attachment-menu-button";
+import type { AgentProcessKind } from "./director/agent-process";
+import { AgentProcessInline } from "./director/agent-process-tray";
 import { ModelPermissionCard } from "./model-permission-card";
 
 const IDEA_SETS = [
@@ -126,8 +130,9 @@ function MetallicChatEmblem() {
           <stop offset="100%" stopColor="#6f7582" />
         </linearGradient>
         <linearGradient id="oa-bubble-accent" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#e39a5c" />
-          <stop offset="100%" stopColor="#a85d28" />
+          <stop offset="0%" stopColor="#f04c5e" />
+          <stop offset="65%" stopColor="#c81e32" />
+          <stop offset="100%" stopColor="#8b5cf6" />
         </linearGradient>
       </defs>
       <path
@@ -155,7 +160,7 @@ function EmptyGalleryEmblem() {
           <stop offset="100%" stopColor="#5d6470" />
         </linearGradient>
       </defs>
-      <path d="M16 6l2.5 5 5 2.5-5 2.5L16 21l-2.5-5-5-2.5 5-2.5z" fill="#e39a5c" />
+      <path d="M16 6l2.5 5 5 2.5-5 2.5L16 21l-2.5-5-5-2.5 5-2.5z" fill="#a78bfa" />
       <rect
         x="18"
         y="12"
@@ -163,8 +168,8 @@ function EmptyGalleryEmblem() {
         height="30"
         rx="6"
         transform="rotate(-9 37 27)"
-        fill="#262a33"
-        stroke="rgba(255,255,255,0.22)"
+        fill="#24151c"
+        stroke="rgba(240,76,94,0.34)"
       />
       <rect
         x="20"
@@ -211,17 +216,58 @@ export function ChatModeView({
   const setActiveId = useAgentHandoff((s) => s.setActiveChatId);
   const createChatSession = useAgentHandoff((s) => s.createChatSession);
   const updateChatSession = useAgentHandoff((s) => s.updateChatSession);
+  const renameChatSession = useAgentHandoff((s) => s.renameChatSession);
+  const deleteChatSession = useAgentHandoff((s) => s.deleteChatSession);
   const commitDirectorHandoff = useAgentHandoff((s) => s.commitDirectorHandoff);
+  const memoryEnabled = useAgentMemory((s) => s.enabled);
 
   const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historySearch, setHistorySearch] = useState("");
+  const [editingChatId, setEditingChatId] = useState<string | null>(null);
+  const [editChatTitle, setEditChatTitle] = useState("");
   const [runMenuOpen, setRunMenuOpen] = useState(false);
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [ideaIdx, setIdeaIdx] = useState(0);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const chatAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    return () => {
+      chatAbortRef.current?.abort();
+    };
+  }, []);
+
+  function stopSending() {
+    chatAbortRef.current?.abort();
+    chatAbortRef.current = null;
+  }
+  const [activeProcess, setActiveProcess] = useState<{
+    kind: AgentProcessKind;
+    detail?: string;
+  } | null>(null);
   const [listening, setListening] = useState(false);
   const [attachedName, setAttachedName] = useState<string | null>(null);
   const [attachedText, setAttachedText] = useState<string>("");
+  const streamEndRef = useRef<HTMLDivElement>(null);
+
+  const sortedSessions = useMemo(
+    () => [...sessions].sort((a, b) => b.updatedAt - a.updatedAt),
+    [sessions],
+  );
+  const savedHistorySessions = useMemo(
+    () => sortedSessions.filter((s) => s.messages.length > 0),
+    [sortedSessions],
+  );
+  const filteredHistorySessions = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    if (!q) return sortedSessions;
+    return sortedSessions.filter(
+      (s) =>
+        s.title.toLowerCase().includes(q) ||
+        s.messages.some((m) => m.content.toLowerCase().includes(q)),
+    );
+  }, [historySearch, sortedSessions]);
 
   const activeSession = useMemo(
     () => sessions.find((s) => s.id === activeId) ?? sessions[0]!,
@@ -229,9 +275,40 @@ export function ChatModeView({
   );
   const visibleIdeas = IDEA_SETS[ideaIdx % IDEA_SETS.length]!;
 
+  useEffect(() => {
+    if (activeSession.messages.length > 0) {
+      streamEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+  }, [activeSession.id, activeSession.messages.length]);
+
+  function formatRelativeTime(ts: number): string {
+    if (!ts || ts <= 1) return mn ? "Шинэ" : "New";
+    const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (diffSec < 60) return mn ? "Саяхан" : "Just now";
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return mn ? `${diffMin} мин` : `${diffMin}m ago`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return mn ? `${diffHr} цаг` : `${diffHr}h ago`;
+    const diffDay = Math.floor(diffHr / 24);
+    if (diffDay === 1) return mn ? "Өчигдөр" : "Yesterday";
+    if (diffDay < 7) return mn ? `${diffDay} өдөр` : `${diffDay}d ago`;
+    return new Date(ts).toLocaleDateString(mn ? "mn-MN" : "en-US", {
+      month: "short",
+      day: "numeric",
+    });
+  }
+
   function createNewChat() {
     createChatSession(mn ? "Шинэ ярилцлага" : "New chat");
     setSessionMenuOpen(false);
+    setHistoryOpen(false);
+  }
+
+  function resumeChatSession(sessionId: string) {
+    setActiveId(sessionId);
+    setSessionMenuOpen(false);
+    setHistoryOpen(false);
+    setEditingChatId(null);
   }
 
   function handleHandoffToDirector(proposal?: DirectorHandoffProposal | null) {
@@ -282,19 +359,30 @@ export function ChatModeView({
       title: nextTitle,
       messages: nextMessages,
     }));
+    useAgentMemory.getState().observeUserMessage(text, "chat", nextTitle);
+    const hasAttachment = Boolean(attachedName);
+    const attachedLabel = attachedName || undefined;
     setInput("");
     setAttachedName(null);
     setAttachedText("");
     setSending(true);
+    setActiveProcess({
+      kind: hasAttachment ? "analyzing_file" : "preparing_reply",
+      detail: attachedLabel,
+    });
+    const ctrl = new AbortController();
+    chatAbortRef.current = ctrl;
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: ctrl.signal,
         body: JSON.stringify({
           messages: nextMessages.map((m) => ({ role: m.role, content: m.content })),
           agentModelId,
           locale,
           projectContext: `${project.name} (${project.format}, ${project.aspectRatio})`,
+          agentMemory: compileAgentMemoryContext() || undefined,
         }),
       });
       const data = (await res.json()) as {
@@ -309,7 +397,10 @@ export function ChatModeView({
       const reply =
         res.ok && data.reply
           ? data.reply
-          : data.error || (mn ? "Хариу өгч чадсангүй." : "Failed to respond");
+          : formatProviderError(
+              data.error || (mn ? "Хариу өгч чадсангүй." : "Failed to respond"),
+              locale,
+            );
       const assistantMsg: PersistedChatMsg = {
         role: "assistant",
         content: reply,
@@ -323,21 +414,31 @@ export function ChatModeView({
         ...s,
         messages: [...nextMessages, assistantMsg],
       }));
-    } catch {
+    } catch (caught) {
+      const aborted =
+        (caught instanceof DOMException && caught.name === "AbortError") ||
+        (caught instanceof Error && caught.name === "AbortError");
       updateChatSession(activeSession.id, (s) => ({
         ...s,
         messages: [
           ...nextMessages,
           {
             role: "assistant",
-            content: mn
-              ? "Холболтын алдаа гарлаа. Дахин оролдоно уу."
-              : "Connection error. Please try again.",
+            content: aborted
+              ? mn
+                ? "Хариу үүсгэх ажил зогслоо."
+                : "Response generation cancelled."
+              : formatProviderError(
+                  caught instanceof Error ? caught.message : "Failed to fetch",
+                  locale,
+                ),
           },
         ],
       }));
     } finally {
+      if (chatAbortRef.current === ctrl) chatAbortRef.current = null;
       setSending(false);
+      setActiveProcess(null);
     }
   }
 
@@ -397,36 +498,81 @@ export function ChatModeView({
       {/* LEFT PANEL: Creative Assistant Workspace (separate from Director Mode) */}
       <section className="oa-chat-left" aria-label={t.hub.navChatMode}>
         <header className="oa-chat-head">
-          <div className="kl-pop-wrap">
+          <div className="oa-chat-head-left">
             <button
               type="button"
-              className="oa-chat-title-btn"
-              onClick={() => setSessionMenuOpen((v) => !v)}
+              className="oa-history-toggle-btn"
+              data-active={historyOpen}
+              onClick={() => {
+                setSessionMenuOpen(false);
+                setHistoryOpen((v) => !v);
+              }}
+              title={mn ? "Ярилцлагын түүх" : "Chat history"}
             >
-              <span>{activeSession.title}</span>
-              <Ic d="m6 9 6 6 6-6" size={14} />
+              <Ic d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2" size={14} />
+              <span>{mn ? "Түүх" : "History"}</span>
+              {savedHistorySessions.length > 0 && (
+                <span className="oa-history-badge">{savedHistorySessions.length}</span>
+              )}
             </button>
-            {sessionMenuOpen && (
-              <div className="kl-menu-pop oa-session-pop">
-                {sessions.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    className="kl-menu-item"
-                    data-selected={s.id === activeSession.id}
-                    onClick={() => {
-                      setActiveId(s.id);
-                      setSessionMenuOpen(false);
-                    }}
-                  >
-                    <span>{s.title}</span>
-                  </button>
-                ))}
-              </div>
-            )}
+
+            <div className="kl-pop-wrap">
+              <button
+                type="button"
+                className="oa-chat-title-btn"
+                onClick={() => {
+                  setHistoryOpen(false);
+                  setSessionMenuOpen((v) => !v);
+                }}
+              >
+                <span className="oa-chat-title-text">{activeSession.title}</span>
+                <Ic d="m6 9 6 6 6-6" size={14} />
+              </button>
+              {sessionMenuOpen && (
+                <div className="kl-menu-pop oa-session-pop">
+                  {sortedSessions.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      className="kl-menu-item oa-session-menu-row"
+                      data-selected={s.id === activeSession.id}
+                      onClick={() => resumeChatSession(s.id)}
+                    >
+                      <span className="oa-session-menu-title">{s.title}</span>
+                      <span className="oa-session-menu-meta">
+                        {s.messages.length > 0
+                          ? `${s.messages.length} · ${formatRelativeTime(s.updatedAt)}`
+                          : mn
+                            ? "Хоосон"
+                            : "Empty"}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="oa-chat-head-right">
+            <button
+              type="button"
+              className="oa-mem-pill"
+              data-on={memoryEnabled}
+              title={
+                memoryEnabled
+                  ? mn
+                    ? "Агентын санах ой асаалттай — Тохиргоонд удирдах"
+                    : "Agent Memory ON — Manage in Settings"
+                  : mn
+                    ? "Агентын санах ой унтарсан — Тохиргоонд асаах"
+                    : "Agent Memory OFF — Enable in Settings"
+              }
+              onClick={() => setSection("settings")}
+            >
+              <span className="oa-mem-dot" aria-hidden="true" />
+              <span>{mn ? "Санах ой" : "Memory"}</span>
+            </button>
+
             {activeSession.messages.length > 0 && (
               <button
                 type="button"
@@ -449,6 +595,130 @@ export function ChatModeView({
           </div>
         </header>
 
+        {/* Collapsible Resumable Chat History Drawer */}
+        {historyOpen && (
+          <div className="oa-history-drawer" role="region" aria-label={mn ? "Ярилцлагын түүх" : "Chat history"}>
+            <div className="oa-history-top">
+              <input
+                type="search"
+                className="oa-history-search"
+                placeholder={mn ? "Өмнөх ярилцлага хайх…" : "Search past chats…"}
+                value={historySearch}
+                onChange={(e) => setHistorySearch(e.target.value)}
+              />
+              <button
+                type="button"
+                className="oa-history-new-btn"
+                onClick={createNewChat}
+              >
+                + {mn ? "Шинэ" : "New"}
+              </button>
+            </div>
+
+            <div className="oa-history-list">
+              {filteredHistorySessions.length === 0 ? (
+                <p className="oa-history-empty">
+                  {mn ? "Тохирох ярилцлага олдсонгүй." : "No matching conversations."}
+                </p>
+              ) : (
+                filteredHistorySessions.map((sess) => {
+                  const lastMsg = sess.messages[sess.messages.length - 1];
+                  const isActive = sess.id === activeSession.id;
+                  const isEditing = editingChatId === sess.id;
+                  return (
+                    <div
+                      key={sess.id}
+                      className="oa-history-item"
+                      data-active={isActive}
+                    >
+                      {isEditing ? (
+                        <form
+                          className="oa-history-edit-form"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            renameChatSession(sess.id, editChatTitle);
+                            setEditingChatId(null);
+                          }}
+                        >
+                          <input
+                            className="oa-history-edit-input"
+                            value={editChatTitle}
+                            onChange={(e) => setEditChatTitle(e.target.value)}
+                            autoFocus
+                          />
+                          <button type="submit" className="oa-history-mini-btn">
+                            ✓
+                          </button>
+                          <button
+                            type="button"
+                            className="oa-history-mini-btn"
+                            onClick={() => setEditingChatId(null)}
+                          >
+                            ×
+                          </button>
+                        </form>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className="oa-history-item-main"
+                            onClick={() => resumeChatSession(sess.id)}
+                          >
+                            <div className="oa-history-item-head">
+                              <span className="oa-history-item-title">{sess.title}</span>
+                              <span className="oa-history-item-time">
+                                {formatRelativeTime(sess.updatedAt)}
+                              </span>
+                            </div>
+                            <p className="oa-history-item-preview">
+                              {lastMsg
+                                ? lastMsg.content.replace(/\s+/g, " ").slice(0, 96)
+                                : mn
+                                  ? "Хоосон ярилцлага"
+                                  : "Empty conversation"}
+                            </p>
+                            <span className="oa-history-item-count">
+                              {sess.messages.length} {mn ? "зурвас" : "messages"}
+                              {!isActive && sess.messages.length > 0
+                                ? mn
+                                  ? " · Үргэлжлүүлэх →"
+                                  : " · Continue →"
+                                : ""}
+                            </span>
+                          </button>
+                          <div className="oa-history-item-actions">
+                            <button
+                              type="button"
+                              className="oa-history-mini-btn"
+                              title={mn ? "Нэр засах" : "Rename"}
+                              aria-label={mn ? "Нэр засах" : "Rename"}
+                              onClick={() => {
+                                setEditingChatId(sess.id);
+                                setEditChatTitle(sess.title);
+                              }}
+                            >
+                              ✎
+                            </button>
+                            <button
+                              type="button"
+                              className="oa-history-mini-btn oa-history-del-btn"
+                              title={mn ? "Устгах" : "Delete"}
+                              aria-label={mn ? "Устгах" : "Delete"}
+                              onClick={() => deleteChatSession(sess.id)}
+                            >
+                              ×
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+
         <div className="oa-chat-body">
           {activeSession.messages.length === 0 ? (
             <div className="oa-chat-hero">
@@ -456,7 +726,7 @@ export function ChatModeView({
               <h2 className="oa-chat-hero-title">
                 {mn ? (
                   <>
-                    Хэлээд л <span className="oa-hero-muted">бүтээ</span>
+                    Ярилцаад л <span className="oa-hero-muted">урлъя.</span>
                   </>
                 ) : (
                   <>
@@ -487,6 +757,46 @@ export function ChatModeView({
                 <Ic d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" size={13} />
                 <span>{mn ? "Өөр санаа харах" : "More ideas"}</span>
               </button>
+
+              {savedHistorySessions.length > 0 && (
+                <div className="oa-recent-chats">
+                  <div className="oa-recent-chats-head">
+                    <span>{mn ? "Сүүлийн ярилцлагаа үргэлжлүүлэх" : "Continue recent chats"}</span>
+                    <button
+                      type="button"
+                      className="oa-recent-all-btn"
+                      onClick={() => setHistoryOpen(true)}
+                    >
+                      {mn ? "Бүгдийг харах" : "View all"} ({savedHistorySessions.length})
+                    </button>
+                  </div>
+                  <div className="oa-recent-chats-grid">
+                    {savedHistorySessions.slice(0, 3).map((sess) => {
+                      const lastMsg = sess.messages[sess.messages.length - 1];
+                      return (
+                        <button
+                          key={sess.id}
+                          type="button"
+                          className="oa-recent-chat-card"
+                          onClick={() => resumeChatSession(sess.id)}
+                        >
+                          <div className="oa-recent-chat-top">
+                            <span className="oa-recent-chat-title">{sess.title}</span>
+                            <span className="oa-recent-chat-time">
+                              {formatRelativeTime(sess.updatedAt)}
+                            </span>
+                          </div>
+                          {lastMsg && (
+                            <p className="oa-recent-chat-snip">
+                              {lastMsg.content.replace(/\s+/g, " ").slice(0, 74)}
+                            </p>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className="oa-chat-stream">
@@ -579,10 +889,15 @@ export function ChatModeView({
               {sending && (
                 <div className="oa-msg" data-role="assistant">
                   <div className="oa-msg-bubble oa-msg-thinking">
-                    {mn ? "Бодож байна…" : "Thinking…"}
+                    <AgentProcessInline
+                      mn={mn}
+                      kind={activeProcess?.kind ?? "preparing_reply"}
+                      detail={activeProcess?.detail}
+                    />
                   </div>
                 </div>
               )}
+              <div ref={streamEndRef} />
             </div>
           )}
         </div>
@@ -679,15 +994,27 @@ export function ChatModeView({
                   <Ic d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3" size={15} />
                 </button>
 
-                <button
-                  type="button"
-                  className="oa-send-circle"
-                  disabled={!input.trim() || sending}
-                  aria-label={t.chat.send}
-                  onClick={() => void sendMessage()}
-                >
-                  <Ic d="M12 19V5M5 12l7-7 7 7" size={16} />
-                </button>
+                {sending ? (
+                  <button
+                    type="button"
+                    className="oa-send-circle"
+                    aria-label={mn ? "Зогсоох" : "Stop"}
+                    title={mn ? "Зогсоох" : "Stop"}
+                    onClick={stopSending}
+                  >
+                    <Ic d="M7 7h10v10H7z" size={14} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="oa-send-circle"
+                    disabled={!input.trim()}
+                    aria-label={t.chat.send}
+                    onClick={() => void sendMessage()}
+                  >
+                    <Ic d="M12 19V5M5 12l7-7 7 7" size={16} />
+                  </button>
+                )}
               </div>
             </div>
           </div>

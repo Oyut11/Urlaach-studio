@@ -730,6 +730,15 @@
   color: var(--accent-strong);
   font-size: 12px;
 }
+.cm-revise {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cm-revise .cm-input {
+  flex: 1;
+  min-width: 0;
+}
 
 .cm-voice-strip {
   display: flex;
