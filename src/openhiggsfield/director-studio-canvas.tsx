@@ -398,6 +398,7 @@ export function DirectorStudioCanvas(props: {
   }
 
   const consumedIdeaRef = useRef<string | null>(null);
+
   const resolution: ProjectResolution = project.resolution ?? "1080p";
   const dynamicRange: ProjectDynamicRange = project.dynamicRange ?? "standard";
   const clipDuration = project.clipDuration ?? 5;
@@ -721,6 +722,12 @@ export function DirectorStudioCanvas(props: {
                 : undefined),
             script: opts.scriptText,
             requestPlanNow: Boolean(opts.requestPlanNow),
+            audioContext: {
+              hasBgm: Boolean(project.bgmAudioUrl),
+              ttsSelection: crew.ttsModelLabel,
+              ttsApproved: crew.ttsConfirmed,
+              ttsSkipped: crew.ttsDisabledByUser,
+            },
             messages: [...priorTurns, { role: "user" as const, content: clean }],
           }),
         });
@@ -774,10 +781,14 @@ export function DirectorStudioCanvas(props: {
       resolution,
       dynamicRange,
       clipDuration,
+      project.bgmAudioUrl,
       project.format,
       project.lockedStyle,
       project.name,
       project.targetDuration,
+      crew.ttsModelLabel,
+      crew.ttsConfirmed,
+      crew.ttsDisabledByUser,
       projectElements,
       worldLock.styleNote,
     ],
@@ -1160,12 +1171,27 @@ export function DirectorStudioCanvas(props: {
           }}
           imageModelLabel={crew.imageModelLabel}
           videoModelLabel={crew.videoModelLabel}
+          ttsModelLabel={crew.ttsModelLabel}
           imageConfirmed={crew.imageConfirmed}
           videoConfirmed={crew.videoConfirmed}
+          ttsConfirmed={crew.ttsConfirmed}
+          ttsDisabledByUser={crew.ttsDisabledByUser}
+          hasBgm={Boolean(project.bgmAudioUrl)}
+          onUploadBgm={(f) => void handleAttachFile(f)}
+          onClearBgm={() => {
+            updateActiveProject({ bgmAudioUrl: undefined });
+            pushFeed(
+              "agent",
+              mn
+                ? "Дэвсгэр хөгжмийг төслөөс арилгалаа. Хүсвэл шинэ хөгжим оруулж болно."
+                : "Removed background music from this project. You can upload a new track anytime.",
+            );
+          }}
           permissionGate={crew.permissionGate}
           activeProposal={crew.activeProposal}
           onOpenPermission={crew.setPermissionGate}
           onConfirmPermission={crew.confirmPermission}
+          onSkipTts={crew.skipTtsPermission}
           visibleShots={visibleShots}
           missingElementCount={missingVisualElements.length}
         />
@@ -1425,8 +1451,6 @@ export function DirectorStudioCanvas(props: {
         <DirectorAgentPane
           mn={mn}
           isBusy={isBusy}
-          consulting={consulting}
-          onStopConsulting={stopCowork}
           workflowStage={workflowStage}
           hasScenes={hasScenesOrChapters}
           onRequestPlanNow={() =>
@@ -1450,7 +1474,7 @@ export function DirectorStudioCanvas(props: {
           }}
           visibleShots={visibleShots}
           stats={stats}
-          onRunVoice={() => void crew.runVoiceBatch(stats.pendingVoice)}
+          onRunVoice={() => crew.requestGatedRun("tts", { type: "voice" })}
           onRunKeyframes={() => crew.requestGatedRun("image", { type: "keyframes" })}
           onApproveAllKeyframes={() => {
             for (const sh of visibleShots) {

@@ -107,3 +107,126 @@ const DURATION_TOKEN_RE =
 export function commentMentionsDuration(comment: string): boolean {
   return DURATION_TOKEN_RE.test(comment);
 }
+
+/**
+ * Deterministically scales/clamps shot durations so their sum NEVER exceeds `targetDurationSec`.
+ * Preserves relative pacing across shots while honoring `minShotSec` (default 3s).
+ * If even `shots.length * minShotSec > targetDurationSec`, trims tail shots so the total
+ * strictly fits within the user's chosen duration budget.
+ */
+export function fitShotDurationsToBudget<T extends { duration: number }>(
+  shots: readonly T[],
+  targetDurationSec: number,
+  opts?: { minShotSec?: number; maxShotSec?: number },
+): T[] {
+  if (shots.length === 0) return [];
+  const budget = Math.max(3, Math.round(targetDurationSec));
+  const minShot = Math.max(2, Math.min(budget, Math.round(opts?.minShotSec ?? 3)));
+  const maxShot = Math.max(minShot, Math.round(opts?.maxShotSec ?? 30));
+
+  // Trim excess shots only if even the minimum shot duration cannot fit in budget
+  const maxFitCount = Math.max(1, Math.floor(budget / minShot));
+  const kept = shots.slice(0, maxFitCount).map((s) => ({
+    ...s,
+    duration: Math.max(minShot, Math.min(maxShot, Math.round(s.duration || minShot))),
+  }));
+
+  let total = kept.reduce((acc, s) => acc + s.duration, 0);
+  if (total <= budget) {
+    return kept;
+  }
+
+  // Proportionally scale down first, then greedily trim longest shots by 1s until total === budget
+  const ratio = budget / total;
+  for (const s of kept) {
+    s.duration = Math.max(minShot, Math.floor(s.duration * ratio));
+  }
+  total = kept.reduce((acc, s) => acc + s.duration, 0);
+
+  while (total > budget) {
+    let bestIdx = -1;
+    let bestDur = minShot;
+    for (let i = 0; i < kept.length; i++) {
+      if (kept[i]!.duration > bestDur) {
+        bestDur = kept[i]!.duration;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx < 0) break;
+    kept[bestIdx]!.duration -= 1;
+    total -= 1;
+  }
+
+  return kept;
+}
+
+export type ContinuityShotRef = {
+  id: string;
+  keyframeUrl?: string;
+};
+
+export type ResolvedContinuityRefs = {
+  anchorFrameUrl?: string;
+  prevShotFrameUrl?: string;
+  /** Deduplicated ordered list of continuity reference image URLs to attach. */
+  refs: string[];
+  /** True when this shot is the very first shot in the full ordered shot list AND has no other rendered frames to match. */
+  isAnchorOrigin: boolean;
+};
+
+/**
+ * Resolves the true visual-continuity reference frames for `targetShotId` against the FULL
+ * ordered project shot list (`allShots`), handling full batches, partial resumes (e.g. shots
+ * 1–2 done, 3–5 pending), and targeted single-shot re-renders (e.g. click Shot 2 → comment → re-render).
+ */
+export function resolveKeyframeContinuityRefs(params: {
+  allShots: readonly ContinuityShotRef[];
+  targetShotId: string;
+  generatedByShotId?: ReadonlyMap<string, string>;
+  prevChapterLastFrameUrl?: string;
+}): ResolvedContinuityRefs {
+  const { allShots, targetShotId, generatedByShotId, prevChapterLastFrameUrl } = params;
+  const frameFor = (s: ContinuityShotRef): string | undefined => {
+    if (s.id === targetShotId) return undefined;
+    const url = generatedByShotId?.get(s.id) ?? s.keyframeUrl;
+    return url && url.trim() ? url : undefined;
+  };
+
+  const targetIdx = allShots.findIndex((s) => s.id === targetShotId);
+
+  // 1. Anchor frame: earliest rendered frame in the full project (excluding the target shot itself),
+  //    falling back to prevChapterLastFrameUrl.
+  let anchorFrameUrl: string | undefined;
+  for (const s of allShots) {
+    const u = frameFor(s);
+    if (u) {
+      anchorFrameUrl = u;
+      break;
+    }
+  }
+  if (!anchorFrameUrl && prevChapterLastFrameUrl) {
+    anchorFrameUrl = prevChapterLastFrameUrl;
+  }
+
+  // 2. True immediately-preceding frame: walk backward from targetIdx - 1 to 0.
+  let prevShotFrameUrl: string | undefined;
+  if (targetIdx > 0) {
+    for (let i = targetIdx - 1; i >= 0; i--) {
+      const u = frameFor(allShots[i]!);
+      if (u) {
+        prevShotFrameUrl = u;
+        break;
+      }
+    }
+  }
+  if (!prevShotFrameUrl && targetIdx <= 0 && prevChapterLastFrameUrl) {
+    prevShotFrameUrl = prevChapterLastFrameUrl;
+  }
+
+  const refs: string[] = [];
+  if (anchorFrameUrl) refs.push(anchorFrameUrl);
+  if (prevShotFrameUrl && !refs.includes(prevShotFrameUrl)) refs.push(prevShotFrameUrl);
+
+  const isAnchorOrigin = targetIdx <= 0 && refs.length === 0;
+  return { anchorFrameUrl, prevShotFrameUrl, refs, isAnchorOrigin };
+}

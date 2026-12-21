@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { TTS_MODELS } from "@/audio/tts-models";
 import { VOICE_CAST } from "@/audio/voice-cast";
 import { callOpenRouterAgent } from "@/generation/agent-cache";
 import {
@@ -7,15 +8,16 @@ import {
   isAllowedAgentModel,
 } from "@/generation/catalog/agent-models";
 import { CREATIVE_STYLE_AGNOSTIC_DOCTRINE_EN } from "@/generation/catalog/creative-doctrine";
-import { clampDurationForModel } from "@/generation/catalog/openrouter-models";
-import {
-  commentMentionsDuration,
-  compileLockedStyleDirective,
-} from "@/generation/creative-types";
 import {
   URLAACH_SAFETY_POLICY_EN,
   checkPreFlightSafety,
 } from "@/generation/safety-policy";
+import { clampDurationForModel } from "@/generation/catalog/openrouter-models";
+import {
+  commentMentionsDuration,
+  compileLockedStyleDirective,
+  fitShotDurationsToBudget,
+} from "@/generation/creative-types";
 import { resolveOpenRouterAuth } from "@/generation/server-auth";
 import type { ElementKind } from "@/generation/stores/elements";
 
@@ -105,6 +107,13 @@ type DirectorRequestBody = {
   existingScenesSummary?: string;
   /** When true, the user explicitly asked to produce the concrete plan now. */
   requestPlanNow?: boolean;
+  /** Live project audio choices so the Lead Director never re-asks what the user already configured. */
+  audioContext?: {
+    hasBgm?: boolean;
+    ttsSelection?: string;
+    ttsApproved?: boolean;
+    ttsSkipped?: boolean;
+  };
   locale?: "mn" | "en";
 };
 
@@ -123,6 +132,10 @@ const VALID_VIDEO_MODELS = new Set([
   "wan-3",
   "seedance-2.5",
 ]);
+
+const TTS_MODEL_GUIDE_EN = TTS_MODELS.map(
+  (m) => `${m.label} [${m.id} · ${m.provider}] (${m.tagEn}): ${m.descEn}`,
+).join(" | ");
 
 const VALID_VOICE_IDS = new Set(VOICE_CAST.map((v) => v.id));
 
@@ -424,9 +437,9 @@ export async function POST(request: Request): Promise<NextResponse> {
 Your core rule is: Conversation -> Plan -> Execution -> Deliver.
 You are NEVER a bossy director who jumps straight into generating videos without talking first. You are a warm, attentive, respectful creative partner who works strictly under the user's permission.
 
-${USER_CREATIVE_LOCK_RULE}
-
 ${URLAACH_SAFETY_POLICY_EN}
+
+${USER_CREATIVE_LOCK_RULE}
 
 How to behave in each phase:
 1. CONVERSATION ("phase": "conversation"):
@@ -436,6 +449,10 @@ How to behave in each phase:
      * What imagery, mood, or colors do they picture (skip if already locked)?
      * Do they already have reference images, brand logos, or product photos they want to attach (using the + button)?
      * Would they like you to draft the script/narration together first, or do they already have text?
+     * MANDATORY TTS & BACKGROUND MUSIC CHECK (ALWAYS ASK UNLESS ALREADY DECIDED):
+       - Ask whether they want AI voiceover/narration (TTS) for this project, or no voiceover. When the project benefits from speech/narration, proactively advise which TTS AI model fits best from the developer-configured studio TTS catalog: ${TTS_MODEL_GUIDE_EN}.
+       - Ask whether they want Background Music (BGM) — specifically whether they want to upload their own music file (via the Music or + button), plan/generate background music, or keep it without background music.
+       - NEVER assume TTS or BGM is approved unless the user explicitly selects or approves them; subagents only execute the audio options the user authorizes.
      * Who is the target audience and what single feeling/message should viewers remember?
    - Do NOT emit "planProposal" yet during early brainstorming unless the user explicitly says they are ready for the plan OR "requestPlanNow" is true.
 2. PLAN ("phase": "plan_ready"):
@@ -467,7 +484,14 @@ Output ONLY valid JSON:
         "handle": "ascii_snake_case_handle",
         "description": "Concrete visual traits, wardrobe, colors, architecture, or object details agreed with the user"
       }
-    ]
+    ],
+    "audioPlan": {
+      "needsTts": true | false,
+      "recommendedTtsModel": "One of the studio TTS model labels (e.g. Gemini 3.8 Flash, Gemini 2.5 Pro, ElevenLabs v4) or empty string",
+      "needsBgm": true | false,
+      "bgmPreference": "upload" | "generate" | "none" | "undecided",
+      "bgmMood": "Optional short mood note (e.g. warm acoustic morin khuur, upbeat modern synth)"
+    }
   }
 }`;
 
@@ -476,6 +500,9 @@ Output ONLY valid JSON:
         `Format: ${body.format || "commercial_ad"} | Aspect Ratio: ${body.aspectRatio || "16:9"} | Resolution: ${body.resolution || "1080p"} | Dynamic Range: ${body.dynamicRange || "standard"} | Target Duration: ${targetDur}s${typeof body.clipDuration === "number" ? ` | Preferred Clip Duration: ${Math.max(3, Math.min(30, Math.round(body.clipDuration)))}s` : ""}`,
         `Locale: ${locale}`,
         `User explicitly requested Plan now: ${Boolean(body.requestPlanNow)}`,
+        body.audioContext
+          ? `Current Project Audio State: TTS=${body.audioContext.ttsSkipped ? "Skipped by user" : body.audioContext.ttsApproved ? `Approved (${body.audioContext.ttsSelection || "selected"})` : "Not yet approved — must ask user"} | BGM=${body.audioContext.hasBgm ? "Uploaded/Attached by user" : "None attached yet — ask if user wants to upload, generate, or skip"}`
+          : "",
         hasUserStyleLock
           ? `MANDATORY USER-LOCKED VISUAL STYLE (FORBIDDEN TO ALTER — PASS VERBATIM):\n${verbatimLockedStyle}`
           : verbatimLockedStyle
@@ -540,7 +567,14 @@ Output ONLY valid JSON:
         styleNote: string;
         scriptOutline: string;
         briefForGeneration: string;
-        elements: SuggestedElement[];
+        elements?: SuggestedElement[];
+        audioPlan?: {
+          needsTts: boolean;
+          recommendedTtsModel?: string;
+          needsBgm: boolean;
+          bgmPreference?: "generate" | "upload" | "none" | "undecided";
+          bgmMood?: string;
+        };
       } | null = null;
 
       if (phase === "plan_ready" && parsed?.planProposal && typeof parsed.planProposal === "object") {
@@ -564,6 +598,19 @@ Output ONLY valid JSON:
             ? pp.styleNote.trim()
             : verbatimLockedStyle;
 
+        const rawAudio =
+          pp.audioPlan && typeof pp.audioPlan === "object"
+            ? (pp.audioPlan as Record<string, unknown>)
+            : null;
+        const rawBgmPref = typeof rawAudio?.bgmPreference === "string" ? rawAudio.bgmPreference : "";
+        const validBgmPref =
+          rawBgmPref === "generate" ||
+          rawBgmPref === "upload" ||
+          rawBgmPref === "none" ||
+          rawBgmPref === "undecided"
+            ? rawBgmPref
+            : undefined;
+
         planProposal = {
           title:
             typeof pp.title === "string" && pp.title.trim()
@@ -576,6 +623,21 @@ Output ONLY valid JSON:
           scriptOutline: typeof pp.scriptOutline === "string" ? pp.scriptOutline.trim() : "",
           briefForGeneration,
           elements: normalizeSuggestedElements(pp.elements ?? pp.suggestedElements),
+          ...(rawAudio
+            ? {
+                audioPlan: {
+                  needsTts: Boolean(rawAudio.needsTts),
+                  ...(typeof rawAudio.recommendedTtsModel === "string" && rawAudio.recommendedTtsModel.trim()
+                    ? { recommendedTtsModel: rawAudio.recommendedTtsModel.trim() }
+                    : {}),
+                  needsBgm: Boolean(rawAudio.needsBgm),
+                  ...(validBgmPref ? { bgmPreference: validBgmPref } : {}),
+                  ...(typeof rawAudio.bgmMood === "string" && rawAudio.bgmMood.trim()
+                    ? { bgmMood: rawAudio.bgmMood.trim() }
+                    : {}),
+                },
+              }
+            : {}),
         };
       }
 
@@ -891,6 +953,7 @@ Strict rules:
         .join("\n\n");
 
       let shots: DirectorShot[] = [];
+      let trimmedShotCount = 0;
       let lastMeta: { model: string; usage?: unknown; fallbackUsed?: boolean } = { model: llmModel };
       for (let attempt = 0; attempt < 2; attempt++) {
         const result = await callDirectorLlm({
@@ -914,7 +977,8 @@ Strict rules:
         if (candidate) {
           const norm = normalizeShots(candidate.shots, locale);
           if (norm.length > 0) {
-            shots = norm;
+            shots = fitShotDurationsToBudget(norm, chDuration, { minShotSec: 3 });
+            trimmedShotCount = Math.max(0, norm.length - shots.length);
             break;
           }
         }
@@ -930,6 +994,7 @@ Strict rules:
       return NextResponse.json({
         mode: "chapter_shots",
         shots,
+        ...(trimmedShotCount > 0 ? { trimmedShotCount } : {}),
         model: lastMeta.model,
         usage: lastMeta.usage,
         fallbackUsed: lastMeta.fallbackUsed,
@@ -950,24 +1015,26 @@ Given a creative brief, content format, target duration, and script, output ONLY
 {
   "suggestedElements": [
     {
-      "kind": "character" | "location" | "prop" | "brand",
-      "name": "Clear name in user's language",
-      "handle": "ascii_snake_case_handle",
-      "description": "Concrete visual description (appearance, wardrobe, setting, or object details) for cross-scene consistency"
+      "kind": "character" | "location" | "prop" | "style" | "narrator" | "brand",
+      "name": "Readable name in ${locale === "en" ? "English" : "Mongolian"}",
+      "handle": "short_ascii_handle_without_at",
+      "description": "EXACT locked visual traits in English: face, age, hair, hat/headwear, exact clothing/deel color & pattern, boots, animals/objects, and lighting."
     }
   ],
   "shots": [
     {
       "title": "Үзэгдэл 1" (or "Shot 1" if locale is "en"),
       "duration": ${prefClipDur},
-      "prompt": "Detailed cinematic English image/video generation prompt describing framing, subject, wardrobe, environment, lighting, camera move, zero text/watermarks. Include @handle if relevant.",
-      "subtitle": "Fluent, natural Mongolian subtitle line for this shot.",
+      "prompt": "Detailed cinematic English image/video generation prompt describing framing, subject, wardrobe, environment, lighting, camera move, zero text/watermarks. MUST include the exact @handle tokens from suggestedElements/Saved @Elements AND repeat exact wardrobe/face/object consistency across EVERY shot.",
+      "subtitle": "Concise, fluent natural spoken ${locale === "en" ? "English" : "Mongolian"} line that comfortably fits within this shot's exact duration (at most ~2.2 words per second).",
       "modelId": "veo-3.1-lite" | "veo-3.1-fast" | "wan-3" | "seedance-2.5"
     }
   ]
 }
-Always list every key character, place/location, object/prop, or brand in "suggestedElements" (typically 2-6 items) so the studio can save them to the project's Elements vault automatically.
-Keep total shot durations close to ${targetDuration}s. Target ~${prefClipDur} seconds per shot (using "${preferredModel}" when clips exceed 8s) and focus each shot on ONE clear visual beat.
+STRICT DURATION & VISUAL CONTINUITY RULES:
+- HARD DURATION CAP: The sum of all shot durations MUST equal or be strictly <= ${targetDuration}s (NEVER exceed ${targetDuration}s). Keep subtitles concise so narration finishes comfortably inside each shot's exact duration.
+- SINGLE LOCKED VISUAL WORLD (FORBIDDEN TO CHANGE DESIGNS BETWEEN SCENES): All shots MUST share the EXACT SAME characters (identical faces, hair, hats, clothing colors and garments), identical animals/objects/props, and the same coherent environment & time-of-day lighting. NEVER invent different characters, different outfits, or unrelated backgrounds from shot to shot.
+- Target ~${prefClipDur} seconds per shot (using "${preferredModel}" when clips exceed 8s) and focus each shot on ONE clear visual beat.
 ${USER_CREATIVE_LOCK_RULE}
 ${MONGOLIAN_SUBTITLE_RULES}`;
 
@@ -994,6 +1061,7 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
     ].join("\n\n");
 
     let shots: DirectorShot[] = [];
+    let trimmedShotCount = 0;
     let suggestedElements: SuggestedElement[] = [];
     let lastMeta: { model: string; usage?: unknown; fallbackUsed?: boolean } = { model: llmModel };
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -1004,10 +1072,10 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
         systemPrompt,
         userMessage,
         cacheScope: `director-shots-${locale}`,
-        maxTokens: 2400,
+        maxTokens: 2200,
         repairHint:
           attempt === 1
-            ? "Return ONLY a valid JSON object containing a non-empty shots array and suggestedElements array."
+            ? "Return ONLY a valid JSON object containing a non-empty shots array."
             : undefined,
       });
       if (!result.ok) {
@@ -1018,10 +1086,9 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
       if (candidate) {
         const norm = normalizeShots(candidate.shots, locale);
         if (norm.length > 0) {
-          shots = norm;
-          suggestedElements = normalizeSuggestedElements(
-            candidate.suggestedElements ?? candidate.elements,
-          );
+          shots = fitShotDurationsToBudget(norm, targetDuration, { minShotSec: 3 });
+          trimmedShotCount = Math.max(0, norm.length - shots.length);
+          suggestedElements = normalizeOutline(candidate, 1, targetDuration, locale).suggestedElements;
           break;
         }
       }
@@ -1031,6 +1098,7 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
       mode: "shots",
       shots,
       suggestedElements,
+      ...(trimmedShotCount > 0 ? { trimmedShotCount } : {}),
       model: lastMeta.model,
       usage: lastMeta.usage,
       fallbackUsed: lastMeta.fallbackUsed,

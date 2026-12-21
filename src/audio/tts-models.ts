@@ -9,6 +9,7 @@ export type TTSModelOption = {
   tagEn: string;
   descMn: string;
   descEn: string;
+  estCostPerLineUsd: number;
   recommended?: boolean;
 };
 
@@ -22,6 +23,7 @@ export const TTS_MODELS: readonly TTSModelOption[] = [
     tagEn: "Recommended",
     descMn: "Хурдан, байгалийн Монгол дуудлага ба сэтгэл хөдлөлийн нарийн өнгө аястай.",
     descEn: "Fast, natural speech with expressive pacing and clear pronunciation.",
+    estCostPerLineUsd: 0.015,
     recommended: true,
   },
   {
@@ -33,6 +35,7 @@ export const TTS_MODELS: readonly TTSModelOption[] = [
     tagEn: "Fast & Light",
     descMn: "Маш хурдан, бага өртөгтэй. Олон үзэгдлийн дууг турших, ноорогт тохиромжтой.",
     descEn: "Ultra-fast, low-cost drafts for batch dialogue testing.",
+    estCostPerLineUsd: 0.008,
   },
   {
     id: "google/gemini-2.5-pro-preview-tts",
@@ -43,6 +46,7 @@ export const TTS_MODELS: readonly TTSModelOption[] = [
     tagEn: "Studio Pro",
     descMn: "Кино, баримтат нэвтрүүлэг, урт өгүүлэмжийн гүн өнгө аяс, тэнцвэртэй хэмнэлтэй.",
     descEn: "Deep studio-grade narration and nuanced dramatic delivery.",
+    estCostPerLineUsd: 0.025,
   },
   {
     id: "openai/gpt-audio-mini",
@@ -53,6 +57,7 @@ export const TTS_MODELS: readonly TTSModelOption[] = [
     tagEn: "Default",
     descMn: "Урлаач Студийн анхдагч тогтвортой ярианы загвар.",
     descEn: "Reliable built-in OpenRouter audio synthesis fallback.",
+    estCostPerLineUsd: 0.015,
   },
   {
     id: "eleven_v4",
@@ -63,6 +68,7 @@ export const TTS_MODELS: readonly TTSModelOption[] = [
     tagEn: "Latest",
     descMn: "Амьсгал, интонац, хүний амьд хоолойн хамгийн бодит хувилбар.",
     descEn: "ElevenLabs flagship expressive voice generation.",
+    estCostPerLineUsd: 0.04,
   },
   {
     id: "eleven_v3",
@@ -73,6 +79,7 @@ export const TTS_MODELS: readonly TTSModelOption[] = [
     tagEn: "Expressive",
     descMn: "Жүжигчилсэн яриа, богино драм болон сэтгэл хөдлөлтэй хэсэгт тохиромжтой.",
     descEn: "Rich emotional range for dramatic scenes and character lines.",
+    estCostPerLineUsd: 0.035,
   },
   {
     id: "eleven_multilingual_v2",
@@ -83,6 +90,7 @@ export const TTS_MODELS: readonly TTSModelOption[] = [
     tagEn: "Multilingual",
     descMn: "Олон хэлний тогтвортой дуудлага, сурталчилгаа болон танилцуулгад сайн.",
     descEn: "Stable multilingual narration for ads and explainers.",
+    estCostPerLineUsd: 0.03,
   },
   {
     id: "eleven_flash_v2_5",
@@ -93,6 +101,7 @@ export const TTS_MODELS: readonly TTSModelOption[] = [
     tagEn: "Low Latency",
     descMn: "Хамгийн бага хоцрогдолтой, хурдан хариу өгөх ярианы загвар.",
     descEn: "Ultra-low latency voice generation for rapid iteration.",
+    estCostPerLineUsd: 0.02,
   },
 ];
 

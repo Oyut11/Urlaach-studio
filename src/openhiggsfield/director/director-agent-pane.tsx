@@ -32,8 +32,6 @@ const STAGE_STEPS: ReadonlyArray<{
 export function DirectorAgentPane(props: {
   mn: boolean;
   isBusy: boolean;
-  consulting?: boolean;
-  onStopConsulting?: () => void;
   workflowStage: DirectorWorkflowStage;
   hasScenes: boolean;
   onRequestPlanNow: () => void;
@@ -78,8 +76,6 @@ export function DirectorAgentPane(props: {
   const {
     mn,
     isBusy,
-    consulting,
-    onStopConsulting,
     workflowStage,
     hasScenes,
     onRequestPlanNow,
@@ -449,6 +445,32 @@ export function DirectorAgentPane(props: {
                     {msg.planProposal.elements.map((el) => `${el.name} (@${el.handle})`).join(" · ")}
                   </div>
                 )}
+                {msg.planProposal.audioPlan && (
+                  <p className="ds-plan-detail">
+                    <strong>{mn ? "Дуу & Хөгжим:" : "Audio & BGM:"}</strong>{" "}
+                    {msg.planProposal.audioPlan.needsTts
+                      ? mn
+                        ? `Яриа: ${msg.planProposal.audioPlan.recommendedTtsModel || "Зөвшөөрөл авна"}`
+                        : `TTS: ${msg.planProposal.audioPlan.recommendedTtsModel || "Awaiting choice"}`
+                      : mn
+                        ? "Яриа: Шаардлагагүй"
+                        : "TTS: None"}
+                    {" · "}
+                    {msg.planProposal.audioPlan.needsBgm
+                      ? mn
+                        ? `Хөгжим: ${
+                            msg.planProposal.audioPlan.bgmPreference === "upload"
+                              ? "Хэрэглэгч оруулна"
+                              : msg.planProposal.audioPlan.bgmPreference === "generate"
+                                ? "Төлөвлөнө"
+                                : "Тодруулна"
+                          }${msg.planProposal.audioPlan.bgmMood ? ` (${msg.planProposal.audioPlan.bgmMood})` : ""}`
+                        : `BGM: ${msg.planProposal.audioPlan.bgmPreference || "undecided"}${msg.planProposal.audioPlan.bgmMood ? ` (${msg.planProposal.audioPlan.bgmMood})` : ""}`
+                      : mn
+                        ? "Хөгжим: Хөгжимгүй"
+                        : "BGM: None"}
+                  </p>
+                )}
                 <button
                   type="button"
                   className="ds-plan-approve-btn"
@@ -549,27 +571,15 @@ export function DirectorAgentPane(props: {
                   : "Ask the Director Agent (click any scene to edit it)..."
             }
           />
-          {consulting && onStopConsulting ? (
-            <button
-              type="button"
-              className="ds-send-btn"
-              onClick={onStopConsulting}
-              aria-label={mn ? "Зогсоох" : "Stop"}
-              title={mn ? "Зогсоох" : "Stop"}
-            >
-              ■
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="ds-send-btn"
-              disabled={isBusy || !agentInput.trim()}
-              onClick={onSendAgentInput}
-              aria-label={mn ? "Илгээх" : "Send"}
-            >
-              ↑
-            </button>
-          )}
+          <button
+            type="button"
+            className="ds-send-btn"
+            disabled={isBusy || !agentInput.trim()}
+            onClick={onSendAgentInput}
+            aria-label={mn ? "Илгээх" : "Send"}
+          >
+            ↑
+          </button>
         </div>
       </div>
     </aside>

@@ -222,6 +222,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
   const directorSessions = useAgentHandoff((s) => s.directorSessions);
   const activeDirectorSessionId = useAgentHandoff((s) => s.activeDirectorSessionId);
   const memoryUpdatedAt = useAgentMemory((s) => s.updatedAt);
+  const memoryEnabled = useAgentMemory((s) => s.enabled);
   const [diskHydrated, setDiskHydrated] = useState(false);
 
   const [history, setHistory] = useState<RunRecord[]>([]);
@@ -374,7 +375,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     };
   }, []);
 
-  // Auto-persist full Studio State (incl. gallery history, chat history & agent memory) to disk JSON (debounced)
+  // Auto-persist full Studio State (incl. gallery history, chat history & agent memory) to disk JSON (debounced + keepalive flush on pagehide)
   useEffect(() => {
     if (!diskHydrated || !historyLoaded) return;
     const flushState = (keepalive: boolean) => {
@@ -442,6 +443,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     directorSessions,
     activeDirectorSessionId,
     memoryUpdatedAt,
+    memoryEnabled,
   ]);
 
   // Single source of truth: invalidate cached chapter/master MP4s whenever any writer
@@ -820,6 +822,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
         videoUrl: s.videoUrl!,
         subtitle: s.subtitle,
         voiceAudioUrl: s.voiceAudioUrl,
+        duration: s.duration,
       }));
     const fromHistory = history
       .filter(
@@ -851,6 +854,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
           voiceoverUrl: project.voiceoverAudioUrl,
           bgmUrl: project.bgmAudioUrl,
           targetLufs,
+          targetDuration: project.targetDuration,
           aspectRatio: resolveEffectiveAspectRatio(project.aspectRatio, project.format),
           resolution: project.resolution ?? "1080p",
           dynamicRange: project.dynamicRange ?? "standard",
@@ -890,6 +894,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     project.format,
     project.name,
     project.resolution,
+    project.targetDuration,
     project.voiceoverAudioUrl,
     projectChapters.length,
     shots,
@@ -977,6 +982,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
           videoUrl: s.videoUrl!,
           subtitle: s.subtitle,
           voiceAudioUrl: s.voiceAudioUrl,
+          duration: s.duration,
         }));
       if (chShots.length === 0) {
         setError("Энэ бүлэгт нэгтгэх бэлэн видео хараахан алга.");
@@ -996,6 +1002,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             // Stage A keeps chapter previews BGM-free so Stage B (stitchMaster) mixes
             // continuous ducked BGM once across the entire stitched master without doubling.
             targetLufs: ms.targetLufs,
+            targetDuration: ch.targetDuration,
             aspectRatio: resolveEffectiveAspectRatio(project.aspectRatio, project.format),
             resolution: project.resolution ?? "1080p",
             dynamicRange: project.dynamicRange ?? "standard",
@@ -1273,8 +1280,8 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             continuityFromPrev: idx > 0,
           }));
 
-          const attachedIds: string[] = [...currentWorldLock.elementIds];
-          let defaultVoiceActorId: string | undefined = currentWorldLock.defaultVoiceActorId;
+          const attachedIds: string[] = [];
+          let defaultVoiceActorId: string | undefined;
           for (const se of data.suggestedElements ?? []) {
             if (!se.name?.trim()) continue;
             const savedEl = upsertElementByHandle({
@@ -1287,7 +1294,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
               projectName: project.name,
               locked: true,
             });
-            if (!attachedIds.includes(savedEl.id)) attachedIds.push(savedEl.id);
+            attachedIds.push(savedEl.id);
             if (!defaultVoiceActorId && se.voiceActorId) {
               defaultVoiceActorId = se.voiceActorId;
             }
@@ -1356,13 +1363,14 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             description?: string;
             voiceActorId?: string;
           }>;
+          trimmedShotCount?: number;
         } | null;
 
-        // Auto-save approved characters, locations, objects/props, and brands under this exact project
+        // Persist recurring @Elements (cast, wardrobe, objects, setting) for short videos too
+        // so keyframes and videos share one locked world instead of drifting scene-to-scene.
         if (res.ok && Array.isArray(data?.suggestedElements) && data.suggestedElements.length > 0) {
-          const latestWl =
-            useChapters.getState().worldLockByProject[project.id] ?? DEFAULT_WORLD_LOCK;
-          const nextIds = [...latestWl.elementIds];
+          const attachedIds = new Set<string>(currentWorldLock.elementIds);
+          let defaultVoiceActorId = currentWorldLock.defaultVoiceActorId;
           for (const se of data.suggestedElements) {
             if (!se.name?.trim()) continue;
             const savedEl = upsertElementByHandle({
@@ -1375,11 +1383,17 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
               projectName: project.name,
               locked: true,
             });
-            if (!nextIds.includes(savedEl.id)) nextIds.push(savedEl.id);
+            attachedIds.add(savedEl.id);
+            if (!defaultVoiceActorId && se.voiceActorId) {
+              defaultVoiceActorId = se.voiceActorId;
+            }
           }
           setWorldLock(project.id, {
-            ...latestWl,
-            elementIds: nextIds,
+            ...currentWorldLock,
+            locked: true,
+            elementIds: Array.from(attachedIds),
+            ...(activeStyleNote ? { styleNote: activeStyleNote } : {}),
+            ...(defaultVoiceActorId ? { defaultVoiceActorId } : {}),
           });
         }
 
@@ -1409,6 +1423,14 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                 },
               ];
         setShots(project.id, mapped);
+        if (typeof data?.trimmedShotCount === "number" && data.trimmedShotCount > 0) {
+          setNotice(
+            locale === "en"
+              ? `${data.trimmedShotCount} excess scene(s) trimmed to strictly fit your ${targetDur}s budget.`
+              : `Таны сонгосон ${targetDur}с хугацаанд багтаахын тулд илүү ${data.trimmedShotCount} үзэгдлийг хаслаа.`,
+          );
+          setTimeout(() => setNotice(null), 6000);
+        }
         if (!options?.stayInDirector) setSection("canvas");
       } catch (caught) {
         if (targetDur >= 120) {

@@ -48,12 +48,19 @@ export function DirectorOptionsBar(props: {
   onClearLockedStyle?: () => void;
   imageModelLabel: string;
   videoModelLabel: string;
+  ttsModelLabel: string;
   imageConfirmed: boolean;
   videoConfirmed: boolean;
+  ttsConfirmed: boolean;
+  ttsDisabledByUser: boolean;
+  hasBgm: boolean;
+  onUploadBgm: (file: File) => void;
+  onClearBgm: () => void;
   permissionGate: PermissionGate | null;
   activeProposal: ModelProposal | null;
   onOpenPermission: (gate: PermissionGate | null) => void;
   onConfirmPermission: (opt: ModelProposalOption) => void;
+  onSkipTts: () => void;
   visibleShots: readonly StoryboardShot[];
   missingElementCount: number;
 }) {
@@ -76,17 +83,25 @@ export function DirectorOptionsBar(props: {
     onClearLockedStyle,
     imageModelLabel,
     videoModelLabel,
+    ttsModelLabel,
     imageConfirmed,
     videoConfirmed,
+    ttsConfirmed,
+    ttsDisabledByUser,
+    hasBgm,
+    onUploadBgm,
+    onClearBgm,
     permissionGate,
     activeProposal,
     onOpenPermission,
     onConfirmPermission,
+    onSkipTts,
     visibleShots,
     missingElementCount,
   } = props;
 
   const barRef = useRef<HTMLDivElement>(null);
+  const bgmInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!permissionGate) return;
@@ -146,6 +161,61 @@ export function DirectorOptionsBar(props: {
           <span>{mn ? "Видео:" : "Vid:"}</span>
           <strong>{videoModelLabel}</strong>
           {videoConfirmed && <CheckIcon size={10} />}
+        </button>
+
+        <button
+          type="button"
+          className="ds-model-chip ds-options-chip"
+          data-confirmed={ttsConfirmed}
+          data-active={permissionGate?.kind === "tts"}
+          disabled={isBusy}
+          onClick={() =>
+            onOpenPermission(permissionGate?.kind === "tts" ? null : { kind: "tts" })
+          }
+          title={
+            mn
+              ? "Бичвэрийг ярианд хувиргах (TTS) загвар сонгох эсвэл алгасах"
+              : "Choose TTS voiceover AI model or skip voiceover"
+          }
+        >
+          <span>{mn ? "Дуу хоолой:" : "TTS:"}</span>
+          <strong>{ttsModelLabel}</strong>
+          {ttsConfirmed && !ttsDisabledByUser && <CheckIcon size={10} />}
+        </button>
+
+        <input
+          ref={bgmInputRef}
+          type="file"
+          accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac"
+          style={{ display: "none" }}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) onUploadBgm(f);
+            e.target.value = "";
+          }}
+        />
+        <button
+          type="button"
+          className="ds-model-chip ds-options-chip"
+          data-confirmed={hasBgm}
+          disabled={isBusy}
+          onClick={() => {
+            if (hasBgm) onClearBgm();
+            else bgmInputRef.current?.click();
+          }}
+          title={
+            hasBgm
+              ? mn
+                ? "Дэвсгэр хөгжим хавсаргасан байна — дарвал арилгана"
+                : "Background music attached — click to remove"
+              : mn
+                ? "Өөрийн дэвсгэр хөгжим (MP3/WAV) оруулах"
+                : "Upload your own background music (MP3/WAV)"
+          }
+        >
+          <span>{mn ? "Хөгжим:" : "BGM:"}</span>
+          <strong>{hasBgm ? (mn ? "Нэмсэн" : "Added") : mn ? "Оруулах" : "Upload"}</strong>
+          {hasBgm && <CheckIcon size={10} />}
         </button>
 
         <span className="ds-options-divider" aria-hidden="true" />
@@ -226,24 +296,32 @@ export function DirectorOptionsBar(props: {
           className="ds-perm-box ds-options-perm-popover"
           role="dialog"
           aria-label={
-            permissionGate.kind === "image"
+            permissionGate.kind === "tts"
               ? mn
-                ? "Зургийн загвар зөвшөөрөх"
-                : "Approve Image Model"
-              : mn
-                ? "Видео загвар зөвшөөрөх"
-                : "Approve Video Model"
-          }
-        >
-          <div className="ds-perm-head">
-            <strong>
-              {permissionGate.kind === "image"
+                ? "Дуу хоолойн загвар зөвшөөрөх"
+                : "Approve TTS Model"
+              : permissionGate.kind === "image"
                 ? mn
                   ? "Зургийн загвар зөвшөөрөх"
                   : "Approve Image Model"
                 : mn
                   ? "Видео загвар зөвшөөрөх"
-                  : "Approve Video Model"}
+                  : "Approve Video Model"
+          }
+        >
+          <div className="ds-perm-head">
+            <strong>
+              {permissionGate.kind === "tts"
+                ? mn
+                  ? "Дуу хоолойн загвар (TTS) зөвшөөрөх"
+                  : "Approve TTS AI Model"
+                : permissionGate.kind === "image"
+                  ? mn
+                    ? "Зургийн загвар зөвшөөрөх"
+                    : "Approve Image Model"
+                  : mn
+                    ? "Видео загвар зөвшөөрөх"
+                    : "Approve Video Model"}
             </strong>
             <button
               type="button"
@@ -259,18 +337,27 @@ export function DirectorOptionsBar(props: {
           </p>
           <div className="ds-perm-list">
             {activeProposal.options.map((opt) => {
-              const est = estimateChapterBatchCostUsd({
-                kind:
-                  permissionGate.pendingRun?.type === "elements"
-                    ? "elements"
-                    : permissionGate.kind === "image"
-                      ? "keyframes"
-                      : "videos",
-                modelId: opt.modelId,
-                shots: visibleShots,
-                missingElementCount,
-                resolution,
-              });
+              const isTts = permissionGate.kind === "tts";
+              const pendingVoiceCount = isTts
+                ? visibleShots.filter((s) => s.subtitle.trim().length > 0 && !s.voiceAudioUrl).length
+                : 0;
+              const est = isTts
+                ? {
+                    count: pendingVoiceCount,
+                    totalUsd: Math.round(opt.estCostUsd * pendingVoiceCount * 1000) / 1000,
+                  }
+                : estimateChapterBatchCostUsd({
+                    kind:
+                      permissionGate.pendingRun?.type === "elements"
+                        ? "elements"
+                        : permissionGate.kind === "image"
+                          ? "keyframes"
+                          : "videos",
+                    modelId: opt.modelId,
+                    shots: visibleShots,
+                    missingElementCount,
+                    resolution,
+                  });
               return (
                 <button
                   key={opt.modelId}
@@ -298,6 +385,25 @@ export function DirectorOptionsBar(props: {
                 </button>
               );
             })}
+            {permissionGate.kind === "tts" && (
+              <button
+                type="button"
+                className="ds-perm-opt"
+                onClick={onSkipTts}
+              >
+                <div className="ds-perm-opt-top">
+                  <strong>
+                    {mn ? "Дуу хоолой үүсгэхгүй (Алгасах)" : "Skip TTS (No AI Voiceover)"}
+                  </strong>
+                  <span>$0.00</span>
+                </div>
+                <span className="ds-perm-opt-desc">
+                  {mn
+                    ? "Ярианы дуу оруулалтгүйгээр эсвэл өөрийн дуу хоолойгоор үргэлжлүүлэх бол үүнийг сонгоно уу."
+                    : "Continue without synthesizing AI speech — ideal for visual-only videos or your own narration."}
+                </span>
+              </button>
+            )}
           </div>
         </div>
       )}

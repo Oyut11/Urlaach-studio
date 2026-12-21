@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { TTS_MODELS } from "@/audio/tts-models";
 import { callOpenRouterAgent, type ChatTurn } from "@/generation/agent-cache";
 import {
   DEFAULT_AGENT_MODEL_ID,
@@ -33,6 +34,9 @@ const VALID_FORMATS = new Set<ContentFormat>([
   "social_content",
 ]);
 
+const TTS_CATALOG_MN = TTS_MODELS.map((m) => `${m.label} (${m.tagMn} — ${m.descMn})`).join("; ");
+const TTS_CATALOG_EN = TTS_MODELS.map((m) => `${m.label} (${m.tagEn} — ${m.descEn})`).join("; ");
+
 const STATIC_ASSISTANT_PROMPT_MN = `Та бол "Урлаач Студи"-ийн бүтээлч туслах (Чат горимын зөвлөх). Чи НАЙРУУЛАГЧ биш. Найруулгын ажлыг тусдаа "Найруулагч горим" гүйцэтгэнэ.
 
 1. Хэл, өнгө аяс, бичгийн соёл (хатуу мөрдөнө):
@@ -50,6 +54,9 @@ const STATIC_ASSISTANT_PROMPT_MN = `Та бол "Урлаач Студи"-ийн
   Эхлээд аль зургийн загвар ашиглахыг асуугаад хариуныхаа төгсгөлд ганц тэмдэглэгээ нэм:
   [[MODEL_PROPOSAL:{"kind":"image","promptDraft":"Тодорхой дүрслэлийн бичвэр","reasonMn":"Товч, ойлгомжтой монгол тайлбар"}]]
 
+- ДУУ ХООЛОЙ БА ДЭВСГЭР ХӨГЖМИЙН ЗӨВШӨӨРӨЛ (заавал баримтална):
+  Видео эсвэл аудио бүтээл төлөвлөх үед хэрэглэгчээс ярианы дуу оруулалт (бичвэрийг ярианд хувиргах) болон дэвсгэр хөгжим хэрэгтэй эсэхийг заавал эелдгээр асуу. Хэрэв дуу оруулалт тохирох бүтээл бол студийн дараах ярианы загваруудаас тухайн бүтээлд хамгийн тохирохыг нь зөвлө: ${TTS_CATALOG_MN}. Мөн дэвсгэр хөгжмийг өөрөө оруулах уу, хөгжим төлөвлөх үү, эсвэл хөгжимгүй хийх үү гэдгийг тодруулж, хэрэглэгч сонгоогүй эсвэл зөвшөөрөөгүй байхад хэзээ ч өөрөө шийдэж бүү тулга.
+
 ${CREATIVE_STYLE_AGNOSTIC_DOCTRINE_MN}
 
 ${URLAACH_SAFETY_POLICY_MN}`;
@@ -61,6 +68,9 @@ const STATIC_ASSISTANT_PROMPT_EN = `You are the Creative Assistant inside Urlaac
      [[DIRECTOR_HANDOFF:{"reasonEn":"Short plain-language reason","briefSummary":"Concise summary of every goal, tone, character, style, and duration discussed","suggestedDurationSec":120,"suggestedFormat":"brand_ad"}]]
   3. Explicit Decision to Generate an Image / Poster: Ask permission for which image model to apply first and append:
      [[MODEL_PROPOSAL:{"kind":"image","promptDraft":"Clean cinematic English prompt","reasonEn":"Short plain-language reason"}]]
+
+- MANDATORY TTS & BACKGROUND MUSIC CONSULTATION:
+  Whenever helping plan a video or audio project, always ask the user whether they want AI voiceover (TTS) and Background Music (BGM). If the task benefits from speech/narration, advise them which TTS AI model fits best from the studio's configured TTS models: ${TTS_CATALOG_EN}. Also ask whether they want to upload their own background music, plan/generate background music, or keep no BGM. Never assume TTS or BGM without explicit user choice or approval.
 
 ${CREATIVE_STYLE_AGNOSTIC_DOCTRINE_EN}
 
