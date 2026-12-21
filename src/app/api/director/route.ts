@@ -6,6 +6,7 @@ import {
   DEFAULT_AGENT_MODEL_ID,
   isAllowedAgentModel,
 } from "@/generation/catalog/agent-models";
+import { CREATIVE_STYLE_AGNOSTIC_DOCTRINE_EN } from "@/generation/catalog/creative-doctrine";
 import { clampDurationForModel } from "@/generation/catalog/openrouter-models";
 import { resolveOpenRouterAuth } from "@/generation/server-auth";
 import type { ElementKind } from "@/generation/stores/elements";
@@ -305,9 +306,11 @@ const MONGOLIAN_SUBTITLE_RULES =
 
 const USER_CREATIVE_LOCK_RULE =
   `ABSOLUTE USER CREATIVE SOVEREIGNTY (STRICTLY FORBIDDEN TO ALTER):
-- It is STRICTLY FORBIDDEN to alter, soften, reinterpret, substitute, or override the user's chosen visual style (whether picked from Urlaach Studio's 60 visual styles or explicitly written by the user), tone, creative direction, or duration.
+- It is STRICTLY FORBIDDEN to alter, soften, reinterpret, substitute, or override the user's chosen visual style (whether picked from Urlaach Studio's 60 visual styles or explicitly written/invented by the user), tone, creative direction, or duration.
 - When a Locked Visual Style is provided, you MUST preserve it verbatim in "styleNote" and reflect its exact visual medium, rendering aesthetic, texture, color palette, and lighting inside EVERY shot prompt and visual element description. Never drift toward generic photorealism or live-action if the user chose an animation, painterly, comic, anime, clay, or stylized look.
-- Never alter the user's chosen target duration or preferred clip duration.`;
+- Never alter the user's chosen target duration or preferred clip duration.
+
+${CREATIVE_STYLE_AGNOSTIC_DOCTRINE_EN}`;
 
 function resolveVerbatimLockedStyle(body: DirectorRequestBody): string {
   const ls = body.lockedStyle;

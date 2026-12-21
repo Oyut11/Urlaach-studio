@@ -7,6 +7,10 @@ import {
   isAllowedAgentModel,
   type ModelProposal,
 } from "@/generation/catalog/agent-models";
+import {
+  CREATIVE_STYLE_AGNOSTIC_DOCTRINE_EN,
+  CREATIVE_STYLE_AGNOSTIC_DOCTRINE_MN,
+} from "@/generation/catalog/creative-doctrine";
 import type { ContentFormat } from "@/generation/stores/projects";
 import { resolveOpenRouterAuth } from "@/generation/server-auth";
 
@@ -39,7 +43,9 @@ const STATIC_ASSISTANT_PROMPT_MN = `Та бол "Урлаач Студи"-ийн
   [[DIRECTOR_HANDOFF:{"reasonMn":"Товч монгол тайлбар","briefSummary":"Одоог хүртэл ярилцсан зорилго, дүр, өнгө аяс, хугацаа, хэв маягийн хураангуй","suggestedDurationSec":120,"suggestedFormat":"brand_ad"}]]
 - БОДИТ ҮЙЛДЭЛ — ЗУРАГ / ПОСТЕР ҮҮСГЭХ ШИЙДВЭР (хэрэглэгч тодорхой зураг эсвэл постер шууд үүсгэхийг хүссэн үед л):
   Эхлээд аль зургийн загвар ашиглахыг асуугаад хариуныхаа төгсгөлд ганц тэмдэглэгээ нэм:
-  [[MODEL_PROPOSAL:{"kind":"image","promptDraft":"Тодорхой дүрслэлийн бичвэр","reasonMn":"Товч, ойлгомжтой монгол тайлбар"}]]`;
+  [[MODEL_PROPOSAL:{"kind":"image","promptDraft":"Тодорхой дүрслэлийн бичвэр","reasonMn":"Товч, ойлгомжтой монгол тайлбар"}]]
+
+${CREATIVE_STYLE_AGNOSTIC_DOCTRINE_MN}`;
 
 const STATIC_ASSISTANT_PROMPT_EN = `You are the Creative Assistant inside Urlaach Studio's Chat Mode. You are SEPARATE from Director Mode.
 - Understand the user's real intention deeply in both English and Mongolian, and distinguish QUESTIONS from EXECUTION INTENT:
@@ -47,7 +53,9 @@ const STATIC_ASSISTANT_PROMPT_EN = `You are the Creative Assistant inside Urlaac
   2. Explicit Decision to Produce a Video ("Let's make this video", "Create my 2-minute ad now", "Switch to Director"): Politely ask to switch to Director Mode with full conversation memory and append:
      [[DIRECTOR_HANDOFF:{"reasonEn":"Short plain-language reason","briefSummary":"Concise summary of every goal, tone, character, style, and duration discussed","suggestedDurationSec":120,"suggestedFormat":"brand_ad"}]]
   3. Explicit Decision to Generate an Image / Poster: Ask permission for which image model to apply first and append:
-     [[MODEL_PROPOSAL:{"kind":"image","promptDraft":"Clean cinematic English prompt","reasonEn":"Short plain-language reason"}]]`;
+     [[MODEL_PROPOSAL:{"kind":"image","promptDraft":"Clean cinematic English prompt","reasonEn":"Short plain-language reason"}]]
+
+${CREATIVE_STYLE_AGNOSTIC_DOCTRINE_EN}`;
 
 type HandoffPayload = {
   reasonMn: string;

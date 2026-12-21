@@ -230,6 +230,9 @@ export function DirectorStudioCanvas(props: {
 
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
+  const feedRef = useRef(feed);
+  feedRef.current = feed;
+  const approvingPlanRef = useRef(false);
 
   function syncFeedToSession(nextFeed: DirectorFeedItem[], userTextForTitle?: string) {
     const sid = sessionIdRef.current;
@@ -259,39 +262,62 @@ export function DirectorStudioCanvas(props: {
     });
   }
 
+  function commitFeed(nextFeed: DirectorFeedItem[], userTextForTitle?: string) {
+    feedRef.current = nextFeed;
+    setFeed(nextFeed);
+    syncFeedToSession(nextFeed, userTextForTitle);
+  }
+
   function pushFeed(
     role: "agent" | "user",
     text: string,
     shotTitle?: string,
     planProposal?: DirectorPlanProposal | null,
   ) {
-    setFeed((prev) => {
-      const next: DirectorFeedItem[] = [
-        ...prev.slice(-39),
-        {
-          id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-          role,
-          text,
-          shotTitle,
-          ...(planProposal ? { planProposal } : {}),
-          ts: Date.now(),
-        },
-      ];
-      syncFeedToSession(next, role === "user" ? text : undefined);
-      return next;
-    });
+    const next: DirectorFeedItem[] = [
+      ...feedRef.current.slice(-39),
+      {
+        id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+        role,
+        text,
+        shotTitle,
+        ...(planProposal ? { planProposal } : {}),
+        ts: Date.now(),
+      },
+    ];
+    commitFeed(next, role === "user" ? text : undefined);
+  }
+
+  function markPlanApproved(feedMsgId: string | undefined, approved: boolean) {
+    if (!feedMsgId) return;
+    const next = feedRef.current.map((m) =>
+      m.id === feedMsgId ? { ...m, planApproved: approved } : m,
+    );
+    commitFeed(next);
   }
 
   function handleResumeDirectorSession(sess: PersistedDirectorSession) {
-    setActiveDirectorSessionId(sess.id);
     const hasTargetProject = projectsList.some((p) => p.id === sess.projectId);
-    if (hasTargetProject && sess.projectId !== project.id) {
+    if (!hasTargetProject) {
+      handleStartFreshDirectorChat();
+      pushFeed(
+        "agent",
+        mn
+          ? "Энэ ярилцлагын төсөл устсан байгаа тул одоогийн төсөл дээр шинэ ярилцлага эхлүүллээ."
+          : "That session's project was deleted, so a fresh conversation was started for the current project.",
+      );
+      return;
+    }
+    setActiveDirectorSessionId(sess.id);
+    if (sess.projectId !== project.id) {
       setActiveProject(sess.projectId);
       return;
     }
+    const nextFeed = sess.feed.length > 0 ? sess.feed : makeWelcomeFeed();
     setSessionId(sess.id);
     sessionIdRef.current = sess.id;
-    setFeed(sess.feed.length > 0 ? sess.feed : makeWelcomeFeed());
+    feedRef.current = nextFeed;
+    setFeed(nextFeed);
     setSelectedShotId(null);
   }
 
@@ -300,6 +326,7 @@ export function DirectorStudioCanvas(props: {
     const created = createDirectorSession(project.id, project.name, freshFeed);
     setSessionId(created.id);
     sessionIdRef.current = created.id;
+    feedRef.current = freshFeed;
     setFeed(freshFeed);
     setSelectedShotId(null);
   }
@@ -311,9 +338,11 @@ export function DirectorStudioCanvas(props: {
         .getState()
         .directorSessions.find((s) => s.projectId === project.id);
       if (remaining) {
+        const nextFeed = remaining.feed.length > 0 ? remaining.feed : makeWelcomeFeed();
         setSessionId(remaining.id);
         sessionIdRef.current = remaining.id;
-        setFeed(remaining.feed.length > 0 ? remaining.feed : makeWelcomeFeed());
+        feedRef.current = nextFeed;
+        setFeed(nextFeed);
       } else {
         handleStartFreshDirectorChat();
       }
@@ -321,8 +350,6 @@ export function DirectorStudioCanvas(props: {
   }
 
   const consumedIdeaRef = useRef<string | null>(null);
-  const feedRef = useRef(feed);
-  feedRef.current = feed;
 
   const resolution: ProjectResolution = project.resolution ?? "1080p";
   const dynamicRange: ProjectDynamicRange = project.dynamicRange ?? "standard";
@@ -711,92 +738,105 @@ export function DirectorStudioCanvas(props: {
    * launches the Voice & Keyframe subagent crew (or opens the Image Model permission gate).
    */
   async function handleApprovePlan(plan: DirectorPlanProposal, feedMsgId?: string) {
-    if (directing || consulting || crew.crewStage !== "idle") return;
+    if (directing || consulting || crew.crewStage !== "idle" || approvingPlanRef.current) return;
+    approvingPlanRef.current = true;
 
-    if (feedMsgId) {
-      setFeed((prev) => {
-        const next = prev.map((m) => (m.id === feedMsgId ? { ...m, planApproved: true } : m));
-        syncFeedToSession(next);
-        return next;
+    try {
+      // Enforce strict user creative sovereignty: NEVER allow a generated plan to overwrite
+      // the user's chosen duration or locked visual style.
+      const lockedTargetDuration =
+        project.targetDuration >= 15 ? project.targetDuration : plan.targetDuration;
+      const lockedStyleDirective = compileLockedStyleDirective(
+        project.lockedStyle,
+        plan.styleNote?.trim() || worldLock.styleNote,
+      );
+      const nextLockedStyle: LockedVisualStyle | undefined =
+        project.lockedStyle ??
+        (plan.styleNote?.trim()
+          ? {
+              titleEn: plan.styleNote.trim().slice(0, 64),
+              directive: plan.styleNote.trim(),
+              lockedByUser: true,
+            }
+          : undefined);
+
+      updateActiveProject({
+        targetDuration: lockedTargetDuration,
+        concept: plan.briefForGeneration,
+        ...(nextLockedStyle ? { lockedStyle: nextLockedStyle } : {}),
       });
-    }
-
-    // Enforce strict user creative sovereignty: NEVER allow a generated plan to overwrite
-    // the user's chosen duration or locked visual style.
-    const lockedTargetDuration =
-      project.targetDuration >= 15 ? project.targetDuration : plan.targetDuration;
-    const lockedStyleDirective = compileLockedStyleDirective(
-      project.lockedStyle,
-      plan.styleNote?.trim() || worldLock.styleNote,
-    );
-    const nextLockedStyle: LockedVisualStyle | undefined =
-      project.lockedStyle ??
-      (plan.styleNote?.trim()
-        ? {
-            titleEn: plan.styleNote.trim().slice(0, 64),
-            directive: plan.styleNote.trim(),
-            lockedByUser: true,
-          }
-        : undefined);
-
-    updateActiveProject({
-      targetDuration: lockedTargetDuration,
-      concept: plan.briefForGeneration,
-      ...(nextLockedStyle ? { lockedStyle: nextLockedStyle } : {}),
-    });
-    if (lockedStyleDirective) {
-      setWorldLock(project.id, {
-        ...worldLock,
-        styleNote: lockedStyleDirective,
+      if (lockedStyleDirective) {
+        setWorldLock(project.id, {
+          ...worldLock,
+          styleNote: lockedStyleDirective,
+        });
+      }
+      useAgentMemory.getState().recordProjectActivity({
+        kind: "plan",
+        title: plan.title || project.name,
+        summary: plan.summary || plan.briefForGeneration.slice(0, 180),
+        format: project.format,
+        duration: lockedTargetDuration,
+        visualStyle: project.lockedStyle?.titleEn || lockedStyleDirective || undefined,
       });
-    }
-    useAgentMemory.getState().recordProjectActivity({
-      kind: "plan",
-      title: plan.title || project.name,
-      summary: plan.summary || plan.briefForGeneration.slice(0, 180),
-      format: project.format,
-      duration: lockedTargetDuration,
-      visualStyle: project.lockedStyle?.titleEn || lockedStyleDirective || undefined,
-    });
 
-    const transcriptMemory = feedRef.current
-      .filter((m) => m.id !== "welcome")
-      .map((m) => `${m.role === "user" ? "User" : "Director"}: ${m.text}`)
-      .join("\n");
+      const transcriptMemory = feedRef.current
+        .filter((m) => m.id !== "welcome")
+        .map((m) => `${m.role === "user" ? "User" : "Director"}: ${m.text}`)
+        .join("\n");
 
-    pushFeed(
-      "agent",
-      mn
-        ? "Төлөвлөгөө батлагдлаа. Голын самбар дээр үзэгдлүүдийг бэлтгээд дэд агентуудыг шууд эхлүүлж байна..."
-        : "Plan approved. Building your scenes on the canvas and launching production subagents...",
-    );
-
-    await onStartDirector(plan.briefForGeneration, project.format, {
-      targetDuration: lockedTargetDuration,
-      uploadedScript: plan.scriptOutline || undefined,
-      conversationMemory: transcriptMemory || undefined,
-      stayInDirector: true,
-    });
-
-    // Read fresh Zustand store state synchronously (avoiding stale React closures)
-    const freshChapters = useChapters.getState().chaptersByProject[project.id] ?? EMPTY_CHAPTERS;
-    let freshShots = useStoryboard.getState().shotsByProject[project.id] ?? EMPTY_SHOTS;
-
-    // In long-video Chapter Mode (>= 2 min), automatically expand Chapter 1 so subagents can start
-    if (freshChapters.length > 0 && freshShots.length === 0) {
-      const firstCh = freshChapters[0]!;
       pushFeed(
         "agent",
         mn
-          ? `${freshChapters.length} бүлэг төлөвлөгдлөө. "${firstCh.title}" эхний бүлгийн үзэгдлүүдийг задалж байна...`
-          : `${freshChapters.length} chapters outlined. Expanding Chapter 1 ("${firstCh.title}") into scenes...`,
+          ? "Төлөвлөгөө батлагдлаа. Голын самбар дээр үзэгдлүүдийг бэлтгээд дэд агентуудыг шууд эхлүүлж байна..."
+          : "Plan approved. Building your scenes on the canvas and launching production subagents...",
       );
-      await onExpandChapter(firstCh.id);
-      freshShots = useStoryboard.getState().shotsByProject[project.id] ?? EMPTY_SHOTS;
-    }
 
-    if (freshShots.length > 0) {
-      await crew.runProductionKickoff(freshShots);
+      await onStartDirector(plan.briefForGeneration, project.format, {
+        targetDuration: lockedTargetDuration,
+        uploadedScript: plan.scriptOutline || undefined,
+        conversationMemory: transcriptMemory || undefined,
+        stayInDirector: true,
+      });
+
+      // Read fresh Zustand store state synchronously (avoiding stale React closures)
+      const freshChapters = useChapters.getState().chaptersByProject[project.id] ?? EMPTY_CHAPTERS;
+      let freshShots = useStoryboard.getState().shotsByProject[project.id] ?? EMPTY_SHOTS;
+
+      // In long-video Chapter Mode (>= 2 min), automatically expand Chapter 1 so subagents can start
+      if (freshChapters.length > 0 && freshShots.length === 0) {
+        const firstCh = freshChapters[0]!;
+        pushFeed(
+          "agent",
+          mn
+            ? `${freshChapters.length} бүлэг төлөвлөгдлөө. "${firstCh.title}" эхний бүлгийн үзэгдлүүдийг задалж байна...`
+            : `${freshChapters.length} chapters outlined. Expanding Chapter 1 ("${firstCh.title}") into scenes...`,
+        );
+        await onExpandChapter(firstCh.id);
+        freshShots = useStoryboard.getState().shotsByProject[project.id] ?? EMPTY_SHOTS;
+      }
+
+      if (freshShots.length > 0) {
+        await crew.runProductionKickoff(freshShots);
+      }
+
+      markPlanApproved(feedMsgId, true);
+    } catch (err) {
+      markPlanApproved(feedMsgId, false);
+      const errMsg =
+        err instanceof Error
+          ? err.message
+          : mn
+            ? "Үзэгдэл эхлүүлэхэд алдаа гарлаа."
+            : "Failed to launch production.";
+      pushFeed(
+        "agent",
+        mn
+          ? `${errMsg} Дээрх "Төлөвлөгөөг батлах" товчийг дахин дарж оролдоно уу.`
+          : `${errMsg} You can click Approve Plan again to retry.`,
+      );
+    } finally {
+      approvingPlanRef.current = false;
     }
   }
 
