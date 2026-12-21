@@ -54,6 +54,8 @@ type DirectorRequestBody = {
   script?: string;
   /** Full conversation memory transferred seamlessly from Chat Mode Assistant. */
   conversationMemory?: string;
+  /** System-wide Main Agent Memory (empty when disabled in Settings). */
+  agentMemory?: string;
   elements?: DirectorElementInput[];
   lockedElements?: DirectorElementInput[];
   styleNote?: string;
@@ -415,6 +417,7 @@ Output ONLY valid JSON:
         body.conversationMemory
           ? `Prior Chat Mode Memory:\n${boundMemoryPreserveEdges(body.conversationMemory, 16000)}`
           : "",
+        body.agentMemory?.trim() ? body.agentMemory.trim().slice(0, 3000) : "",
         body.script ? `Attached Script/Document:\n${body.script.slice(0, 12000)}` : "",
       ]
         .filter(Boolean)
@@ -544,6 +547,7 @@ Rules:
       const userMessage = [
         `Project: ${body.projectName || "Urlaach Project"}`,
         body.styleNote ? `Locked Style Note: ${body.styleNote}` : "",
+        body.agentMemory?.trim() ? body.agentMemory.trim().slice(0, 2600) : "",
         `Locked @Elements:\n${lockedText}`,
         `Current Scene:\n- Title: ${shot.title || "Scene"}\n- Duration: ${shot.duration ?? 8}s\n- Visual Prompt: ${shot.prompt || ""}\n- Subtitle: ${shot.subtitle || ""}`,
         `User's Edit Comment:\n${comment.slice(0, 2000)}`,
@@ -648,6 +652,7 @@ Rules:
         body.conversationMemory
           ? `Chat Mode Conversation Memory (honor every detail, tone, character, and constraint agreed with the user):\n${boundMemoryPreserveEdges(body.conversationMemory, 32000)}`
           : "",
+        body.agentMemory?.trim() ? body.agentMemory.trim().slice(0, 3000) : "",
         body.script && body.script !== body.concept
           ? `Uploaded Script / Brief:\n${body.script.slice(0, 18000)}`
           : "",
@@ -771,6 +776,7 @@ Strict rules:
         body.conversationMemory
           ? `Chat Mode Conversation Memory:\n${boundMemoryPreserveEdges(body.conversationMemory, 16000)}`
           : "",
+        body.agentMemory?.trim() ? body.agentMemory.trim().slice(0, 3000) : "",
         body.script ? `Reference Project Concept / Script Excerpt:\n${body.script.slice(0, 6000)}` : "",
       ]
         .filter(Boolean)
@@ -855,6 +861,7 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
       body.conversationMemory
         ? `Chat Mode Conversation Memory (honor every detail, tone, character, and constraint agreed with the user):\n${boundMemoryPreserveEdges(body.conversationMemory, 32000)}`
         : "",
+      body.agentMemory?.trim() ? body.agentMemory.trim().slice(0, 3000) : "",
       `Script / Voiceover:\n${(body.script || "").slice(0, 10000)}`,
       `Saved @Elements:\n${elementsBlock}`,
     ].join("\n\n");

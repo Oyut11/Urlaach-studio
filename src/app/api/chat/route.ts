@@ -180,6 +180,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       agentModelId?: string;
       locale?: "mn" | "en";
       projectContext?: string;
+      /** System-wide Main Agent Memory (empty string when user turns Memory OFF in Settings). */
+      agentMemory?: string;
     };
 
     const rawMessages = Array.isArray(body.messages) ? body.messages : [];
@@ -225,12 +227,19 @@ export async function POST(request: Request): Promise<NextResponse> {
     const lastUserText =
       [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
 
+    const dynamicParts = [
+      body.projectContext ? `Төслийн мэдээлэл: ${body.projectContext}` : "",
+      typeof body.agentMemory === "string" && body.agentMemory.trim()
+        ? body.agentMemory.trim().slice(0, 3000)
+        : "",
+    ].filter(Boolean);
+
     const result = await callOpenRouterAgent({
       baseUrl,
       apiKey,
       requestedModelId,
       staticSystemPrompt: isEn ? STATIC_ASSISTANT_PROMPT_EN : STATIC_ASSISTANT_PROMPT_MN,
-      dynamicContext: body.projectContext ? `Төслийн мэдээлэл: ${body.projectContext}` : undefined,
+      dynamicContext: dynamicParts.length > 0 ? dynamicParts.join("\n\n") : undefined,
       turns: messages,
       temperature: 0.55,
       maxTokens: 2200,
