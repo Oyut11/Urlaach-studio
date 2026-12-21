@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { formatProviderError } from "@/generation/error-messages";
 import {
   DEFAULT_MASTER_SETTINGS,
   DEFAULT_WORLD_LOCK,
@@ -186,6 +187,16 @@ export function DirectorStudioCanvas(props: {
   const [commentText, setCommentText] = useState("");
   const [revisingShot, setRevisingShot] = useState(false);
   const [consulting, setConsulting] = useState(false);
+  const coworkAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    return () => {
+      coworkAbortRef.current?.abort();
+    };
+  }, []);
+  const stopCowork = useCallback(() => {
+    coworkAbortRef.current?.abort();
+    coworkAbortRef.current = null;
+  }, []);
   const [agentInput, setAgentInput] = useState("");
   const [attachedFile, setAttachedFile] = useState<{ name: string; text?: string; url?: string } | null>(null);
 
@@ -214,17 +225,14 @@ export function DirectorStudioCanvas(props: {
       const projectMatch = store.directorSessions.find((s) => s.projectId === project.id);
       if (projectMatch) return projectMatch.id;
     }
-    const created = store.createDirectorSession(
-      project.id,
-      initialIdea?.prompt?.slice(0, 36) || project.name,
-      makeWelcomeFeed(),
-    );
-    return created.id;
+    return "";
   });
 
   const [feed, setFeed] = useState<DirectorFeedItem[]>(() => {
-    const found = useAgentHandoff.getState().directorSessions.find((s) => s.id === sessionId);
-    if (found && found.feed.length > 0) return found.feed;
+    if (sessionId) {
+      const found = useAgentHandoff.getState().directorSessions.find((s) => s.id === sessionId);
+      if (found && found.feed.length > 0) return found.feed;
+    }
     return makeWelcomeFeed();
   });
 
@@ -233,6 +241,24 @@ export function DirectorStudioCanvas(props: {
   const feedRef = useRef(feed);
   feedRef.current = feed;
   const approvingPlanRef = useRef(false);
+
+  // Register a new persisted director session after mount (never mutate Zustand store during render)
+  useEffect(() => {
+    const sid = sessionIdRef.current;
+    const exists = sid
+      ? useAgentHandoff.getState().directorSessions.some((s) => s.id === sid)
+      : false;
+    if (!exists) {
+      const created = createDirectorSession(
+        project.id,
+        initialIdea?.prompt?.slice(0, 36) || project.name,
+        feedRef.current,
+      );
+      sessionIdRef.current = created.id;
+      setSessionId(created.id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function syncFeedToSession(nextFeed: DirectorFeedItem[], userTextForTitle?: string) {
     const sid = sessionIdRef.current;
@@ -623,6 +649,8 @@ export function DirectorStudioCanvas(props: {
       pushFeed("user", clean);
       useAgentMemory.getState().observeUserMessage(clean, "director", project.name);
 
+      const ctrl = new AbortController();
+      coworkAbortRef.current = ctrl;
       try {
         const sceneListSummary = orderedAllShots
           .slice(0, 20)
@@ -640,6 +668,7 @@ export function DirectorStudioCanvas(props: {
         const res = await fetch("/api/director", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: ctrl.signal,
           body: JSON.stringify({
             mode: "cowork",
             agentModelId,
@@ -691,11 +720,22 @@ export function DirectorStudioCanvas(props: {
         pushFeed("agent", reply, undefined, data.planProposal ?? null);
         proc.finishStep(stepId, "done");
       } catch (err) {
-        const errMsg =
-          err instanceof Error ? err.message : mn ? "Холболтын алдаа гарлаа." : "Request failed.";
-        proc.finishStep(stepId, "error", { errors: [errMsg] });
-        pushFeed("agent", errMsg);
+        const aborted =
+          (err instanceof DOMException && err.name === "AbortError") ||
+          (err instanceof Error && err.name === "AbortError");
+        if (aborted) {
+          const msg = mn ? "Найруулагчийн хариу зогслоо." : "Director reply cancelled.";
+          proc.finishStep(stepId, "cancelled");
+          pushFeed("agent", msg);
+        } else {
+          const rawMsg =
+            err instanceof Error ? err.message : mn ? "Холболтын алдаа гарлаа." : "Request failed.";
+          const errMsg = formatProviderError(rawMsg, locale);
+          proc.finishStep(stepId, "error", { errors: [errMsg] });
+          pushFeed("agent", errMsg);
+        }
       } finally {
+        if (coworkAbortRef.current === ctrl) coworkAbortRef.current = null;
         setConsulting(false);
       }
     },
@@ -1341,7 +1381,10 @@ export function DirectorStudioCanvas(props: {
             crew.setProgress(null);
             proc.clearSteps();
           }}
-          onStopCrew={crew.stopCrew}
+          onStopCrew={() => {
+            if (consulting) stopCowork();
+            else crew.stopCrew();
+          }}
           imageModelLabel={crew.imageModelLabel}
           videoModelLabel={crew.videoModelLabel}
           imageConfirmed={crew.imageConfirmed}
