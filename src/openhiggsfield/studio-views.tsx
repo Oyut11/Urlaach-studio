@@ -231,6 +231,10 @@ export function ProjectBriefView() {
 /* ---------- 2. Elements (@) View ---------- */
 export function ElementsView() {
   const t = useT();
+  const locale = useLocale((s) => s.locale);
+  const mn = locale === "mn";
+  const activeProject = useActiveProject();
+  const projects = useProjects((s) => s.projects);
   const elements = useElements((s) => s.elements);
   const addElement = useElements((s) => s.addElement);
   const removeElement = useElements((s) => s.removeElement);
@@ -242,7 +246,47 @@ export function ElementsView() {
   const [imageUrl, setImageUrl] = useState<string | undefined>(undefined);
   const [voiceActorId, setVoiceActorId] = useState<string>("mn_female_warm_luxury");
   const [uploading, setUploading] = useState(false);
+  const [projectFilter, setProjectFilter] = useState<string>("all");
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const projectNameMap = new Map(projects.map((p) => [p.id, p.name]));
+  const resolveGroup = (el: { projectId?: string; projectName?: string }) => {
+    if (el.projectId) {
+      return {
+        key: `pid:${el.projectId}`,
+        label:
+          projectNameMap.get(el.projectId) ??
+          el.projectName?.trim() ??
+          (mn ? "Нэргүй төсөл" : "Untitled Project"),
+      };
+    }
+    if (el.projectName?.trim()) {
+      const clean = el.projectName.trim();
+      return { key: `pname:${clean}`, label: clean };
+    }
+    return { key: "__global__", label: mn ? "Ерөнхий сан" : "Global Library" };
+  };
+
+  const groupedByProject = (() => {
+    const map = new Map<string, { key: string; label: string; items: typeof elements }>();
+    for (const el of elements) {
+      const { key, label } = resolveGroup(el);
+      const entry = map.get(key) ?? { key, label, items: [] };
+      entry.items.push(el);
+      map.set(key, entry);
+    }
+    return Array.from(map.values());
+  })();
+
+  const activeFilter =
+    projectFilter === "all" || groupedByProject.some((g) => g.key === projectFilter)
+      ? projectFilter
+      : "all";
+
+  const visibleGroups =
+    activeFilter === "all"
+      ? groupedByProject
+      : groupedByProject.filter((g) => g.key === activeFilter);
 
   async function onUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -265,6 +309,9 @@ export function ElementsView() {
       handle: handle.trim() || name.trim().toLowerCase().replace(/\s+/g, "_"),
       description: description.trim(),
       imageUrl,
+      projectId: activeProject.id,
+      projectName: activeProject.name,
+      locked: true,
       ...(kind === "character" ? { voiceActorId } : {}),
     });
     setName("");
@@ -377,34 +424,70 @@ export function ElementsView() {
           <p className="us-panel-sub">{t.elements.empty}</p>
         </div>
       ) : (
-        <div className="us-shot-grid">
-          {elements.map((el) => (
-            <div key={el.id} className="us-shot-card">
-              <div className="us-shot-head">
-                <strong className="us-format-name">{el.name}</strong>
-                <span className="us-stage-badge" data-state="approved">
-                  @{el.handle}
-                </span>
-              </div>
-              {el.imageUrl && (
-                <div className="us-shot-preview">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={el.imageUrl} alt={el.name} />
-                </div>
-              )}
-              {el.description && <p className="us-panel-sub">{el.description}</p>}
-              <div className="us-row">
+        <>
+          {groupedByProject.length > 1 && (
+            <div className="us-row" style={{ flexWrap: "wrap", gap: 6 }}>
+              <button
+                type="button"
+                className="us-lang-btn"
+                data-active={activeFilter === "all"}
+                onClick={() => setProjectFilter("all")}
+              >
+                {mn ? `Бүгд (${elements.length})` : `All (${elements.length})`}
+              </button>
+              {groupedByProject.map((group) => (
                 <button
+                  key={group.key}
                   type="button"
-                  className="us-btn-ghost"
-                  onClick={() => removeElement(el.id)}
+                  className="us-lang-btn"
+                  data-active={activeFilter === group.key}
+                  onClick={() => setProjectFilter(group.key)}
                 >
-                  {t.elements.deleteElement}
+                  {group.label} ({group.items.length})
                 </button>
-              </div>
+              ))}
             </div>
+          )}
+
+          {visibleGroups.map((group) => (
+            <section key={group.key} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div className="us-row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+                <strong style={{ fontSize: 13.5, color: "#ffffff" }}>
+                  {group.label}{" "}
+                  <span style={{ color: "#9ca3af", fontWeight: 500 }}>({group.items.length})</span>
+                </strong>
+              </div>
+              <div className="us-shot-grid">
+                {group.items.map((el) => (
+                  <div key={el.id} className="us-shot-card">
+                    <div className="us-shot-head">
+                      <strong className="us-format-name">{el.name}</strong>
+                      <span className="us-stage-badge" data-state="approved">
+                        @{el.handle}
+                      </span>
+                    </div>
+                    {el.imageUrl && (
+                      <div className="us-shot-preview">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={el.imageUrl} alt={el.name} />
+                      </div>
+                    )}
+                    {el.description && <p className="us-panel-sub">{el.description}</p>}
+                    <div className="us-row">
+                      <button
+                        type="button"
+                        className="us-btn-ghost"
+                        onClick={() => removeElement(el.id)}
+                      >
+                        {t.elements.deleteElement}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
           ))}
-        </div>
+        </>
       )}
     </div>
   );

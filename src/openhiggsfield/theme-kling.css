@@ -7500,3 +7500,122 @@
   min-width: 0;
   flex: 1;
 }
+
+/* ============================================================================
+   Separated Studio Options Ribbon on Canvas (V1: Урлангийн тохиргоо)
+   ============================================================================ */
+.ds-options-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 7px 16px;
+  background: rgba(14, 14, 17, 0.9);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  z-index: 15;
+}
+
+.ds-options-bar-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+}
+
+.ds-options-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.ds-options-bar-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #9ca3af;
+  padding-right: 4px;
+  white-space: nowrap;
+}
+
+.ds-options-chip {
+  flex: 0 0 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.ds-options-chip[data-active="true"] {
+  border-color: var(--accent-strong);
+  background: rgba(200, 30, 50, 0.16);
+  color: #ffffff;
+}
+
+.ds-options-divider {
+  width: 1px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.12);
+  flex-shrink: 0;
+}
+
+.ds-options-style-pill {
+  height: 30px;
+  padding: 0 9px;
+  max-width: 260px;
+}
+
+.ds-options-dur-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.ds-options-dur-pill {
+  height: 28px;
+  padding: 0 9px;
+  white-space: nowrap;
+}
+
+.ds-options-perm-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 16px;
+  width: min(380px, calc(100% - 32px));
+  z-index: 40;
+  background: #141218;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.68);
+}
+
+.ds-vault-proj-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ds-vault-proj-head strong {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.ds-el-kind {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 600;
+  background: rgba(139, 92, 246, 0.14);
+  border: 1px solid rgba(167, 139, 250, 0.3);
+  color: #ddd6fe;
+}

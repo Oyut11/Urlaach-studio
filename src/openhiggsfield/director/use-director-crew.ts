@@ -417,7 +417,7 @@ export function useDirectorCrew(params: {
       pushFeed(
         "agent",
         mn
-          ? `Видео баг дууслаа: ${res.completed} клип төслийн санд хадгалагдлаа. Бүх клип бэлэн бол дээд хэсгийн "Эцсийн видео угсрах" товчоор бүрэн видеогоо нэгтгээрэй.`
+          ? `Видео баг дууслаа: ${res.completed} клип төслийн санд хадгалагдлаа. Бүх клип бэлэн бол дээд хэсгийн "Эцсийн видеог нэгтгэх" товчоор бүрэн видеогоо нэгтгээрэй.`
           : `Video Crew finished: ${res.completed} clips saved to this project. Click Assemble Final Video when ready.`,
       );
     } finally {
