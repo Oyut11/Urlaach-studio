@@ -193,6 +193,9 @@ export function Sidebar({
     );
   }
 
+  const hideProjectSwitcher =
+    section === "home" || section === "chat" || section === "director";
+
   // OpenArt-style 232px expanded grouped sidebar
   return (
     <aside className="kl-sidebar" aria-label="Studio navigation">
@@ -222,7 +225,8 @@ export function Sidebar({
         </button>
       </div>
 
-      {/* Project Switcher */}
+      {/* Project Switcher (hidden on Home, Chat, and Director screens) */}
+      {!hideProjectSwitcher && (
       <div className="kl-sb-project">
         {addingProject ? (
           <form
@@ -266,6 +270,7 @@ export function Sidebar({
           </div>
         )}
       </div>
+      )}
 
       <nav className="kl-sb-scroll">
         {/* Home */}

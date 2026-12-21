@@ -627,7 +627,7 @@ export function DirectorStudioCanvas(props: {
         pushFeed(
           "agent",
           mn
-            ? `"${file.name}" аяыг төслийн дэвсгэр хөгжмөөр нэмлээ. Эцсийн бичлэг угсрахад ярианы дуутай автоматаар зохицуулан нийлүүлнэ.`
+            ? `"${file.name}" аяыг төслийн дэвсгэр хөгжмөөр нэмлээ. Эцсийн видеог нэгтгэхэд ярианы дуутай автоматаар зохицуулан нийлүүлнэ.`
             : `Added "${file.name}" as project background music. It will be auto-ducked beneath dialogue during final assembly.`,
         );
         return;
@@ -1078,7 +1078,7 @@ export function DirectorStudioCanvas(props: {
                   ? "Нэгтгэж байна..."
                   : "Assembling..."
                 : mn
-                  ? "Эцсийн видео угсрах"
+                  ? "Эцсийн видеог нэгтгэх"
                   : "Assemble Final Video"}
             </button>
 

@@ -979,7 +979,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
           voiceAudioUrl: s.voiceAudioUrl,
         }));
       if (chShots.length === 0) {
-        setError("Энэ бүлэгт угсрах бэлэн видео хараахан алга.");
+        setError("Энэ бүлэгт нэгтгэх бэлэн видео хараахан алга.");
         return;
       }
       const ms = masterSettingsByProject[project.id] ?? DEFAULT_MASTER_SETTINGS;
