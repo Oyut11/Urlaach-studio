@@ -3,67 +3,28 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import {
+  aspectRatioToCss,
+  compileLockedStyleDirective,
+  resolveEffectiveAspectRatio,
+  type ContentFormat,
+  type LockedVisualStyle,
+  type ProjectAspectRatio,
+  type ProjectDynamicRange,
+  type ProjectResolution,
+} from "../creative-types";
 import { browserStorage } from "./browser-storage";
 
-export type ContentFormat =
-  | "explainer"
-  | "short_film"
-  | "commercial_ad"
-  | "brand_ad"
-  | "short_animation"
-  | "microdrama"
-  | "ugc"
-  | "social_content";
-
-export type ProjectResolution = "720p" | "1080p" | "4K";
-
-export type ProjectDynamicRange = "standard" | "hdr" | "dolby_vision";
-
-export type ProjectAspectRatio = "auto" | "21:9" | "16:9" | "4:3" | "1:1" | "3:4" | "9:16";
-
-/**
- * Immutable user-chosen visual style lock (from the 60 curated styles or user-defined).
- * Neither the Lead Director Agent nor any subagent may alter, soften, or replace it.
- */
-export type LockedVisualStyle = {
-  /** Optional ID from the 60 curated visual styles (e.g. "anim-04"). */
-  styleId?: string;
-  /** Exact canonical style title in English. */
-  titleEn: string;
-  /** Optional Mongolian display title. */
-  titleMn?: string;
-  /** Exact visual rendering directive passed verbatim to all subagents. */
-  directive: string;
-  /** Optional visual references (e.g. "Studio Ghibli, Classic Disney"). */
-  references?: string;
-  /** Optional user-specified tone / direction notes. */
-  toneDirection?: string;
-  lockedByUser: true;
+export {
+  aspectRatioToCss,
+  compileLockedStyleDirective,
+  resolveEffectiveAspectRatio,
+  type ContentFormat,
+  type LockedVisualStyle,
+  type ProjectAspectRatio,
+  type ProjectDynamicRange,
+  type ProjectResolution,
 };
-
-/** Compiles the authoritative, unmodified visual style string for agents and subagents. */
-export function compileLockedStyleDirective(
-  lockedStyle?: LockedVisualStyle | null,
-  fallbackStyleNote?: string,
-): string {
-  if (lockedStyle) {
-    const parts: string[] = [];
-    if (lockedStyle.titleEn.trim()) {
-      parts.push(`Visual Style: ${lockedStyle.titleEn.trim()}`);
-    }
-    if (lockedStyle.directive.trim()) {
-      parts.push(lockedStyle.directive.trim());
-    }
-    if (lockedStyle.references?.trim()) {
-      parts.push(`Aesthetic references: ${lockedStyle.references.trim()}`);
-    }
-    if (lockedStyle.toneDirection?.trim()) {
-      parts.push(`Tone & Direction: ${lockedStyle.toneDirection.trim()}`);
-    }
-    return parts.join(". ");
-  }
-  return (fallbackStyleNote ?? "").trim();
-}
 
 export type StudioFolder = {
   id: string;
@@ -87,34 +48,6 @@ export type StudioProject = {
   folders: StudioFolder[];
   updatedAt: number;
 };
-
-const VERTICAL_FORMATS = new Set<ContentFormat>(["microdrama", "ugc", "social_content"]);
-
-/** Resolves "auto" or missing aspect ratio deterministically from content format. */
-export function resolveEffectiveAspectRatio(
-  aspectRatio: string | undefined,
-  format: ContentFormat,
-): string {
-  const clean = (aspectRatio ?? "").trim();
-  if (!clean || clean === "auto") {
-    return VERTICAL_FORMATS.has(format) ? "9:16" : "16:9";
-  }
-  return clean;
-}
-
-/** Converts an aspect ratio token ("16:9", "21:9", "auto", etc.) into a CSS aspect-ratio value. */
-export function aspectRatioToCss(aspectRatio: string | undefined, format: ContentFormat): string {
-  const eff = resolveEffectiveAspectRatio(aspectRatio, format);
-  const parts = eff.split(":");
-  if (parts.length === 2) {
-    const w = Number(parts[0]);
-    const h = Number(parts[1]);
-    if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
-      return `${w} / ${h}`;
-    }
-  }
-  return "16 / 9";
-}
 
 type ProjectsState = {
   activeProjectId: string;

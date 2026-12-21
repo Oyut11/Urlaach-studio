@@ -149,7 +149,7 @@ def dimensions_for_aspect(aspect: str, resolution: str = "1080p") -> tuple[int, 
 
 
 def dynamic_range_grade(dynamic_range: str) -> tuple[str, str]:
-    """Returns (optional FFmpeg video grade filter, x264 CRF string) for Standard / HDR / Dolby Vision."""
+    """Returns (optional Rec.709 color-grade filter, x264 CRF) for Standard / Cinema / Vivid presets."""
     if dynamic_range == "hdr":
         return "eq=contrast=1.06:saturation=1.10:gamma=1.03", "16"
     if dynamic_range == "dolby_vision":

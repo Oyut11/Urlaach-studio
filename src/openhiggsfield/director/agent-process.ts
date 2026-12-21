@@ -135,6 +135,12 @@ export function getProcessLabel(
 ): string {
   const meta = AGENT_PROCESS_CATALOG[kind];
   if (status === "done") return mn ? meta.doneMn : meta.doneEn;
+  if (status === "error") {
+    return mn ? `${meta.doneMn.replace(/лоо$|лээ$|лаа$|ло$/, "")} — алдаа гарлаа` : `${meta.activeEn} failed`;
+  }
+  if (status === "cancelled") {
+    return mn ? `${meta.activeMn.replace(/ж байна$/, "")} — зогслоо` : `${meta.activeEn} stopped`;
+  }
   return mn ? meta.activeMn : meta.activeEn;
 }
 

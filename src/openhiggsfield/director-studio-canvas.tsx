@@ -750,20 +750,10 @@ export function DirectorStudioCanvas(props: {
         project.lockedStyle,
         plan.styleNote?.trim() || worldLock.styleNote,
       );
-      const nextLockedStyle: LockedVisualStyle | undefined =
-        project.lockedStyle ??
-        (plan.styleNote?.trim()
-          ? {
-              titleEn: plan.styleNote.trim().slice(0, 64),
-              directive: plan.styleNote.trim(),
-              lockedByUser: true,
-            }
-          : undefined);
 
       updateActiveProject({
         targetDuration: lockedTargetDuration,
         concept: plan.briefForGeneration,
-        ...(nextLockedStyle ? { lockedStyle: nextLockedStyle } : {}),
       });
       if (lockedStyleDirective) {
         setWorldLock(project.id, {

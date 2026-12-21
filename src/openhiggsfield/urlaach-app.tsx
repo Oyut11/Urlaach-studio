@@ -1288,8 +1288,8 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
           return;
         }
 
-        // Standard short-video flow (<= 90s): single lane of shots
-        clearProjectChapters(project.id);
+        // Standard short-video flow (<= 90s): single lane of shots; preserve user's locked world style
+        clearProjectChapters(project.id, { preserveWorldLock: true });
         const res = await fetch("/api/director", {
           method: "POST",
           headers: { "Content-Type": "application/json" },

@@ -8,6 +8,10 @@ import {
 } from "@/generation/catalog/agent-models";
 import { CREATIVE_STYLE_AGNOSTIC_DOCTRINE_EN } from "@/generation/catalog/creative-doctrine";
 import { clampDurationForModel } from "@/generation/catalog/openrouter-models";
+import {
+  commentMentionsDuration,
+  compileLockedStyleDirective,
+} from "@/generation/creative-types";
 import { resolveOpenRouterAuth } from "@/generation/server-auth";
 import type { ElementKind } from "@/generation/stores/elements";
 
@@ -313,16 +317,7 @@ const USER_CREATIVE_LOCK_RULE =
 ${CREATIVE_STYLE_AGNOSTIC_DOCTRINE_EN}`;
 
 function resolveVerbatimLockedStyle(body: DirectorRequestBody): string {
-  const ls = body.lockedStyle;
-  if (ls && (ls.titleEn?.trim() || ls.directive?.trim())) {
-    const parts: string[] = [];
-    if (ls.titleEn?.trim()) parts.push(`Visual Style: ${ls.titleEn.trim()}`);
-    if (ls.directive?.trim()) parts.push(ls.directive.trim());
-    if (ls.references?.trim()) parts.push(`Aesthetic references: ${ls.references.trim()}`);
-    if (ls.toneDirection?.trim()) parts.push(`Tone & Direction: ${ls.toneDirection.trim()}`);
-    return parts.join(". ");
-  }
-  return (body.styleNote ?? "").trim();
+  return compileLockedStyleDirective(body.lockedStyle, body.styleNote);
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
@@ -639,10 +634,7 @@ Rules:
           : `${shot.prompt || ""} ${comment}`.trim();
       const subtitle =
         typeof parsed.subtitle === "string" ? parsed.subtitle.trim() : (shot.subtitle ?? "");
-      const commentMentionsDuration = /\b(\d+\s*(s|sec|second|seconds|с|сек|секунд)|duration|length|урт|хугацаа|богиносго|уртасга)\b/i.test(
-        comment,
-      );
-      const duration = commentMentionsDuration
+      const duration = commentMentionsDuration(comment)
         ? clampShotDuration(parsed.duration ?? shot.duration ?? 8, effectiveModelId)
         : clampShotDuration(shot.duration ?? 8, effectiveModelId);
       const regenRaw = parsed.regenerateTarget;

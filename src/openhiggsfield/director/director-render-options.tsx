@@ -23,14 +23,14 @@ const RESOLUTIONS: ReadonlyArray<{
   { value: "4K", label: "4K", subEn: "Cinema", subMn: "Кино 4K" },
 ];
 
-const DYNAMIC_RANGES: ReadonlyArray<{
+const COLOR_GRADES: ReadonlyArray<{
   value: ProjectDynamicRange;
   labelEn: string;
   labelMn: string;
 }> = [
   { value: "standard", labelEn: "Standard", labelMn: "Стандарт" },
-  { value: "hdr", labelEn: "HDR", labelMn: "HDR" },
-  { value: "dolby_vision", labelEn: "Dolby Vision", labelMn: "Dolby Vision" },
+  { value: "hdr", labelEn: "Cinema", labelMn: "Кино" },
+  { value: "dolby_vision", labelEn: "Vivid", labelMn: "Тод" },
 ];
 
 const DURATION_MIN = 3;
@@ -51,6 +51,7 @@ const RATIOS: ReadonlyArray<{
   { value: "4:3", labelEn: "4:3", labelMn: "4:3", w: 14, h: 11 },
   { value: "1:1", labelEn: "1:1", labelMn: "1:1", w: 13, h: 13 },
   { value: "3:4", labelEn: "3:4", labelMn: "3:4", w: 11, h: 14 },
+  { value: "4:5", labelEn: "4:5", labelMn: "4:5", w: 11, h: 13 },
   { value: "9:16", labelEn: "9:16", labelMn: "9:16", w: 9, h: 15 },
 ];
 
@@ -94,21 +95,6 @@ function RatioGlyph({
       aria-hidden="true"
     >
       <rect x={x} y={y} width={w} height={h} rx="2" />
-    </svg>
-  );
-}
-
-function DolbyMark() {
-  return (
-    <svg
-      width="13"
-      height="9"
-      viewBox="0 0 18 12"
-      fill="currentColor"
-      aria-hidden="true"
-      className="ds-opt-dolby-mark"
-    >
-      <path d="M1 1.5h3.2C6.9 1.5 8.5 3.4 8.5 6s-1.6 4.5-4.3 4.5H1V1.5Zm16 0h-3.2C11.1 1.5 9.5 3.4 9.5 6s1.6 4.5 4.3 4.5H17V1.5Z" />
     </svg>
   );
 }
@@ -201,7 +187,7 @@ export function DirectorRenderOptionsButton(props: {
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
     const margin = 12;
-    const popWidth = Math.min(392, window.innerWidth - margin * 2);
+    const popWidth = Math.min(416, window.innerWidth - margin * 2);
     const popHeight = popoverRef.current?.offsetHeight || 390;
 
     let left = align === "right" ? rect.right - popWidth : rect.left;
@@ -263,9 +249,13 @@ export function DirectorRenderOptionsButton(props: {
   const countDisplay = Math.max(1, sceneCount);
   const drShort =
     dynamicRange === "hdr"
-      ? "HDR"
+      ? mn
+        ? "Кино"
+        : "Cinema"
       : dynamicRange === "dolby_vision"
-        ? "DV"
+        ? mn
+          ? "Тод"
+          : "Vivid"
         : null;
 
   const popoverNode =
@@ -353,23 +343,23 @@ export function DirectorRenderOptionsButton(props: {
                 </div>
               </div>
 
-              {/* 2. Dynamic Range */}
+              {/* 2. Color Grade */}
               <div className="ds-opt-section">
                 <div className="ds-opt-label-row">
                   <span className="ds-opt-label">
-                    {mn ? "Динамик хүрээ" : "Dynamic Range"}
+                    {mn ? "Өнгөний шийдэл" : "Color Grade"}
                   </span>
                   <button
                     type="button"
                     className="ds-opt-info-btn"
                     data-active={drTipOpen}
-                    aria-label={mn ? "Динамик хүрээний тайлбар" : "Dynamic range info"}
+                    aria-label={mn ? "Өнгөний шийдлийн тайлбар" : "Color grade info"}
                     aria-expanded={drTipOpen}
                     onClick={() => setDrTipOpen((v) => !v)}
                     title={
                       mn
-                        ? "HDR болон Dolby Vision нь гэрэл сүүдэр, өнгөний өргөн хүрээ болон эцсийн мастерын чанарыг сайжруулна."
-                        : "HDR and Dolby Vision enhance tonal latitude, highlight contrast, and mastering quality."
+                        ? "Эцсийн Rec.709 мастер дээрх тодосголт, өнгөний ханалт болон битрэйт чанарыг тохируулна."
+                        : "Adjusts contrast, saturation, and encoding fidelity on the final Rec.709 master."
                     }
                   >
                     i
@@ -378,16 +368,16 @@ export function DirectorRenderOptionsButton(props: {
                 {drTipOpen && (
                   <p className="ds-opt-hint">
                     {mn
-                      ? "Стандарт (Rec.709) · HDR (гэрэл сүүдрийн өргөн хүрээ) · Dolby Vision (кино театрын өнгөний гүн + өндөр чанарын мастер)."
-                      : "Standard (Rec.709) · HDR (wide highlight & shadow latitude) · Dolby Vision (theatrical contrast curve + high-bitrate mastering)."}
+                      ? "Стандарт (байгалийн Rec.709) · Кино (зөөлөн гүн тодосголт, CRF 16) · Тод (өндөр ханалт ба тод мастер, CRF 15)."
+                      : "Standard (neutral Rec.709) · Cinema (richer contrast & CRF 16) · Vivid (boosted color depth & CRF 15 mastering)."}
                   </p>
                 )}
                 <div
                   className="ds-opt-seg"
                   role="radiogroup"
-                  aria-label={mn ? "Динамик хүрээ" : "Dynamic Range"}
+                  aria-label={mn ? "Өнгөний шийдэл" : "Color Grade"}
                 >
-                  {DYNAMIC_RANGES.map((item) => {
+                  {COLOR_GRADES.map((item) => {
                     const active = dynamicRange === item.value;
                     return (
                       <button
@@ -399,7 +389,6 @@ export function DirectorRenderOptionsButton(props: {
                         data-active={active}
                         onClick={() => onChangeDynamicRange(item.value)}
                       >
-                        {item.value === "dolby_vision" && <DolbyMark />}
                         <span>{mn ? item.labelMn : item.labelEn}</span>
                       </button>
                     );
