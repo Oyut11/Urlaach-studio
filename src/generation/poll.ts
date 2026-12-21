@@ -21,6 +21,37 @@ const inflight = new Map<string, Promise<GenerationStatus>>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let polling = false;
 let misses = 0;
+let waitingForOnline = false;
+
+function onBrowserOnline(): void {
+  if (!waitingForOnline) return;
+  waitingForOnline = false;
+  if (typeof window !== "undefined") {
+    window.removeEventListener("online", onBrowserOnline);
+  }
+  misses = 0;
+  sweep();
+  if (waiting.size === 0) return;
+  if (polling) {
+    schedule();
+    return;
+  }
+  if (timer !== null) clearTimeout(timer);
+  timer = null;
+  void round();
+}
+
+function isBrowserOffline(): boolean {
+  return typeof navigator !== "undefined" && navigator.onLine === false;
+}
+
+function detachOnlineListener(): void {
+  if (!waitingForOnline) return;
+  waitingForOnline = false;
+  if (typeof window !== "undefined") {
+    window.removeEventListener("online", onBrowserOnline);
+  }
+}
 
 /** Resolves when the platform reports a terminal status for this request.
     Every request in flight is asked for together, in one server action per
@@ -58,12 +89,13 @@ export function stopWatching(): void {
   if (timer !== null) clearTimeout(timer);
   timer = null;
   misses = 0;
+  detachOnlineListener();
   waiting.clear();
   inflight.clear();
 }
 
 function schedule(): void {
-  if (timer !== null || polling || waiting.size === 0) return;
+  if (timer !== null || polling || waiting.size === 0 || waitingForOnline) return;
   timer = setTimeout(() => void round(), POLL_INTERVAL_MS);
 }
 
@@ -73,9 +105,20 @@ async function round(): Promise<void> {
   try {
     const results = await getGenerationStatuses({ requestIds: [...waiting.keys()] });
     misses = 0;
+    detachOnlineListener();
     for (const result of results) deliver(result);
     sweep();
   } catch (caught) {
+    sweep();
+    if (waiting.size === 0) return;
+    if (isBrowserOffline() && typeof window !== "undefined") {
+      // Pause miss counting while offline and resume automatically when connectivity returns.
+      if (!waitingForOnline) {
+        waitingForOnline = true;
+        window.addEventListener("online", onBrowserOnline, { once: true });
+      }
+      return;
+    }
     if (++misses < MAX_MISSES) return;
     settleAll(caught instanceof Error ? caught : new Error(String(caught)));
   } finally {

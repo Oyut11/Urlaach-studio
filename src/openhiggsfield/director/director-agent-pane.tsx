@@ -46,6 +46,8 @@ const DURATION_PRESETS = [
 export function DirectorAgentPane(props: {
   mn: boolean;
   isBusy: boolean;
+  consulting?: boolean;
+  onStopConsulting?: () => void;
   workflowStage: DirectorWorkflowStage;
   hasScenes: boolean;
   targetDuration: number;
@@ -101,6 +103,8 @@ export function DirectorAgentPane(props: {
   const {
     mn,
     isBusy,
+    consulting,
+    onStopConsulting,
     workflowStage,
     hasScenes,
     targetDuration,
@@ -717,15 +721,27 @@ export function DirectorAgentPane(props: {
                   : "Ask the Director Agent (click any scene to edit it)..."
             }
           />
-          <button
-            type="button"
-            className="ds-send-btn"
-            disabled={isBusy || !agentInput.trim()}
-            onClick={onSendAgentInput}
-            aria-label={mn ? "Илгээх" : "Send"}
-          >
-            ↑
-          </button>
+          {consulting && onStopConsulting ? (
+            <button
+              type="button"
+              className="ds-send-btn"
+              onClick={onStopConsulting}
+              aria-label={mn ? "Зогсоох" : "Stop"}
+              title={mn ? "Зогсоох" : "Stop"}
+            >
+              ■
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="ds-send-btn"
+              disabled={isBusy || !agentInput.trim()}
+              onClick={onSendAgentInput}
+              aria-label={mn ? "Илгээх" : "Send"}
+            >
+              ↑
+            </button>
+          )}
         </div>
       </div>
     </aside>
