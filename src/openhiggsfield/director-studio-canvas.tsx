@@ -938,6 +938,8 @@ export function DirectorStudioCanvas(props: {
         <DirectorAgentPane
           mn={mn}
           isBusy={isBusy}
+          consulting={consulting}
+          onStopConsulting={stopCowork}
           workflowStage={workflowStage}
           hasScenes={hasScenesOrChapters}
           targetDuration={project.targetDuration}
@@ -954,10 +956,7 @@ export function DirectorStudioCanvas(props: {
           crewStage={crew.crewStage}
           progress={crew.progress}
           onDismissProgress={() => crew.setProgress(null)}
-          onStopCrew={() => {
-            if (consulting) stopCowork();
-            else crew.stopCrew();
-          }}
+          onStopCrew={crew.stopCrew}
           imageModelLabel={crew.imageModelLabel}
           videoModelLabel={crew.videoModelLabel}
           imageConfirmed={crew.imageConfirmed}

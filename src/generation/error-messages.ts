@@ -12,33 +12,34 @@ export type ProviderErrorKind =
   | "network"
   | "generic";
 
-export function classifyProviderError(raw: string): ProviderErrorKind {
-  const lower = raw.toLowerCase();
+export function classifyProviderError(raw: unknown): ProviderErrorKind {
+  const text = typeof raw === "string" ? raw : "";
+  const lower = text.toLowerCase();
   if (
     /\b402\b/.test(lower) ||
     /insufficient\s*credits?|out\s*of\s*credits?|payment\s*required|not\s*enough\s*credits?|quota_exceeded|credit\s*balance/i.test(
-      raw,
+      text,
     )
   ) {
     return "credits";
   }
-  if (/\b429\b/.test(lower) || /rate\s*limit|too\s*many\s*requests|quota/i.test(raw)) {
+  if (/\b429\b/.test(lower) || /rate\s*limit|too\s*many\s*requests|quota/i.test(text)) {
     return "rate_limit";
   }
-  if (/nsfw|content[\s_-]*policy|safety\s*filter|flagged/i.test(raw)) {
+  if (/nsfw|content[\s_-]*policy|safety\s*filter|flagged/i.test(text)) {
     return "nsfw";
   }
-  if (/\b504\b/.test(lower) || /timed?\s*out|timeout/i.test(raw)) {
+  if (/\b504\b/.test(lower) || /timed?\s*out|timeout/i.test(text)) {
     return "timeout";
   }
-  if (/failed\s*to\s*fetch|networkerror|econnreset|enotfound|offline/i.test(raw)) {
+  if (/failed\s*to\s*fetch|networkerror|econnreset|enotfound|offline/i.test(text)) {
     return "network";
   }
   return "generic";
 }
 
-export function formatProviderError(raw: string, locale: "mn" | "en" = "mn"): string {
-  const clean = raw.trim();
+export function formatProviderError(raw: unknown, locale: "mn" | "en" = "mn"): string {
+  const clean = typeof raw === "string" ? raw.trim() : "";
   if (!clean) {
     return locale === "mn"
       ? "Тодорхойгүй алдаа гарлаа. Дахин оролдоно уу."

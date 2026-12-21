@@ -31,11 +31,14 @@ function onBrowserOnline(): void {
   }
   misses = 0;
   sweep();
-  if (waiting.size > 0 && !polling) {
-    if (timer !== null) clearTimeout(timer);
-    timer = null;
-    void round();
+  if (waiting.size === 0) return;
+  if (polling) {
+    schedule();
+    return;
   }
+  if (timer !== null) clearTimeout(timer);
+  timer = null;
+  void round();
 }
 
 function isBrowserOffline(): boolean {

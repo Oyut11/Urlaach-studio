@@ -325,7 +325,11 @@ export function ChatModeView({
         res.ok && data.reply
           ? data.reply
           : formatProviderError(
-              data.error || (mn ? "Хариу өгч чадсангүй." : "Failed to respond"),
+              typeof data.error === "string" && data.error.trim()
+                ? data.error
+                : mn
+                  ? "Хариу өгч чадсангүй."
+                  : "Failed to respond",
               locale,
             );
       const assistantMsg: PersistedChatMsg = {
