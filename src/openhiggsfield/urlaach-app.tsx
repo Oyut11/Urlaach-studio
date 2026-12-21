@@ -1273,8 +1273,8 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             continuityFromPrev: idx > 0,
           }));
 
-          const attachedIds: string[] = [];
-          let defaultVoiceActorId: string | undefined;
+          const attachedIds: string[] = [...currentWorldLock.elementIds];
+          let defaultVoiceActorId: string | undefined = currentWorldLock.defaultVoiceActorId;
           for (const se of data.suggestedElements ?? []) {
             if (!se.name?.trim()) continue;
             const savedEl = upsertElementByHandle({
@@ -1284,9 +1284,10 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
               description: se.description?.trim() || "",
               voiceActorId: se.voiceActorId,
               projectId: project.id,
-              locked: false,
+              projectName: project.name,
+              locked: true,
             });
-            attachedIds.push(savedEl.id);
+            if (!attachedIds.includes(savedEl.id)) attachedIds.push(savedEl.id);
             if (!defaultVoiceActorId && se.voiceActorId) {
               defaultVoiceActorId = se.voiceActorId;
             }
@@ -1328,6 +1329,15 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             targetDuration: targetDur,
             styleNote: activeStyleNote || undefined,
             lockedStyle: project.lockedStyle,
+            elements: elements
+              .filter((e) => !e.projectId || e.projectId === project.id)
+              .map((e) => ({
+                kind: e.kind,
+                name: e.name,
+                handle: e.handle,
+                description: e.description,
+                voiceActorId: e.voiceActorId,
+              })),
             locale,
           }),
         });
@@ -1339,7 +1349,39 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             subtitle?: string;
             modelId?: string;
           }>;
+          suggestedElements?: Array<{
+            kind?: ElementKind;
+            name?: string;
+            handle?: string;
+            description?: string;
+            voiceActorId?: string;
+          }>;
         } | null;
+
+        // Auto-save approved characters, locations, objects/props, and brands under this exact project
+        if (res.ok && Array.isArray(data?.suggestedElements) && data.suggestedElements.length > 0) {
+          const latestWl =
+            useChapters.getState().worldLockByProject[project.id] ?? DEFAULT_WORLD_LOCK;
+          const nextIds = [...latestWl.elementIds];
+          for (const se of data.suggestedElements) {
+            if (!se.name?.trim()) continue;
+            const savedEl = upsertElementByHandle({
+              kind: se.kind ?? "character",
+              name: se.name.trim(),
+              handle: se.handle?.trim() || se.name.trim(),
+              description: se.description?.trim() || "",
+              voiceActorId: se.voiceActorId,
+              projectId: project.id,
+              projectName: project.name,
+              locked: true,
+            });
+            if (!nextIds.includes(savedEl.id)) nextIds.push(savedEl.id);
+          }
+          setWorldLock(project.id, {
+            ...latestWl,
+            elementIds: nextIds,
+          });
+        }
 
         const mapped: StoryboardShot[] =
           res.ok && Array.isArray(data?.shots) && data.shots.length > 0

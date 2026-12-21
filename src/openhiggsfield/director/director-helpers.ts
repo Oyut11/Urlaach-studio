@@ -3,6 +3,14 @@ import type { StoryboardShot } from "@/generation/stores/storyboard";
 
 export type DirectorWorkflowStage = "conversation" | "plan" | "execution" | "deliver";
 
+export type DirectorPlanElement = {
+  kind: ElementKind;
+  name: string;
+  handle: string;
+  description: string;
+  voiceActorId?: string;
+};
+
 export type DirectorPlanProposal = {
   title: string;
   summary: string;
@@ -11,6 +19,7 @@ export type DirectorPlanProposal = {
   styleNote: string;
   scriptOutline: string;
   briefForGeneration: string;
+  elements?: DirectorPlanElement[];
 };
 
 export type DirectorFeedItem = {

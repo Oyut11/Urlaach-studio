@@ -443,6 +443,12 @@ export function DirectorAgentPane(props: {
                     <strong>{mn ? "Зохиол:" : "Script:"}</strong> {msg.planProposal.scriptOutline}
                   </p>
                 )}
+                {Array.isArray(msg.planProposal.elements) && msg.planProposal.elements.length > 0 && (
+                  <div className="ds-plan-detail">
+                    <strong>{mn ? "Дүр ба орчин:" : "Elements:"}</strong>{" "}
+                    {msg.planProposal.elements.map((el) => `${el.name} (@${el.handle})`).join(" · ")}
+                  </div>
+                )}
                 <button
                   type="button"
                   className="ds-plan-approve-btn"

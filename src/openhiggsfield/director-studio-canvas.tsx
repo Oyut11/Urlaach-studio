@@ -826,6 +826,26 @@ export function DirectorStudioCanvas(props: {
           styleNote: lockedStyleDirective,
         });
       }
+
+      // Auto-save every approved character, location, object/prop, and brand from the plan
+      // directly into Дүр ба орчин under this exact project.
+      if (Array.isArray(plan.elements) && plan.elements.length > 0) {
+        const upsertEl = useElements.getState().upsertElementByHandle;
+        for (const el of plan.elements) {
+          if (!el.name?.trim()) continue;
+          const saved = upsertEl({
+            kind: el.kind ?? "character",
+            name: el.name.trim(),
+            handle: el.handle?.trim() || el.name.trim(),
+            description: el.description?.trim() || "",
+            voiceActorId: el.voiceActorId,
+            projectId: project.id,
+            projectName: project.name,
+            locked: true,
+          });
+          attachElementToWorld(project.id, saved.id);
+        }
+      }
       useAgentMemory.getState().recordProjectActivity({
         kind: "plan",
         title: plan.title || project.name,
@@ -994,6 +1014,7 @@ export function DirectorStudioCanvas(props: {
               description: el.description,
               imageUrl: el.imageUrl,
               projectId: project.id,
+              projectName: project.name,
               locked: true,
             });
             attachElementToWorld(project.id, created.id);

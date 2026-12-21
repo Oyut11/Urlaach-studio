@@ -175,34 +175,8 @@ function normalizeShots(raw: unknown, locale: "mn" | "en"): DirectorShot[] {
   return out;
 }
 
-function normalizeOutline(
-  parsed: Record<string, unknown>,
-  expectedChapters: number,
-  targetDuration: number,
-  locale: "mn" | "en",
-): { chapters: OutlineChapter[]; suggestedElements: SuggestedElement[]; styleNote: string } {
-  const rawChapters = Array.isArray(parsed.chapters) ? parsed.chapters : [];
-  const defaultPerChapter = Math.max(30, Math.min(90, Math.round(targetDuration / expectedChapters)));
-
-  const chapters: OutlineChapter[] = [];
-  for (let i = 0; i < rawChapters.length && chapters.length < 10; i++) {
-    const c = rawChapters[i] as Record<string, unknown> | null;
-    if (!c || typeof c !== "object") continue;
-    const title =
-      typeof c.title === "string" && c.title.trim()
-        ? c.title.trim()
-        : locale === "en"
-          ? `Chapter ${i + 1}`
-          : `Бүлэг ${i + 1}`;
-    const summary = typeof c.summary === "string" ? c.summary.trim() : "";
-    const durNum = Number(c.targetDuration);
-    const dur = Number.isFinite(durNum)
-      ? Math.max(30, Math.min(90, Math.round(durNum)))
-      : defaultPerChapter;
-    chapters.push({ title, summary, targetDuration: dur });
-  }
-
-  const rawElements = Array.isArray(parsed.suggestedElements) ? parsed.suggestedElements : [];
+function normalizeSuggestedElements(raw: unknown): SuggestedElement[] {
+  const rawElements = Array.isArray(raw) ? raw : [];
   const seenHandles = new Set<string>();
   const suggestedElements: SuggestedElement[] = [];
 
@@ -231,6 +205,37 @@ function normalizeOutline(
       ...(voiceRaw && VALID_VOICE_IDS.has(voiceRaw) ? { voiceActorId: voiceRaw } : {}),
     });
   }
+  return suggestedElements;
+}
+
+function normalizeOutline(
+  parsed: Record<string, unknown>,
+  expectedChapters: number,
+  targetDuration: number,
+  locale: "mn" | "en",
+): { chapters: OutlineChapter[]; suggestedElements: SuggestedElement[]; styleNote: string } {
+  const rawChapters = Array.isArray(parsed.chapters) ? parsed.chapters : [];
+  const defaultPerChapter = Math.max(30, Math.min(90, Math.round(targetDuration / expectedChapters)));
+
+  const chapters: OutlineChapter[] = [];
+  for (let i = 0; i < rawChapters.length && chapters.length < 10; i++) {
+    const c = rawChapters[i] as Record<string, unknown> | null;
+    if (!c || typeof c !== "object") continue;
+    const title =
+      typeof c.title === "string" && c.title.trim()
+        ? c.title.trim()
+        : locale === "en"
+          ? `Chapter ${i + 1}`
+          : `Бүлэг ${i + 1}`;
+    const summary = typeof c.summary === "string" ? c.summary.trim() : "";
+    const durNum = Number(c.targetDuration);
+    const dur = Number.isFinite(durNum)
+      ? Math.max(30, Math.min(90, Math.round(durNum)))
+      : defaultPerChapter;
+    chapters.push({ title, summary, targetDuration: dur });
+  }
+
+  const suggestedElements = normalizeSuggestedElements(parsed.suggestedElements);
 
   const styleNote = typeof parsed.styleNote === "string" ? parsed.styleNote.trim() : "";
   return { chapters, suggestedElements, styleNote };
@@ -454,7 +459,15 @@ Output ONLY valid JSON:
     "sceneCount": 6,
     "styleNote": "Concise visual mood, lighting, color palette description",
     "scriptOutline": "Short beat-by-beat narrative / voiceover outline",
-    "briefForGeneration": "Complete consolidated brief combining every agreed detail, visual note, and script beat for scene generation"
+    "briefForGeneration": "Complete consolidated brief combining every agreed detail, visual note, and script beat for scene generation",
+    "elements": [
+      {
+        "kind": "character" | "location" | "prop" | "brand",
+        "name": "Clear name in user's language (e.g. 'Гол дүр — Аялагч', 'Тал нутаг', 'Морь')",
+        "handle": "ascii_snake_case_handle",
+        "description": "Concrete visual traits, wardrobe, colors, architecture, or object details agreed with the user"
+      }
+    ]
   }
 }`;
 
@@ -527,6 +540,7 @@ Output ONLY valid JSON:
         styleNote: string;
         scriptOutline: string;
         briefForGeneration: string;
+        elements: SuggestedElement[];
       } | null = null;
 
       if (phase === "plan_ready" && parsed?.planProposal && typeof parsed.planProposal === "object") {
@@ -561,6 +575,7 @@ Output ONLY valid JSON:
           styleNote: enforcedStyleNote,
           scriptOutline: typeof pp.scriptOutline === "string" ? pp.scriptOutline.trim() : "",
           briefForGeneration,
+          elements: normalizeSuggestedElements(pp.elements ?? pp.suggestedElements),
         };
       }
 
@@ -933,6 +948,14 @@ Strict rules:
     const systemPrompt = `You are the AI Director for Urlaach Studio (Урлаач Студи).
 Given a creative brief, content format, target duration, and script, output ONLY valid JSON matching:
 {
+  "suggestedElements": [
+    {
+      "kind": "character" | "location" | "prop" | "brand",
+      "name": "Clear name in user's language",
+      "handle": "ascii_snake_case_handle",
+      "description": "Concrete visual description (appearance, wardrobe, setting, or object details) for cross-scene consistency"
+    }
+  ],
   "shots": [
     {
       "title": "Үзэгдэл 1" (or "Shot 1" if locale is "en"),
@@ -943,6 +966,7 @@ Given a creative brief, content format, target duration, and script, output ONLY
     }
   ]
 }
+Always list every key character, place/location, object/prop, or brand in "suggestedElements" (typically 2-6 items) so the studio can save them to the project's Elements vault automatically.
 Keep total shot durations close to ${targetDuration}s. Target ~${prefClipDur} seconds per shot (using "${preferredModel}" when clips exceed 8s) and focus each shot on ONE clear visual beat.
 ${USER_CREATIVE_LOCK_RULE}
 ${MONGOLIAN_SUBTITLE_RULES}`;
@@ -970,6 +994,7 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
     ].join("\n\n");
 
     let shots: DirectorShot[] = [];
+    let suggestedElements: SuggestedElement[] = [];
     let lastMeta: { model: string; usage?: unknown; fallbackUsed?: boolean } = { model: llmModel };
     for (let attempt = 0; attempt < 2; attempt++) {
       const result = await callDirectorLlm({
@@ -979,10 +1004,10 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
         systemPrompt,
         userMessage,
         cacheScope: `director-shots-${locale}`,
-        maxTokens: 2000,
+        maxTokens: 2400,
         repairHint:
           attempt === 1
-            ? "Return ONLY a valid JSON object containing a non-empty shots array."
+            ? "Return ONLY a valid JSON object containing a non-empty shots array and suggestedElements array."
             : undefined,
       });
       if (!result.ok) {
@@ -994,6 +1019,9 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
         const norm = normalizeShots(candidate.shots, locale);
         if (norm.length > 0) {
           shots = norm;
+          suggestedElements = normalizeSuggestedElements(
+            candidate.suggestedElements ?? candidate.elements,
+          );
           break;
         }
       }
@@ -1002,6 +1030,7 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
     return NextResponse.json({
       mode: "shots",
       shots,
+      suggestedElements,
       model: lastMeta.model,
       usage: lastMeta.usage,
       fallbackUsed: lastMeta.fallbackUsed,
