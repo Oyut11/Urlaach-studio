@@ -4,12 +4,13 @@ import { useMemo, useState } from "react";
 
 import { useChapters } from "@/generation/stores/chapters";
 import { useElements } from "@/generation/stores/elements";
+import { useAgentHandoff } from "@/generation/stores/handoff";
 import { useProjects, type StudioProject } from "@/generation/stores/projects";
 import { useStoryboard } from "@/generation/stores/storyboard";
 import { useWorkspace } from "@/generation/stores/workspace";
 import { useLocale } from "@/i18n";
 
-import { formatClock } from "./director/director-helpers";
+import { findBestDirectorSession, formatClock } from "./director/director-helpers";
 import { VideoIcon } from "./icons";
 import { ProjectDetailView } from "./project-detail-view";
 
@@ -43,6 +44,8 @@ export function ProjectsHubView() {
   const masterByProject = useChapters((s) => s.masterSettingsByProject);
   const allElements = useElements((s) => s.elements);
   const removeElement = useElements((s) => s.removeElement);
+  const setActiveDirectorSessionId = useAgentHandoff((s) => s.setActiveDirectorSessionId);
+  const deleteProjectDirectorSessions = useAgentHandoff((s) => s.deleteProjectDirectorSessions);
 
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
@@ -75,6 +78,13 @@ export function ProjectsHubView() {
   }
 
   function openProjectInDirector(projId: string) {
+    const handoff = useAgentHandoff.getState();
+    const best = findBestDirectorSession(
+      handoff.directorSessions,
+      projId,
+      handoff.activeDirectorSessionId,
+    );
+    setActiveDirectorSessionId(best?.id ?? null);
     setActiveProject(projId);
     openDirectorCanvas();
   }
@@ -113,9 +123,10 @@ export function ProjectsHubView() {
   }
 
   function executeDelete(projId: string) {
-    // Cascade-clean associated shots, chapters, and project-scoped elements
+    // Cascade-clean associated shots, chapters, director sessions, and project-scoped elements
     setShots(projId, []);
     clearProjectChapters(projId);
+    deleteProjectDirectorSessions(projId);
     for (const el of allElements) {
       if (el.projectId === projId) {
         removeElement(el.id);

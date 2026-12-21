@@ -40,7 +40,9 @@ import {
   VISUAL_ELEMENT_KINDS,
   buildShotRevisionPatch,
   deriveDirectorStage,
+  findBestDirectorSession,
   formatClock,
+  hasSubstantiveDirectorFeed,
   type DirectorFeedItem,
   type DirectorPlanProposal,
 } from "./director/director-helpers";
@@ -107,6 +109,7 @@ export function DirectorStudioCanvas(props: {
   const agentModelId = useWorkspace((s) => s.agentModelId);
 
   const directorSessions = useAgentHandoff((s) => s.directorSessions);
+  const activeDirectorSessionId = useAgentHandoff((s) => s.activeDirectorSessionId);
   const setActiveDirectorSessionId = useAgentHandoff((s) => s.setActiveDirectorSessionId);
   const createDirectorSession = useAgentHandoff((s) => s.createDirectorSession);
   const updateDirectorSession = useAgentHandoff((s) => s.updateDirectorSession);
@@ -201,31 +204,35 @@ export function DirectorStudioCanvas(props: {
   const [attachedFile, setAttachedFile] = useState<{ name: string; text?: string; url?: string } | null>(null);
 
   function makeWelcomeFeed(): DirectorFeedItem[] {
+    const hasLegacyContext =
+      Boolean(project.concept?.trim()) || orderedAllShots.length > 0 || chapters.length > 0;
+    const conceptPreview = project.concept?.trim().slice(0, 180) || "";
+    const text = hasLegacyContext
+      ? mn
+        ? `"${project.name}" төслийг үргэлжлүүлж байна.${orderedAllShots.length > 0 ? ` Самбарт ${orderedAllShots.length} үзэгдэл хадгалагдсан.` : ""}${conceptPreview ? `\nТөслийн гол санаа: "${conceptPreview}"` : ""}\nГолын самбар дээрх аль ч үзэгдэл дээр дарж засах эсвэл надаас үргэлжлүүлэн зөвлөгөө асуугаарай.`
+        : `Resuming "${project.name}".${orderedAllShots.length > 0 ? ` ${orderedAllShots.length} scenes are saved on the canvas.` : ""}${conceptPreview ? `\nSaved brief: "${conceptPreview}"` : ""}\nClick any scene to edit it or continue directing right here.`
+      : mn
+        ? "Сайн байна уу. Би таны төслийн Хиймэл оюун ухаант найруулагч байна. Голын самбар дээрх аль ч үзэгдэл дээр дарж засварлах сэтгэгдэл бичээрэй — би яг тэр кадрыг өөрчилж шинэчилнэ."
+        : "Welcome to Director Studio. Click any scene on the center canvas to leave an edit comment — I will revise and re-render that exact frame or clip.";
     return [
       {
         id: "welcome",
         role: "agent",
-        text: mn
-          ? "Сайн байна уу. Би таны төслийн Хиймэл оюун ухаант найруулагч байна. Голын самбар дээрх аль ч үзэгдэл дээр дарж засварлах сэтгэгдэл бичээрэй — би яг тэр кадрыг өөрчилж шинэчилнэ."
-          : "Welcome to Director Studio. Click any scene on the center canvas to leave an edit comment — I will revise and re-render that exact frame or clip.",
+        text,
         ts: Date.now(),
       },
     ];
   }
 
   const [sessionId, setSessionId] = useState<string>(() => {
+    if (initialIdea) return "";
     const store = useAgentHandoff.getState();
-    if (!initialIdea) {
-      const activeMatch = store.activeDirectorSessionId
-        ? store.directorSessions.find(
-            (s) => s.id === store.activeDirectorSessionId && s.projectId === project.id,
-          )
-        : undefined;
-      if (activeMatch) return activeMatch.id;
-      const projectMatch = store.directorSessions.find((s) => s.projectId === project.id);
-      if (projectMatch) return projectMatch.id;
-    }
-    return "";
+    const best = findBestDirectorSession(
+      store.directorSessions,
+      project.id,
+      store.activeDirectorSessionId,
+    );
+    return best?.id ?? "";
   });
 
   const [feed, setFeed] = useState<DirectorFeedItem[]>(() => {
@@ -241,29 +248,43 @@ export function DirectorStudioCanvas(props: {
   const feedRef = useRef(feed);
   feedRef.current = feed;
   const approvingPlanRef = useRef(false);
+  const manualFreshSessionRef = useRef(false);
 
-  // Register a new persisted director session after mount (never mutate Zustand store during render)
+  // Adopt persisted conversation history automatically if /api/studio-state or localStorage
+  // finishes hydrating after DirectorStudioCanvas mounted (without creating empty shells).
   useEffect(() => {
+    if (initialIdea || manualFreshSessionRef.current) return;
+    if (hasSubstantiveDirectorFeed(feedRef.current)) return;
+    const best = findBestDirectorSession(
+      directorSessions,
+      project.id,
+      activeDirectorSessionId,
+    );
+    if (best && hasSubstantiveDirectorFeed(best.feed)) {
+      sessionIdRef.current = best.id;
+      setSessionId(best.id);
+      feedRef.current = best.feed;
+      setFeed(best.feed);
+      if (activeDirectorSessionId !== best.id) {
+        setActiveDirectorSessionId(best.id);
+      }
+    }
+  }, [
+    activeDirectorSessionId,
+    directorSessions,
+    initialIdea,
+    project.id,
+    setActiveDirectorSessionId,
+  ]);
+
+  function syncFeedToSession(nextFeed: DirectorFeedItem[], userTextForTitle?: string) {
     const sid = sessionIdRef.current;
     const exists = sid
       ? useAgentHandoff.getState().directorSessions.some((s) => s.id === sid)
       : false;
     if (!exists) {
-      const created = createDirectorSession(
-        project.id,
-        initialIdea?.prompt?.slice(0, 36) || project.name,
-        feedRef.current,
-      );
-      sessionIdRef.current = created.id;
-      setSessionId(created.id);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  function syncFeedToSession(nextFeed: DirectorFeedItem[], userTextForTitle?: string) {
-    const sid = sessionIdRef.current;
-    const exists = useAgentHandoff.getState().directorSessions.some((s) => s.id === sid);
-    if (!exists) {
+      if (!hasSubstantiveDirectorFeed(nextFeed)) return;
+      manualFreshSessionRef.current = false;
       const created = createDirectorSession(
         project.id,
         userTextForTitle?.slice(0, 40) || project.name,
@@ -348,10 +369,10 @@ export function DirectorStudioCanvas(props: {
   }
 
   function handleStartFreshDirectorChat() {
+    manualFreshSessionRef.current = true;
     const freshFeed = makeWelcomeFeed();
-    const created = createDirectorSession(project.id, project.name, freshFeed);
-    setSessionId(created.id);
-    sessionIdRef.current = created.id;
+    sessionIdRef.current = "";
+    setSessionId("");
     feedRef.current = freshFeed;
     setFeed(freshFeed);
     setSelectedShotId(null);
@@ -693,7 +714,11 @@ export function DirectorStudioCanvas(props: {
               description: e.description,
             })),
             existingScenesSummary: sceneListSummary || undefined,
-            conversationMemory: opts.conversationMemory,
+            conversationMemory:
+              opts.conversationMemory ||
+              (priorTurns.length <= 1 && project.concept?.trim()
+                ? `Saved Project Concept:\n${project.concept.trim()}`
+                : undefined),
             script: opts.scriptText,
             requestPlanNow: Boolean(opts.requestPlanNow),
             messages: [...priorTurns, { role: "user" as const, content: clean }],
