@@ -3,6 +3,22 @@ import type { StoryboardShot } from "@/generation/stores/storyboard";
 
 export type DirectorWorkflowStage = "conversation" | "plan" | "execution" | "deliver";
 
+export type DirectorAudioPlan = {
+  needsTts: boolean;
+  recommendedTtsModel?: string;
+  needsBgm: boolean;
+  bgmPreference?: "generate" | "upload" | "none" | "undecided";
+  bgmMood?: string;
+};
+
+export type DirectorPlanElement = {
+  kind: ElementKind;
+  name: string;
+  handle: string;
+  description: string;
+  voiceActorId?: string;
+};
+
 export type DirectorPlanProposal = {
   title: string;
   summary: string;
@@ -11,6 +27,8 @@ export type DirectorPlanProposal = {
   styleNote: string;
   scriptOutline: string;
   briefForGeneration: string;
+  audioPlan?: DirectorAudioPlan;
+  elements?: DirectorPlanElement[];
 };
 
 export type DirectorFeedItem = {
@@ -35,11 +53,12 @@ export function deriveDirectorStage(params: {
 }
 
 export type PermissionGate = {
-  kind: "image" | "video";
+  kind: "image" | "video" | "tts";
   pendingRun?:
     | { type: "elements" }
     | { type: "keyframes"; shotIds?: string[] }
-    | { type: "videos"; shotIds?: string[] };
+    | { type: "videos"; shotIds?: string[] }
+    | { type: "voice"; shotIds?: string[] };
 };
 
 export const VISUAL_ELEMENT_KINDS = new Set<ElementKind>([

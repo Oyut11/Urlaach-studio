@@ -1,5 +1,13 @@
+import {
+  DEFAULT_TTS_MODEL_ID,
+  TTS_MODELS,
+  getTTSModel,
+  type TTSModelOption,
+} from "@/audio/tts-models";
 import { estimateGenerationCostUsd } from "@/generation/pricing";
 import { OPENROUTER_MODELS } from "./openrouter-models";
+
+export { DEFAULT_TTS_MODEL_ID, TTS_MODELS, getTTSModel, type TTSModelOption };
 
 export type AgentModelEntry = {
   /** Exact OpenRouter model identifier sent upstream (verified live against /api/v1/models). */
@@ -167,8 +175,8 @@ export function isAllowedAgentModel(id: unknown): id is string {
 }
 
 /**
- * Structured proposal returned by the Lead Agent BEFORE invoking any image or video
- * subagent model, so the user explicitly reads each option and grants permission.
+ * Structured proposal returned by the Lead Agent BEFORE invoking any image, video,
+ * or TTS subagent model, so the user explicitly reads each option and grants permission.
  */
 export type ModelProposalOption = {
   modelId: string;
@@ -179,10 +187,12 @@ export type ModelProposalOption = {
   resolution: string;
   estCostUsd: number;
   recommended?: boolean;
+  ttsProvider?: "openrouter" | "elevenlabs";
+  ttsModel?: string;
 };
 
 export type ModelProposal = {
-  kind: "image" | "video";
+  kind: "image" | "video" | "tts";
   reasonMn: string;
   reasonEn: string;
   targetDurationSec?: number;
@@ -233,7 +243,7 @@ const VIDEO_BLURBS: Readonly<Record<string, { mn: string; en: string }>> = {
  * catalog (`OPENROUTER_MODELS` + `pricing.ts`) so estimates are never hallucinated by the LLM.
  */
 export function buildGroundedModelProposal(params: {
-  kind: "image" | "video";
+  kind: "image" | "video" | "tts";
   targetDurationSec?: number;
   promptDraft?: string;
   reasonMn?: string;
@@ -241,6 +251,30 @@ export function buildGroundedModelProposal(params: {
 }): ModelProposal {
   const { kind, promptDraft } = params;
   const dur = Math.max(4, Math.min(30, Math.round(params.targetDurationSec ?? 8)));
+
+  if (kind === "tts") {
+    const options: ModelProposalOption[] = TTS_MODELS.map((m) => ({
+      modelId: m.id,
+      label: `${m.label} · ${m.tagEn}`,
+      bestForMn: m.descMn,
+      bestForEn: m.descEn,
+      resolution: "48kHz WAV",
+      estCostUsd: m.provider === "elevenlabs" ? 0.04 : m.id.includes("lite") ? 0.008 : 0.015,
+      recommended: m.recommended,
+      ttsProvider: m.provider,
+      ttsModel: m.id,
+    }));
+    return {
+      kind: "tts",
+      reasonMn:
+        params.reasonMn ||
+        "Яриа (дуу хоолой) үүсгэхийн өмнө ямар дуу хоолойн хиймэл оюун ухааны загвар ашиглах, эсвэл дуу хоолойгүй үргэлжлүүлэхээ сонгож зөвшөөрнө үү.",
+      reasonEn:
+        params.reasonEn ||
+        "Before synthesizing speech, please choose and approve which TTS AI model to use — or skip voiceover.",
+      options,
+    };
+  }
 
   if (kind === "image") {
     const ids = ["seedream-5.5", "nano-banana-3", "flux-3.1-image", "seedream-5.0-flash"];

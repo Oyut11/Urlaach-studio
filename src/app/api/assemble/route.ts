@@ -44,12 +44,18 @@ export async function POST(request: Request): Promise<NextResponse> {
       chapterId?: string;
       videoUrls?: string[];
       chapterVideoUrls?: string[];
-      shots?: Array<{ videoUrl: string; subtitle?: string; voiceAudioUrl?: string }>;
+      shots?: Array<{
+        videoUrl: string;
+        subtitle?: string;
+        voiceAudioUrl?: string;
+        duration?: number;
+      }>;
       voiceoverUrl?: string;
       bgmUrl?: string;
       transition?: MasterTransition;
       transitionDurationSec?: number;
       targetLufs?: number;
+      targetDuration?: number;
       aspectRatio?: string;
       resolution?: "720p" | "1080p" | "4K";
       dynamicRange?: "standard" | "hdr" | "dolby_vision";
@@ -158,7 +164,12 @@ export async function POST(request: Request): Promise<NextResponse> {
         ? body.shots.filter((s) => typeof s.videoUrl === "string" && s.videoUrl.startsWith("/api/media/"))
         : (body.videoUrls ?? [])
             .filter((u): u is string => typeof u === "string" && u.startsWith("/api/media/"))
-            .map((videoUrl) => ({ videoUrl, subtitle: "", voiceAudioUrl: undefined }));
+            .map((videoUrl) => ({
+              videoUrl,
+              subtitle: "",
+              voiceAudioUrl: undefined as string | undefined,
+              duration: undefined as number | undefined,
+            }));
 
     if (rawShots.length === 0) {
       return NextResponse.json(
@@ -190,10 +201,20 @@ export async function POST(request: Request): Promise<NextResponse> {
           typeof s.voiceAudioUrl === "string" && s.voiceAudioUrl.startsWith("/api/media/")
             ? localFileFromMediaUrl(s.voiceAudioUrl)
             : null,
+        durationSec:
+          typeof s.duration === "number" && Number.isFinite(s.duration) && s.duration > 0
+            ? Math.min(30, s.duration)
+            : null,
       })),
       voiceoverPath,
       bgmPath,
       targetLufs: clampLufs(body.targetLufs, -14.0),
+      targetDurationSec:
+        typeof body.targetDuration === "number" &&
+        Number.isFinite(body.targetDuration) &&
+        body.targetDuration >= 4
+          ? Math.min(600, body.targetDuration)
+          : null,
       aspectRatio: body.aspectRatio || "9:16",
       resolution,
       dynamicRange,

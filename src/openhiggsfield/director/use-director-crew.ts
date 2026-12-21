@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
+  DEFAULT_TTS_MODEL_ID,
   buildGroundedModelProposal,
+  getTTSModel,
   type ModelProposal,
   type ModelProposalOption,
 } from "@/generation/catalog/agent-models";
@@ -83,8 +85,11 @@ export function useDirectorCrew(params: {
   const [videoModelId, setVideoModelId] = useState(() =>
     maxShotDur > 8 ? "seedance-2.5" : "veo-3.1-lite",
   );
+  const [ttsOptionId, setTtsOptionId] = useState(DEFAULT_TTS_MODEL_ID);
   const [imageConfirmed, setImageConfirmed] = useState(false);
   const [videoConfirmed, setVideoConfirmed] = useState(false);
+  const [ttsConfirmed, setTtsConfirmed] = useState(false);
+  const [ttsDisabledByUser, setTtsDisabledByUser] = useState(false);
   const [permissionGate, setPermissionGate] = useState<PermissionGate | null>(null);
 
   const [crewStage, setCrewStage] = useState<CrewStage>("idle");
@@ -95,6 +100,12 @@ export function useDirectorCrew(params: {
   imageConfirmedRef.current = imageConfirmed;
   const imageModelIdRef = useRef(imageModelId);
   imageModelIdRef.current = imageModelId;
+  const ttsConfirmedRef = useRef(ttsConfirmed);
+  ttsConfirmedRef.current = ttsConfirmed;
+  const ttsDisabledByUserRef = useRef(ttsDisabledByUser);
+  ttsDisabledByUserRef.current = ttsDisabledByUser;
+  const ttsOptionIdRef = useRef(ttsOptionId);
+  ttsOptionIdRef.current = ttsOptionId;
 
   function latestProjectShots(): readonly StoryboardShot[] {
     const storeShots = useStoryboard.getState().shotsByProject[projectId] ?? EMPTY_SHOTS;
@@ -144,13 +155,17 @@ export function useDirectorCrew(params: {
       kind: permissionGate.kind,
       targetDurationSec: maxShotDur,
       reasonMn:
-        permissionGate.kind === "image"
-          ? "Гол зураг болон лавлах зургуудыг үүсгэхээс өмнө ямар зургийн загвар ашиглахаа сонгож зөвшөөрнө үү."
-          : "Батлагдсан үзэгдлүүдийг видео болгохоос өмнө ямар видео загвар ашиглахаа сонгож зөвшөөрнө үү.",
+        permissionGate.kind === "tts"
+          ? "Яриа (дуу хоолой) үүсгэхээс өмнө аль дуу хоолойн хиймэл оюун ухааны загвар ашиглахаа сонгож зөвшөөрнө үү. Хэрэв дуу хоолой хэрэггүй бол доорх алгасах товчоор үргэлжлүүлж болно."
+          : permissionGate.kind === "image"
+            ? "Гол зураг болон лавлах зургуудыг үүсгэхээс өмнө ямар зургийн загвар ашиглахаа сонгож зөвшөөрнө үү."
+            : "Батлагдсан үзэгдлүүдийг видео болгохоос өмнө ямар видео загвар ашиглахаа сонгож зөвшөөрнө үү.",
       reasonEn:
-        permissionGate.kind === "image"
-          ? "Approve an image model before rendering keyframes or reference sheets."
-          : "Approve a video model before rendering approved clips.",
+        permissionGate.kind === "tts"
+          ? "Choose and approve which TTS AI model to use before synthesizing speech — or skip TTS if you do not need AI voiceover."
+          : permissionGate.kind === "image"
+            ? "Approve an image model before rendering keyframes or reference sheets."
+            : "Approve a video model before rendering approved clips.",
     });
   }, [permissionGate, maxShotDur]);
 
@@ -175,12 +190,14 @@ export function useDirectorCrew(params: {
   async function runVoiceBatch(
     pendingVoiceCount?: number,
     shotsOverride?: readonly StoryboardShot[],
+    chosenTtsOptionId = ttsOptionIdRef.current,
   ) {
     const shotsToRun = shotsOverride ?? latestProjectShots();
     const pending =
       pendingVoiceCount ??
       shotsToRun.filter((s) => s.subtitle.trim().length > 0 && !s.voiceAudioUrl).length;
     if (runningRef.current || pending === 0) return false;
+    const ttsEntry = getTTSModel(chosenTtsOptionId);
     runningRef.current = true;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -188,15 +205,18 @@ export function useDirectorCrew(params: {
     pushFeed(
       "agent",
       mn
-        ? `Дуу хоолойн дэд агент эхэллээ (${pending} үзэгдэл). Ярианы уртад клипийн хугацааг автоматаар тааруулна.`
-        : `Starting Voice Crew for ${pending} shots with automatic duration fit.`,
+        ? `Дуу хоолойн дэд агент эхэллээ (${pending} үзэгдэл · ${ttsEntry.label}). Таны сонгосон хугацааны хязгаарт багтаан дуу оруулна.`
+        : `Starting Voice Crew for ${pending} shots (${ttsEntry.label}) within your duration budget.`,
     );
     try {
       const res = await runBatchVoiceCrew({
         projectId,
         shots: shotsToRun,
         videoModelId,
-        defaultVoiceActorId: worldLock.defaultVoiceActorId,
+        targetDuration: projectTargetDuration,
+        defaultVoiceActorId: latestWorldLock().defaultVoiceActorId,
+        ttsProvider: ttsEntry.provider,
+        ttsModel: ttsEntry.id,
         updateShot,
         onProgress: setProgress,
         signal: ctrl.signal,
@@ -332,12 +352,14 @@ export function useDirectorCrew(params: {
   }
 
   /**
-   * Automatic post-plan execution kickoff:
-   * 1. Runs Voice Crew subagent immediately if shots have narration text (auto-fits duration).
-   * 2. If the user already confirmed an image model, automatically starts Reference Sheets +
-   *    Keyframe Crew subagents right away.
-   * 3. Otherwise opens the inline Image Model approval gate with `pendingRun: keyframes` so
-   *    one click launches image generation. (Video generation always waits for explicit core-image approval.)
+   * Permission-first post-plan execution kickoff:
+   * 1. NEVER auto-runs TTS voiceover without explicit user approval/selection.
+   *    - If the user has already approved a TTS model, runs Voice Crew with that exact model.
+   *    - If shots have narration text and the user has NOT yet decided on TTS, opens the inline
+   *      TTS Model permission gate (offering GPT Audio Mini, ElevenLabs v4, or Skip TTS) and
+   *      advises the user on both TTS and Background Music options.
+   * 2. Only proceeds to Reference Sheets + Keyframes after the user's audio choice (or if no
+   *    narration is pending) and an approved image model.
    */
   async function runProductionKickoff(freshShots: readonly StoryboardShot[]) {
     if (freshShots.length === 0) return;
@@ -346,9 +368,20 @@ export function useDirectorCrew(params: {
       (s) => s.subtitle.trim().length > 0 && !s.voiceAudioUrl,
     ).length;
 
-    if (voicePending > 0) {
-      const ok = await runVoiceBatch(voicePending, freshShots);
-      if (!ok) return;
+    if (voicePending > 0 && !ttsDisabledByUserRef.current) {
+      if (ttsConfirmedRef.current) {
+        const ok = await runVoiceBatch(voicePending, freshShots, ttsOptionIdRef.current);
+        if (!ok) return;
+      } else {
+        setPermissionGate({ kind: "tts", pendingRun: { type: "voice" } });
+        pushFeed(
+          "agent",
+          mn
+            ? `${freshShots.length} үзэгдэл самбарт бэлэн боллоо. Дуу хоолой үүсгэх эсэх болон дуу хоолойн загвараа дээрээс сонгож зөвшөөрнө үү (Gemini 3.8 Flash, Gemini 3.8 Flash Lite, Gemini 2.5 Pro, GPT Audio Mini, эсвэл ElevenLabs v4 / v3 / Multilingual v2 / Flash v2.5 — хэрэггүй бол алгасаж болно). Мөн дэвсгэр хөгжим нэмэх бол дээд мөрийн "Хөгжим" товчоор эсвэл "+" товчоор өөрийн аудио файлаа оруулаарай.`
+            : `${freshShots.length} scenes are ready on the canvas. Before running voiceover, please approve your TTS AI model above (Gemini 3.8 Flash, Gemini 3.8 Flash Lite, Gemini 2.5 Pro, GPT Audio Mini, or ElevenLabs v4 / v3 / Multilingual v2 / Flash v2.5 — or Skip TTS). For background music, upload your own audio track via the Music button or "+" icon, or keep it without BGM.`,
+        );
+        return;
+      }
     }
 
     // Read fresh store shots after voice duration-fitting
@@ -417,7 +450,7 @@ export function useDirectorCrew(params: {
       pushFeed(
         "agent",
         mn
-          ? `Видео баг дууслаа: ${res.completed} клип төслийн санд хадгалагдлаа. Бүх клип бэлэн бол дээд хэсгийн "Эцсийн видео угсрах" товчоор бүрэн видеогоо нэгтгээрэй.`
+          ? `Видео баг дууслаа: ${res.completed} клип төслийн санд хадгалагдлаа. Бүх клип бэлэн бол дээд хэсгийн "Эцсийн видеог нэгтгэх" товчоор бүрэн видеогоо нэгтгээрэй.`
           : `Video Crew finished: ${res.completed} clips saved to this project. Click Assemble Final Video when ready.`,
       );
     } finally {
@@ -428,9 +461,13 @@ export function useDirectorCrew(params: {
   }
 
   function requestGatedRun(
-    kind: "image" | "video",
+    kind: "image" | "video" | "tts",
     pendingRun: NonNullable<PermissionGate["pendingRun"]>,
   ) {
+    if (kind === "tts" && !ttsConfirmed) {
+      setPermissionGate({ kind: "tts", pendingRun });
+      return;
+    }
     if (kind === "image" && !imageConfirmed) {
       setPermissionGate({ kind: "image", pendingRun });
       return;
@@ -439,7 +476,8 @@ export function useDirectorCrew(params: {
       setPermissionGate({ kind: "video", pendingRun });
       return;
     }
-    if (pendingRun.type === "elements") void runElementsBatch();
+    if (pendingRun.type === "voice") void runVoiceBatch(undefined, undefined, ttsOptionId);
+    else if (pendingRun.type === "elements") void runElementsBatch();
     else if (pendingRun.type === "keyframes") void runKeyframesBatch(imageModelId, pendingRun.shotIds);
     else if (pendingRun.type === "videos") void runVideosBatch(videoModelId, pendingRun.shotIds);
   }
@@ -448,7 +486,31 @@ export function useDirectorCrew(params: {
     const gate = permissionGate;
     if (!gate) return;
     setPermissionGate(null);
-    if (gate.kind === "image") {
+    if (gate.kind === "tts") {
+      setTtsOptionId(opt.modelId);
+      setTtsConfirmed(true);
+      setTtsDisabledByUser(false);
+      ttsOptionIdRef.current = opt.modelId;
+      ttsConfirmedRef.current = true;
+      ttsDisabledByUserRef.current = false;
+      if (gate.pendingRun?.type === "voice") {
+        void (async () => {
+          const ok = await runVoiceBatch(undefined, undefined, opt.modelId);
+          if (!ok) return;
+          const postVoiceShots = latestProjectShots();
+          const keyframePending = postVoiceShots.filter((s) => !s.keyframeUrl).length;
+          if (keyframePending > 0 && !imageConfirmedRef.current) {
+            setPermissionGate({ kind: "image", pendingRun: { type: "keyframes" } });
+          } else if (keyframePending > 0 && imageConfirmedRef.current) {
+            if (latestMissingElements().length > 0) {
+              const elOk = await runElementsBatch(imageModelIdRef.current);
+              if (!elOk) return;
+            }
+            await runKeyframesBatch(imageModelIdRef.current, undefined, postVoiceShots);
+          }
+        })();
+      }
+    } else if (gate.kind === "image") {
       setImageModelId(opt.modelId);
       setImageConfirmed(true);
       if (gate.pendingRun?.type === "elements") {
@@ -472,10 +534,47 @@ export function useDirectorCrew(params: {
     }
   }
 
+  function skipTtsPermission() {
+    const gate = permissionGate;
+    setPermissionGate(null);
+    setTtsDisabledByUser(true);
+    setTtsConfirmed(false);
+    ttsDisabledByUserRef.current = true;
+    ttsConfirmedRef.current = false;
+    pushFeed(
+      "agent",
+      mn
+        ? "Ойлголоо — дуу хоолой (TTS) үүсгэхгүйгээр үргэлжлүүлнэ. Хүсвэл дараа нь дээд мөрөөс дуу хоолойгоо сонгож нэмж болно."
+        : "Understood — continuing without AI voiceover (TTS). You can enable TTS anytime from the Studio Options bar.",
+    );
+    if (gate?.pendingRun?.type === "voice") {
+      const currentShots = latestProjectShots();
+      const keyframePending = currentShots.filter((s) => !s.keyframeUrl).length;
+      if (keyframePending > 0) {
+        if (imageConfirmedRef.current) {
+          void (async () => {
+            if (latestMissingElements().length > 0) {
+              const elOk = await runElementsBatch(imageModelIdRef.current);
+              if (!elOk) return;
+            }
+            await runKeyframesBatch(imageModelIdRef.current, undefined, currentShots);
+          })();
+        } else {
+          setPermissionGate({ kind: "image", pendingRun: { type: "keyframes" } });
+        }
+      }
+    }
+  }
+
   const imageModelLabel =
     OPENROUTER_MODELS.find((m) => m.id === imageModelId)?.label ?? imageModelId;
   const videoModelLabel =
     OPENROUTER_MODELS.find((m) => m.id === videoModelId)?.label ?? videoModelId;
+  const ttsModelLabel = ttsDisabledByUser
+    ? mn
+      ? "Алгассан"
+      : "Skipped"
+    : getTTSModel(ttsOptionId).label;
 
   function selectVideoModel(modelId: string) {
     setVideoModelId(modelId);
@@ -485,11 +584,15 @@ export function useDirectorCrew(params: {
   return {
     imageModelId,
     videoModelId,
+    ttsOptionId,
     selectVideoModel,
     imageModelLabel,
     videoModelLabel,
+    ttsModelLabel,
     imageConfirmed,
     videoConfirmed,
+    ttsConfirmed,
+    ttsDisabledByUser,
     permissionGate,
     setPermissionGate,
     activeProposal,
@@ -501,5 +604,6 @@ export function useDirectorCrew(params: {
     runProductionKickoff,
     requestGatedRun,
     confirmPermission,
+    skipTtsPermission,
   };
 }

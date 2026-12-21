@@ -402,6 +402,8 @@ def run_shots_assembly(spec: dict):
     voiceover_path = spec.get("voiceoverPath")
     bgm_path = spec.get("bgmPath")
     target_lufs = float(spec.get("targetLufs", -14.0))
+    raw_target_dur = spec.get("targetDurationSec")
+    target_duration_cap = float(raw_target_dur) if isinstance(raw_target_dur, (int, float)) and raw_target_dur >= 4 else None
     resolution = str(spec.get("resolution", "1080p"))
     dynamic_range = str(spec.get("dynamicRange", "standard"))
     W, H = dimensions_for_aspect(spec.get("aspectRatio", "9:16"), resolution)
@@ -416,13 +418,21 @@ def run_shots_assembly(spec: dict):
 
         for idx, sh in enumerate(shots):
             src = sh["videoPath"]
-            dur = probe_duration(src)
+            probed_dur = probe_duration(src)
+            req_dur = sh.get("durationSec")
+            dur = min(probed_dur, float(req_dur)) if isinstance(req_dur, (int, float)) and req_dur > 0 else probed_dur
+            if target_duration_cap is not None:
+                remaining = target_duration_cap - cursor
+                if remaining <= 0.25:
+                    break
+                dur = min(dur, remaining)
             norm = tmp_dir / f"norm_{idx:02d}.mp4"
             vf_base = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps=24,setsar=1"
             vf = f"{vf_base},{dr_vf}" if dr_vf else vf_base
             subprocess.run(
                 [
                     "ffmpeg", "-y", "-v", "error", "-i", src,
+                    "-t", f"{dur:.3f}",
                     "-vf", vf,
                     "-c:v", "libx264", "-preset", "fast", "-crf", "16", "-pix_fmt", "yuv420p",
                     "-an", str(norm),

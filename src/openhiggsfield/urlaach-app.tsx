@@ -374,7 +374,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     };
   }, []);
 
-  // Auto-persist full Studio State (incl. gallery history, chat history & agent memory) to disk JSON (debounced)
+  // Auto-persist full Studio State (incl. gallery history, chat history & agent memory) to disk JSON (debounced + keepalive flush on pagehide)
   useEffect(() => {
     if (!diskHydrated || !historyLoaded) return;
     const flushState = (keepalive: boolean) => {
@@ -820,6 +820,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
         videoUrl: s.videoUrl!,
         subtitle: s.subtitle,
         voiceAudioUrl: s.voiceAudioUrl,
+        duration: s.duration,
       }));
     const fromHistory = history
       .filter(
@@ -851,6 +852,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
           voiceoverUrl: project.voiceoverAudioUrl,
           bgmUrl: project.bgmAudioUrl,
           targetLufs,
+          targetDuration: project.targetDuration,
           aspectRatio: resolveEffectiveAspectRatio(project.aspectRatio, project.format),
           resolution: project.resolution ?? "1080p",
           dynamicRange: project.dynamicRange ?? "standard",
@@ -890,6 +892,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     project.format,
     project.name,
     project.resolution,
+    project.targetDuration,
     project.voiceoverAudioUrl,
     projectChapters.length,
     shots,
@@ -977,9 +980,10 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
           videoUrl: s.videoUrl!,
           subtitle: s.subtitle,
           voiceAudioUrl: s.voiceAudioUrl,
+          duration: s.duration,
         }));
       if (chShots.length === 0) {
-        setError("Энэ бүлэгт угсрах бэлэн видео хараахан алга.");
+        setError("Энэ бүлэгт нэгтгэх бэлэн видео хараахан алга.");
         return;
       }
       const ms = masterSettingsByProject[project.id] ?? DEFAULT_MASTER_SETTINGS;
@@ -996,6 +1000,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             // Stage A keeps chapter previews BGM-free so Stage B (stitchMaster) mixes
             // continuous ducked BGM once across the entire stitched master without doubling.
             targetLufs: ms.targetLufs,
+            targetDuration: ch.targetDuration,
             aspectRatio: resolveEffectiveAspectRatio(project.aspectRatio, project.format),
             resolution: project.resolution ?? "1080p",
             dynamicRange: project.dynamicRange ?? "standard",
@@ -1284,7 +1289,8 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
               description: se.description?.trim() || "",
               voiceActorId: se.voiceActorId,
               projectId: project.id,
-              locked: false,
+              projectName: project.name,
+              locked: true,
             });
             attachedIds.push(savedEl.id);
             if (!defaultVoiceActorId && se.voiceActorId) {
@@ -1328,6 +1334,15 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             targetDuration: targetDur,
             styleNote: activeStyleNote || undefined,
             lockedStyle: project.lockedStyle,
+            elements: elements
+              .filter((e) => !e.projectId || e.projectId === project.id)
+              .map((e) => ({
+                kind: e.kind,
+                name: e.name,
+                handle: e.handle,
+                description: e.description,
+                voiceActorId: e.voiceActorId,
+              })),
             locale,
           }),
         });
@@ -1339,7 +1354,45 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             subtitle?: string;
             modelId?: string;
           }>;
+          suggestedElements?: Array<{
+            kind?: ElementKind;
+            name?: string;
+            handle?: string;
+            description?: string;
+            voiceActorId?: string;
+          }>;
         } | null;
+
+        // Persist recurring @Elements (cast, wardrobe, objects, setting) for short videos too
+        // so keyframes and videos share one locked world instead of drifting scene-to-scene.
+        if (res.ok && Array.isArray(data?.suggestedElements) && data.suggestedElements.length > 0) {
+          const attachedIds = new Set<string>(currentWorldLock.elementIds);
+          let defaultVoiceActorId = currentWorldLock.defaultVoiceActorId;
+          for (const se of data.suggestedElements) {
+            if (!se.name?.trim()) continue;
+            const savedEl = upsertElementByHandle({
+              kind: se.kind ?? "character",
+              name: se.name.trim(),
+              handle: se.handle?.trim() || se.name.trim(),
+              description: se.description?.trim() || "",
+              voiceActorId: se.voiceActorId,
+              projectId: project.id,
+              projectName: project.name,
+              locked: true,
+            });
+            attachedIds.add(savedEl.id);
+            if (!defaultVoiceActorId && se.voiceActorId) {
+              defaultVoiceActorId = se.voiceActorId;
+            }
+          }
+          setWorldLock(project.id, {
+            ...currentWorldLock,
+            locked: true,
+            elementIds: Array.from(attachedIds),
+            ...(activeStyleNote ? { styleNote: activeStyleNote } : {}),
+            ...(defaultVoiceActorId ? { defaultVoiceActorId } : {}),
+          });
+        }
 
         const mapped: StoryboardShot[] =
           res.ok && Array.isArray(data?.shots) && data.shots.length > 0

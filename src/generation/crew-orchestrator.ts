@@ -53,8 +53,10 @@ export type CrewDeps = {
   synthesizeTts: (
     payload: {
       text: string;
-      voiceId: string;
+      voiceActorId: string;
       actingStateId: string;
+      provider?: "openrouter" | "elevenlabs";
+      model?: string;
       projectId: string;
       shotId: string;
     },
@@ -334,7 +336,12 @@ export async function runBatchVoiceCrew(params: {
   projectId: string;
   shots: readonly StoryboardShot[];
   videoModelId: string;
+  /** Optional hard total-duration ceiling (e.g. user-selected 15s) that voice fitting must NEVER exceed. */
+  targetDuration?: number;
   defaultVoiceActorId?: string;
+  /** User-selected TTS provider and model (never silently changed by subagents). */
+  ttsProvider?: "openrouter" | "elevenlabs";
+  ttsModel?: string;
   updateShot: (projectId: string, shotId: string, patch: Partial<StoryboardShot>) => void;
   onProgress?: (p: CrewProgress) => void;
   signal?: AbortSignal;
@@ -361,6 +368,17 @@ export async function runBatchVoiceCrew(params: {
     return progress;
   }
 
+  // Track live per-shot durations so concurrent voice synthesis never silently blows past targetDuration
+  const liveDurations = new Map<string, number>();
+  for (const s of params.shots) {
+    liveDurations.set(s.id, Math.max(3, Math.round(s.duration || 5)));
+  }
+  const hasHardBudget =
+    typeof params.targetDuration === "number" &&
+    Number.isFinite(params.targetDuration) &&
+    params.targetDuration >= 4;
+  const hardBudget = hasHardBudget ? Math.round(params.targetDuration!) : Infinity;
+
   await runWithConcurrency(pending, params.concurrency ?? 3, params.signal, async (shot) => {
     if (params.signal?.aborted) return;
     progress.currentLabel = shot.title;
@@ -372,8 +390,10 @@ export async function runBatchVoiceCrew(params: {
       const res = await deps.synthesizeTts(
         {
           text: shot.subtitle.trim(),
-          voiceId,
+          voiceActorId: voiceId,
           actingStateId,
+          ...(params.ttsProvider ? { provider: params.ttsProvider } : {}),
+          ...(params.ttsModel ? { model: params.ttsModel } : {}),
           projectId: params.projectId,
           shotId: shot.id,
         },
@@ -388,11 +408,37 @@ export async function runBatchVoiceCrew(params: {
 
       if (typeof res.durationSec === "number" && res.durationSec > 0) {
         const fitted = pickFittedShotDuration(res.durationSec, params.videoModelId);
-        patch.duration = fitted.duration;
-        if (fitted.clipped) {
-          progress.warnings.push(
-            `${shot.title}: яриа ${res.durationSec.toFixed(1)}с (сонгосон видео загвар дээд тал нь ${fitted.maxModelSec}с — Seedance 2.5 эсвэл Wan 3.0 сонговол бүтэн багтана).`,
-          );
+        const curDur = liveDurations.get(shot.id) ?? Math.max(3, Math.round(shot.duration || 5));
+
+        if (hasHardBudget) {
+          let otherTotal = 0;
+          for (const [sid, d] of liveDurations) {
+            if (sid !== shot.id) otherTotal += d;
+          }
+          const maxAllowed = Math.max(3, hardBudget - otherTotal);
+          const nextDur = Math.min(fitted.duration, maxAllowed);
+          patch.duration = nextDur;
+          liveDurations.set(shot.id, nextDur);
+          if (fitted.duration > maxAllowed) {
+            progress.warnings.push(
+              `${shot.title}: яриа ${res.durationSec.toFixed(1)}с боловч таны сонгосон ${hardBudget}с нийт уртыг хэтрүүлэхгүйн тулд ${nextDur}с болгож хязгаарлалаа.`,
+            );
+          } else if (fitted.clipped) {
+            progress.warnings.push(
+              `${shot.title}: яриа ${res.durationSec.toFixed(1)}с (сонгосон видео загвар дээд тал нь ${fitted.maxModelSec}с).`,
+            );
+          }
+        } else {
+          patch.duration = fitted.duration;
+          liveDurations.set(shot.id, fitted.duration);
+          if (fitted.clipped) {
+            progress.warnings.push(
+              `${shot.title}: яриа ${res.durationSec.toFixed(1)}с (сонгосон видео загвар дээд тал нь ${fitted.maxModelSec}с — Seedance 2.5 эсвэл Wan 3.0 сонговол бүтэн багтана).`,
+            );
+          }
+        }
+        if (patch.duration === undefined) {
+          patch.duration = curDur;
         }
       } else {
         progress.warnings.push(
@@ -584,7 +630,19 @@ export async function runBatchKeyframesCrew(params: {
     .flatMap((el) => [el.imageUrl, ...(el.referenceImages ?? [])])
     .filter((u): u is string => Boolean(u));
 
-  await runWithConcurrency(pending, params.concurrency ?? 2, params.signal, async (shot) => {
+  // Visual continuity anchors: Shot 1 establishes the cast, wardrobe, objects, and world;
+  // every subsequent shot receives the anchor frame + immediately preceding frame as references
+  // so characters, faces, hats, garments, animals, and backgrounds NEVER drift scene-to-scene.
+  let anchorFrameUrl: string | undefined =
+    params.shots.find((s) => Boolean(s.keyframeUrl))?.keyframeUrl ||
+    params.prevChapterLastFrameUrl ||
+    undefined;
+  let prevShotFrameUrl: string | undefined = anchorFrameUrl;
+
+  // Run sequentially (concurrency = 1) when chaining multi-shot visual continuity
+  const effectiveConcurrency = params.concurrency ?? 1;
+
+  await runWithConcurrency(pending, effectiveConcurrency, params.signal, async (shot) => {
     if (params.signal?.aborted) return;
     progress.currentLabel = shot.title;
     params.onProgress?.({ ...progress });
@@ -601,27 +659,42 @@ export async function runBatchKeyframesCrew(params: {
         },
       );
 
-      const refUrls = [...referencedImages];
-      if (
-        shot.id === firstShotId &&
-        params.chapter.continuityFromPrev &&
-        params.prevChapterLastFrameUrl &&
-        !refUrls.includes(params.prevChapterLastFrameUrl)
-      ) {
-        refUrls.unshift(params.prevChapterLastFrameUrl);
+      const refUrls: string[] = [];
+      const pushUniqueRef = (url?: string) => {
+        if (url && !refUrls.includes(url)) refUrls.push(url);
+      };
+
+      // 1. Explicit @Element reference sheets first
+      for (const u of referencedImages) pushUniqueRef(u);
+
+      // 2. Cross-chapter continuity frame for Shot 1
+      if (shot.id === firstShotId && params.chapter.continuityFromPrev && params.prevChapterLastFrameUrl) {
+        pushUniqueRef(params.prevChapterLastFrameUrl);
       }
+
+      // 3. Locked world fallback references
       if (refUrls.length === 0 && lockedFallbackRefs.length > 0) {
-        refUrls.push(...lockedFallbackRefs.slice(0, 2));
+        for (const u of lockedFallbackRefs.slice(0, 2)) pushUniqueRef(u);
       }
+
+      // 4. Cross-shot anchor & previous-shot visual continuity chaining
+      const chainedRefsAttached = Boolean(anchorFrameUrl || prevShotFrameUrl);
+      if (anchorFrameUrl) pushUniqueRef(anchorFrameUrl);
+      if (prevShotFrameUrl) pushUniqueRef(prevShotFrameUrl);
+
+      const continuityClause =
+        chainedRefsAttached && shot.id !== firstShotId
+          ? "STRICT VISUAL CONTINUITY WITH REFERENCE IMAGE(S): Preserve the exact same character faces, hairstyles, headwear/hats, clothing garments, colors, animals/objects, and world lighting from the reference frame(s). Only change camera angle, framing, pose, and action for this scene."
+          : "";
+
+      const basePrompt = compiledPrompt || shot.prompt || shot.title;
+      const fullPrompt = continuityClause ? `${basePrompt} ${continuityClause}` : basePrompt;
 
       const refs = toReferenceMedia(refUrls, params.imageModelId);
       const plane: GenerationPlane = {
         model: params.imageModelId,
         prompt: {
-          text: appendDynamicRange(
-            compiledPrompt || shot.prompt || shot.title,
-            params.dynamicRange,
-          ),
+          text: appendDynamicRange(fullPrompt, params.dynamicRange),
         },
         media: refs.length > 0 ? { reference: refs } : {},
         settings: buildModelSettings(params.imageModelId, params.aspectRatio, {
@@ -643,9 +716,15 @@ export async function runBatchKeyframesCrew(params: {
         );
       }
 
+      const generatedUrl = status.images[0].url;
+      if (!anchorFrameUrl) {
+        anchorFrameUrl = generatedUrl;
+      }
+      prevShotFrameUrl = generatedUrl;
+
       // Stage 2 Core Images always arrive unapproved so the user inspects before Stage 3 Video
       params.updateShot(params.projectId, shot.id, {
-        keyframeUrl: status.images[0].url,
+        keyframeUrl: generatedUrl,
         keyframeApproved: false,
       });
       progress.completed += 1;
@@ -791,10 +870,15 @@ export async function runBatchVideosCrew(params: {
         );
       }
 
+      // Preserve the shot's budgeted duration when the video model's discrete step was longer
+      // (e.g. Veo 3.1 Lite generates 6s for a 5s budgeted shot — FFmpeg trims cleanly to 5s).
+      const preservedDuration =
+        shot.duration > 0 && duration > shot.duration ? shot.duration : duration;
+
       params.updateShot(params.projectId, shot.id, {
         videoUrl: status.video.url,
         modelId: params.videoModelId,
-        duration,
+        duration: preservedDuration,
       });
       progress.completed += 1;
     } catch (err) {

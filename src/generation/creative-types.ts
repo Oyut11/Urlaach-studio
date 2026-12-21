@@ -107,3 +107,55 @@ const DURATION_TOKEN_RE =
 export function commentMentionsDuration(comment: string): boolean {
   return DURATION_TOKEN_RE.test(comment);
 }
+
+/**
+ * Deterministically scales/clamps shot durations so their sum NEVER exceeds `targetDurationSec`.
+ * Preserves relative pacing across shots while honoring `minShotSec` (default 3s).
+ * If even `shots.length * minShotSec > targetDurationSec`, trims tail shots so the total
+ * strictly fits within the user's chosen duration budget.
+ */
+export function fitShotDurationsToBudget<T extends { duration: number }>(
+  shots: readonly T[],
+  targetDurationSec: number,
+  opts?: { minShotSec?: number; maxShotSec?: number },
+): T[] {
+  if (shots.length === 0) return [];
+  const budget = Math.max(3, Math.round(targetDurationSec));
+  const minShot = Math.max(2, Math.min(budget, Math.round(opts?.minShotSec ?? 3)));
+  const maxShot = Math.max(minShot, Math.round(opts?.maxShotSec ?? 30));
+
+  // Trim excess shots only if even the minimum shot duration cannot fit in budget
+  const maxFitCount = Math.max(1, Math.floor(budget / minShot));
+  const kept = shots.slice(0, maxFitCount).map((s) => ({
+    ...s,
+    duration: Math.max(minShot, Math.min(maxShot, Math.round(s.duration || minShot))),
+  }));
+
+  let total = kept.reduce((acc, s) => acc + s.duration, 0);
+  if (total <= budget) {
+    return kept;
+  }
+
+  // Proportionally scale down first, then greedily trim longest shots by 1s until total === budget
+  const ratio = budget / total;
+  for (const s of kept) {
+    s.duration = Math.max(minShot, Math.floor(s.duration * ratio));
+  }
+  total = kept.reduce((acc, s) => acc + s.duration, 0);
+
+  while (total > budget) {
+    let bestIdx = -1;
+    let bestDur = minShot;
+    for (let i = 0; i < kept.length; i++) {
+      if (kept[i]!.duration > bestDur) {
+        bestDur = kept[i]!.duration;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx < 0) break;
+    kept[bestIdx]!.duration -= 1;
+    total -= 1;
+  }
+
+  return kept;
+}

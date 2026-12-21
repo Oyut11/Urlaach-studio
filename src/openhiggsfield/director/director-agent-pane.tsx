@@ -80,12 +80,19 @@ export function DirectorAgentPane(props: {
   onStopCrew: () => void;
   imageModelLabel: string;
   videoModelLabel: string;
+  ttsModelLabel: string;
   imageConfirmed: boolean;
   videoConfirmed: boolean;
+  ttsConfirmed: boolean;
+  ttsDisabledByUser: boolean;
+  hasBgm: boolean;
+  onUploadBgm: (file: File) => void;
+  onClearBgm: () => void;
   permissionGate: PermissionGate | null;
   activeProposal: ModelProposal | null;
   onOpenPermission: (gate: PermissionGate | null) => void;
   onConfirmPermission: (opt: ModelProposalOption) => void;
+  onSkipTts: () => void;
   visibleShots: readonly StoryboardShot[];
   missingElementCount: number;
   stats: {
@@ -149,12 +156,19 @@ export function DirectorAgentPane(props: {
     onStopCrew,
     imageModelLabel,
     videoModelLabel,
+    ttsModelLabel,
     imageConfirmed,
     videoConfirmed,
+    ttsConfirmed,
+    ttsDisabledByUser,
+    hasBgm,
+    onUploadBgm,
+    onClearBgm,
     permissionGate,
     activeProposal,
     onOpenPermission,
     onConfirmPermission,
+    onSkipTts,
     visibleShots,
     missingElementCount,
     stats,
@@ -440,6 +454,50 @@ export function DirectorAgentPane(props: {
           </button>
         </div>
 
+        <div className="ds-model-row">
+          <button
+            type="button"
+            className="ds-model-chip"
+            data-confirmed={ttsConfirmed}
+            disabled={isBusy}
+            onClick={() => onOpenPermission({ kind: "tts" })}
+          >
+            <span>{mn ? "Дуу хоолой:" : "TTS:"}</span>
+            <strong>{ttsModelLabel}</strong>
+            {ttsConfirmed && !ttsDisabledByUser && <CheckIcon size={10} />}
+          </button>
+          <label
+            className="ds-model-chip"
+            data-confirmed={hasBgm}
+            style={{ cursor: isBusy ? "not-allowed" : "pointer" }}
+            onClick={(e) => {
+              if (isBusy) {
+                e.preventDefault();
+                return;
+              }
+              if (hasBgm) {
+                e.preventDefault();
+                onClearBgm();
+              }
+            }}
+          >
+            <input
+              type="file"
+              accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac"
+              style={{ display: "none" }}
+              disabled={isBusy}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) onUploadBgm(f);
+                e.target.value = "";
+              }}
+            />
+            <span>{mn ? "Хөгжим:" : "BGM:"}</span>
+            <strong>{hasBgm ? (mn ? "Нэмсэн" : "Added") : mn ? "Оруулах" : "Upload"}</strong>
+            {hasBgm && <CheckIcon size={10} />}
+          </label>
+        </div>
+
         <DirectorRenderOptionsButton
           mn={mn}
           resolution={resolution}
@@ -584,13 +642,17 @@ export function DirectorAgentPane(props: {
           <div className="ds-perm-box">
             <div className="ds-perm-head">
               <strong>
-                {permissionGate.kind === "image"
+                {permissionGate.kind === "tts"
                   ? mn
-                    ? "Зургийн загвар зөвшөөрөх"
-                    : "Approve Image Model"
-                  : mn
-                    ? "Видео загвар зөвшөөрөх"
-                    : "Approve Video Model"}
+                    ? "Дуу хоолойн загвар (TTS) зөвшөөрөх"
+                    : "Approve TTS AI Model"
+                  : permissionGate.kind === "image"
+                    ? mn
+                      ? "Зургийн загвар зөвшөөрөх"
+                      : "Approve Image Model"
+                    : mn
+                      ? "Видео загвар зөвшөөрөх"
+                      : "Approve Video Model"}
               </strong>
               <button
                 type="button"
@@ -605,18 +667,27 @@ export function DirectorAgentPane(props: {
             </p>
             <div className="ds-perm-list">
               {activeProposal.options.map((opt) => {
-                const est = estimateChapterBatchCostUsd({
-                  kind:
-                    permissionGate.pendingRun?.type === "elements"
-                      ? "elements"
-                      : permissionGate.kind === "image"
-                        ? "keyframes"
-                        : "videos",
-                  modelId: opt.modelId,
-                  shots: visibleShots,
-                  missingElementCount,
-                  resolution,
-                });
+                const isTts = permissionGate.kind === "tts";
+                const pendingVoiceCount = isTts
+                  ? visibleShots.filter((s) => s.subtitle.trim().length > 0 && !s.voiceAudioUrl).length
+                  : 0;
+                const est = isTts
+                  ? {
+                      count: pendingVoiceCount,
+                      totalUsd: Math.round(opt.estCostUsd * pendingVoiceCount * 1000) / 1000,
+                    }
+                  : estimateChapterBatchCostUsd({
+                      kind:
+                        permissionGate.pendingRun?.type === "elements"
+                          ? "elements"
+                          : permissionGate.kind === "image"
+                            ? "keyframes"
+                            : "videos",
+                      modelId: opt.modelId,
+                      shots: visibleShots,
+                      missingElementCount,
+                      resolution,
+                    });
                 return (
                   <button
                     key={opt.modelId}
@@ -644,6 +715,25 @@ export function DirectorAgentPane(props: {
                   </button>
                 );
               })}
+              {permissionGate.kind === "tts" && (
+                <button
+                  type="button"
+                  className="ds-perm-opt"
+                  onClick={onSkipTts}
+                >
+                  <div className="ds-perm-opt-top">
+                    <strong>
+                      {mn ? "Дуу хоолой үүсгэхгүй (Алгасах)" : "Skip TTS (No AI Voiceover)"}
+                    </strong>
+                    <span>$0.00</span>
+                  </div>
+                  <span className="ds-perm-opt-desc">
+                    {mn
+                      ? "Ярианы дуу оруулалтгүйгээр эсвэл өөрийн дуу хоолойгоор үргэлжлүүлэх бол үүнийг сонгоно уу."
+                      : "Continue without synthesizing AI speech — ideal for visual-only videos or your own narration."}
+                  </span>
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -677,6 +767,32 @@ export function DirectorAgentPane(props: {
                 {msg.planProposal.scriptOutline && (
                   <p className="ds-plan-detail">
                     <strong>{mn ? "Зохиол:" : "Script:"}</strong> {msg.planProposal.scriptOutline}
+                  </p>
+                )}
+                {msg.planProposal.audioPlan && (
+                  <p className="ds-plan-detail">
+                    <strong>{mn ? "Дуу & Хөгжим:" : "Audio & BGM:"}</strong>{" "}
+                    {msg.planProposal.audioPlan.needsTts
+                      ? mn
+                        ? `Яриа: ${msg.planProposal.audioPlan.recommendedTtsModel || "Зөвшөөрөл авна"}`
+                        : `TTS: ${msg.planProposal.audioPlan.recommendedTtsModel || "Awaiting choice"}`
+                      : mn
+                        ? "Яриа: Шаардлагагүй"
+                        : "TTS: None"}
+                    {" · "}
+                    {msg.planProposal.audioPlan.needsBgm
+                      ? mn
+                        ? `Хөгжим: ${
+                            msg.planProposal.audioPlan.bgmPreference === "upload"
+                              ? "Хэрэглэгч оруулна"
+                              : msg.planProposal.audioPlan.bgmPreference === "generate"
+                                ? "Төлөвлөнө"
+                                : "Тодруулна"
+                          }${msg.planProposal.audioPlan.bgmMood ? ` (${msg.planProposal.audioPlan.bgmMood})` : ""}`
+                        : `BGM: ${msg.planProposal.audioPlan.bgmPreference || "undecided"}${msg.planProposal.audioPlan.bgmMood ? ` (${msg.planProposal.audioPlan.bgmMood})` : ""}`
+                      : mn
+                        ? "Хөгжим: Хөгжимгүй"
+                        : "BGM: None"}
                   </p>
                 )}
                 <button
