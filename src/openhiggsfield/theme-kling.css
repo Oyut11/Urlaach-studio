@@ -6636,10 +6636,12 @@
 }
 
 /* Portal wrapper ensures popover is NEVER clipped by sidebar overflow:hidden */
+.ohf.ds-opt-portal-root,
 .ds-opt-portal-root {
   position: fixed;
   inset: 0;
   z-index: 9999;
+  background: transparent;
   pointer-events: none;
 }
 

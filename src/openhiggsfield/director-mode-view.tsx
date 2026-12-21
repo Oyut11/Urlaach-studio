@@ -628,7 +628,7 @@ export function DirectorModeView({
                 clipDuration={project.clipDuration ?? 5}
                 aspectRatio={project.aspectRatio || "16:9"}
                 direction="down"
-                align="right"
+                align="left"
                 onChangeResolution={(res: ProjectResolution) =>
                   updateActiveProject({ resolution: res })
                 }
