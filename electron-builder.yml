@@ -53,8 +53,8 @@ extraResources:
 # GH_TOKEN is provided in CI.
 publish:
   provider: github
-  owner: urlaach
-  repo: urlaach-studio
+  owner: Oyut11
+  repo: Urlaach-studio
   releaseType: release
 
 # Per-platform targets (all unsigned in this phase):
