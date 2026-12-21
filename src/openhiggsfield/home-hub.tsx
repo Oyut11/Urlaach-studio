@@ -3,6 +3,10 @@
 import { useMemo, useRef, useState } from "react";
 
 import { MODELS, getModel, parseSettings } from "@/generation/catalog";
+import {
+  buildDurationSwitchPatch,
+  getVideoDurationChoices,
+} from "@/generation/catalog/openrouter-models";
 import { ACCEPT_UPLOAD_ATTR } from "@/generation/file-safety";
 import { estimateGenerationCostUsd, formatUsd } from "@/generation/pricing";
 import { useActive } from "@/generation/stores/active";
@@ -192,7 +196,7 @@ const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
   {
     id: "short-ugc",
     category: "short_video",
-    titleMn: "Гар утасны мэт амьд бичлэг (UGC)",
+    titleMn: "Гар утасны мэт амьд бичлэг",
     titleEn: "Authentic Handheld UGC Clip",
     descMn: "Энгийн, дотно өнгө аястай богино танилцуулга.",
     descEn: "Natural creator-style handheld short video.",
@@ -298,7 +302,7 @@ const CATEGORY_CARDS: readonly CategoryWorkflowCard[] = [
   {
     id: "exp-voice",
     category: "explainer",
-    titleMn: "Тайлбар унших AI хоолой",
+    titleMn: "Тайлбар унших дуу хоолой",
     titleEn: "Explainer Narration Voice",
     descMn: "Тайван, тод дуудлагатай хөтлөгчийн хоолой бэлдэнэ.",
     descEn: "Generate calm, articulate Mongolian narrator voiceover.",
@@ -1030,20 +1034,36 @@ export function HomeHub({
                             <div className="kl-set-group">
                               <span className="kl-set-lbl">{t.brief.targetDuration}</span>
                               <div className="kl-set-chips">
-                                {[durField.min, Math.round((durField.min + durField.max) / 2), durField.max]
-                                  .filter((v, idx, a) => a.indexOf(v) === idx)
-                                  .map((sec) => (
-                                    <button
-                                      key={sec}
-                                      type="button"
-                                      className="kl-chip"
-                                      data-active={resolvedSettings.duration === sec}
-                                      onClick={() => setSetting(modelId, { duration: sec })}
-                                    >
-                                      {sec}
-                                      {mn ? "с" : "s"}
-                                    </button>
-                                  ))}
+                                {getVideoDurationChoices(modelId).map((choice) => (
+                                  <button
+                                    key={choice.seconds}
+                                    type="button"
+                                    className="kl-chip"
+                                    data-active={
+                                      choice.supported && resolvedSettings.duration === choice.seconds
+                                    }
+                                    title={
+                                      choice.switchToModel
+                                        ? `${choice.seconds}${mn ? "с" : "s"} → ${choice.switchToModel.label}`
+                                        : undefined
+                                    }
+                                    onClick={() => {
+                                      if (choice.supported) {
+                                        setSetting(modelId, { duration: choice.seconds });
+                                      } else if (choice.switchToModel) {
+                                        const tid = choice.switchToModel.id;
+                                        setModel(tid);
+                                        setSetting(
+                                          tid,
+                                          buildDurationSwitchPatch(tid, choice.seconds, resolvedSettings),
+                                        );
+                                      }
+                                    }}
+                                  >
+                                    {choice.seconds}
+                                    {mn ? "с" : "s"}
+                                  </button>
+                                ))}
                               </div>
                             </div>
                           )}

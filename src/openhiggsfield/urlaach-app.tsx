@@ -19,6 +19,10 @@ import {
   type ProjectChapter,
 } from "@/generation/stores/chapters";
 import { compileCinemaPrompt, resolveScopedElements, useCinema } from "@/generation/stores/cinema";
+import {
+  formatMemoryForDirector,
+  useAgentHandoff,
+} from "@/generation/stores/handoff";
 import { useElements, type ElementKind } from "@/generation/stores/elements";
 import { useActiveProject, useProjects, type ContentFormat } from "@/generation/stores/projects";
 import { useImagePrompt, useVideoPrompt } from "@/generation/stores/prompt";
@@ -35,8 +39,10 @@ import { useLocale, useT } from "@/i18n";
 
 import { GRAIN_URI, artFor } from "./artwork";
 import { CanvasView } from "./canvas-view";
+import { ChatModeView } from "./chat-mode-view";
 import { CinemaComposer } from "./cinema-composer";
 import { CopilotDrawer } from "./copilot-drawer";
+import { DirectorModeView } from "./director-mode-view";
 import { durationBadge, metaOf, ratioToCss } from "./data";
 import { fileNameFor, saveFile } from "./download";
 import { Gallery } from "./gallery";
@@ -44,7 +50,6 @@ import { HomeHub } from "./home-hub";
 import {
   BrandKitView,
   CharactersHubView,
-  ChatSplitView,
   MediaStudioView,
   VoiceStudioView,
 } from "./tool-studios";
@@ -62,7 +67,6 @@ import type { ActiveRun } from "./openhiggsfield-app";
 import { Sidebar } from "./sidebar";
 import { StudioTour } from "./studio-tour";
 import {
-  DirectorView,
   ElementsView,
   ProjectBriefView,
   SettingsView,
@@ -962,11 +966,17 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
         const prevShots = prevCh ? shots.filter((s) => s.chapterId === prevCh.id) : [];
         const prevLastPrompt = prevShots[prevShots.length - 1]?.prompt;
 
+        const agentModelId = useWorkspace.getState().agentModelId;
+        const conversationMemory = formatMemoryForDirector(
+          useAgentHandoff.getState().directorMemory,
+        );
         const res = await fetch("/api/director", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             mode: "chapter_shots",
+            agentModelId,
+            conversationMemory: conversationMemory || undefined,
             projectName: project.name,
             format: project.format,
             aspectRatio: project.aspectRatio,
@@ -1062,12 +1072,20 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     async (
       promptText: string,
       fmt?: ContentFormat,
-      options?: { targetDuration?: number; uploadedScript?: string },
+      options?: {
+        targetDuration?: number;
+        uploadedScript?: string;
+        conversationMemory?: string;
+      },
     ) => {
       const clean = promptText.trim();
       if (!clean) return;
       const targetDur = options?.targetDuration ?? project.targetDuration;
       const scriptText = options?.uploadedScript?.trim() || clean;
+      const conversationMemory =
+        options?.conversationMemory ||
+        formatMemoryForDirector(useAgentHandoff.getState().directorMemory) ||
+        undefined;
       setDirecting(true);
       setError(null);
       updateActiveProject({
@@ -1079,12 +1097,15 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
 
       try {
         // Long-video Chapter Mode automatically activates at >= 120s (2+ minutes)
+        const agentModelId = useWorkspace.getState().agentModelId;
         if (targetDur >= 120) {
           const res = await fetch("/api/director", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               mode: "outline",
+              agentModelId,
+              conversationMemory,
               projectName: project.name,
               concept: clean,
               script: scriptText,
@@ -1170,6 +1191,8 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             mode: "shots",
+            agentModelId,
+            conversationMemory,
             projectName: project.name,
             concept: clean,
             script: scriptText,
@@ -1335,7 +1358,8 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                   section === "video" ||
                   section === "image" ||
                   section === "audio" ||
-                  section === "chat"
+                  section === "chat" ||
+                  section === "director"
                     ? "cm-main-canvas"
                     : "us-canvas"
                 }
@@ -1413,7 +1437,13 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                   />
                 )}
                 {section === "audio" && <VoiceStudioView />}
-                {section === "chat" && <ChatSplitView rightGallery={galleryElement} />}
+                {section === "chat" && (
+                  <ChatModeView
+                    hasAssets={visible.length > 0 || runs.length > 0}
+                    rightGallery={galleryElement}
+                    onScanStatus={handleScanStatus}
+                  />
+                )}
                 {section === "characters" && <CharactersHubView />}
                 {section === "brand" && <BrandKitView />}
                 {section === "canvas" && (
@@ -1441,7 +1471,13 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                     assembling={publishing || stitchingMaster}
                   />
                 )}
-                {section === "director" && <DirectorView />}
+                {section === "director" && (
+                  <DirectorModeView
+                    directing={directing}
+                    onStartDirector={startDirectorFromHome}
+                    onScanStatus={handleScanStatus}
+                  />
+                )}
                 {section === "settings" && (
                   <SettingsView keyConfigured={keyConfigured} onOpenKeys={() => setKeysOpen(true)} />
                 )}
