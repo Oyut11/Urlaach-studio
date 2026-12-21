@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 
 import { estimateGenerationCostUsd } from "./pricing";
 import { resolveSafeStoragePath } from "./storage";
@@ -11,16 +11,18 @@ import { resolveSafeStoragePath } from "./storage";
  * known approximately) as one JSONL event per day under
  * `.urlaach-storage/spend/events-YYYY-MM-DD.jsonl`.
  *
- * `URLAACH_DAILY_SPEND_CAP_USD` controls the ceiling:
- * - unset  -> default cap of $20.00/day
- * - `0`    -> guardrail disabled (ledger still records)
- * - `N`    -> custom daily cap in USD
+ * Precedence for the daily ceiling:
+ * 1. User-saved setting in `.urlaach-storage/spend/config.json` (editable in Settings)
+ * 2. `URLAACH_DAILY_SPEND_CAP_USD` env var (`0` disables, unset -> $20/day)
+ * 3. Default cap of $20.00/day
  */
 
 const DEFAULT_DAILY_CAP_USD = 20;
 const CAP_ENV = "URLAACH_DAILY_SPEND_CAP_USD";
 /** Float-tolerance for the cap comparison so exact-boundary totals aren't rejected. */
 const CAP_EPSILON_USD = 1e-9;
+
+export type SpendCapSource = "settings" | "env" | "default";
 
 export type SpendEvent = {
   ts: string;
@@ -34,9 +36,64 @@ export type SpendSummary = {
   day: string;
   totalUsd: number;
   capUsd: number | null;
+  capSource: SpendCapSource;
   eventCount: number;
   recent: SpendEvent[];
 };
+
+function configPath(): string {
+  return resolveSafeStoragePath(["spend", "config.json"]);
+}
+
+async function readSavedCapConfig(): Promise<{ found: true; capUsd: number | null } | { found: false }> {
+  try {
+    const raw = await readFile(configPath(), "utf8");
+    const parsed = JSON.parse(raw) as { capUsd?: unknown };
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { found: false };
+    }
+    if (parsed.capUsd === null) {
+      return { found: true, capUsd: null };
+    }
+    if (typeof parsed.capUsd === "number" && Number.isFinite(parsed.capUsd) && parsed.capUsd >= 0) {
+      return { found: true, capUsd: parsed.capUsd === 0 ? null : Number(parsed.capUsd.toFixed(2)) };
+    }
+    return { found: false };
+  } catch {
+    return { found: false };
+  }
+}
+
+export async function resolveDailySpendCap(): Promise<{ capUsd: number | null; source: SpendCapSource }> {
+  const saved = await readSavedCapConfig();
+  if (saved.found) return { capUsd: saved.capUsd, source: "settings" };
+  const raw = process.env[CAP_ENV]?.trim();
+  if (raw !== undefined && raw !== "") {
+    const n = Number(raw);
+    if (Number.isFinite(n) && n >= 0) {
+      return { capUsd: n === 0 ? null : n, source: "env" };
+    }
+  }
+  return { capUsd: DEFAULT_DAILY_CAP_USD, source: "default" };
+}
+
+export async function setDailySpendCapUsd(input: number | null): Promise<number | null> {
+  let normalized: number | null;
+  if (input === null || input === 0) {
+    normalized = null;
+  } else if (typeof input === "number" && Number.isFinite(input) && input > 0) {
+    normalized = Number(input.toFixed(2));
+  } else {
+    throw new Error("Daily spend cap must be 0, null, or a positive USD amount.");
+  }
+  const dir = resolveSafeStoragePath(["spend"]);
+  await mkdir(dir, { recursive: true });
+  const target = configPath();
+  const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
+  await writeFile(tmp, JSON.stringify({ capUsd: normalized }, null, 2) + "\n", "utf8");
+  await rename(tmp, target);
+  return normalized;
+}
 
 function dayKey(d = new Date()): string {
   const y = d.getFullYear();
@@ -82,12 +139,13 @@ async function readDayEvents(day: string): Promise<SpendEvent[]> {
 
 export async function getSpendSummary(): Promise<SpendSummary> {
   const day = dayKey();
-  const events = await readDayEvents(day);
+  const [events, cap] = await Promise.all([readDayEvents(day), resolveDailySpendCap()]);
   const totalUsd = events.reduce((sum, e) => sum + e.estUsd, 0);
   return {
     day,
     totalUsd: Number(totalUsd.toFixed(4)),
-    capUsd: dailySpendCapUsd(),
+    capUsd: cap.capUsd,
+    capSource: cap.source,
     eventCount: events.length,
     recent: events.slice(-20).reverse(),
   };
@@ -102,7 +160,7 @@ export class SpendCapError extends Error {
     super(
       `Daily spend cap reached: today's estimate is $${dayTotalUsd.toFixed(2)} ` +
         `and this generation adds ~$${estUsd.toFixed(2)} (cap $${capUsd.toFixed(2)}/day). ` +
-        `Raise URLAACH_DAILY_SPEND_CAP_USD or wait until tomorrow.`,
+        `Increase your daily limit in Settings or wait until tomorrow.`,
     );
     this.name = "SpendCapError";
     this.estUsd = estUsd;
@@ -117,7 +175,7 @@ export async function assertSpendAllowed(
   settings: Record<string, unknown>,
   batch = 1,
 ): Promise<number> {
-  const cap = dailySpendCapUsd();
+  const { capUsd: cap } = await resolveDailySpendCap();
   const estUsd = estimateGenerationCostUsd(modelId, settings, batch);
   if (cap === null) return estUsd;
   const day = dayKey();

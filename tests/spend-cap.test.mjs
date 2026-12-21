@@ -15,6 +15,8 @@ const {
   dailySpendCapUsd,
   getSpendSummary,
   recordSpend,
+  resolveDailySpendCap,
+  setDailySpendCapUsd,
   SpendCapError,
 } = await import("../src/generation/spend.ts");
 
@@ -89,4 +91,26 @@ test("assertSpendAllowed enforces the daily cap at the boundary", async () => {
   process.env[ENV_KEY] = "0";
   const uncapped = await assertSpendAllowed("seedream-5.5", {});
   assert.equal(uncapped, est);
+});
+
+test("setDailySpendCapUsd persists user cap and takes precedence over env", async () => {
+  process.env[ENV_KEY] = "50";
+  await setDailySpendCapUsd(12.5);
+  const resolved = await resolveDailySpendCap();
+  assert.equal(resolved.capUsd, 12.5);
+  assert.equal(resolved.source, "settings");
+
+  const summary = await getSpendSummary();
+  assert.equal(summary.capUsd, 12.5);
+  assert.equal(summary.capSource, "settings");
+
+  // 0 disables the limit (persisted as null).
+  await setDailySpendCapUsd(0);
+  const disabled = await resolveDailySpendCap();
+  assert.equal(disabled.capUsd, null);
+  assert.equal(disabled.source, "settings");
+
+  // Invalid values must be rejected.
+  await assert.rejects(setDailySpendCapUsd(-5));
+  await assert.rejects(setDailySpendCapUsd(Number.NaN));
 });
