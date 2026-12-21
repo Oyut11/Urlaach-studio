@@ -336,10 +336,11 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
   // Auto-persist full Studio State (incl. gallery history, folders & trash) to disk JSON (debounced)
   useEffect(() => {
     if (!diskHydrated || !historyLoaded) return;
-    const timer = setTimeout(() => {
+    const flushState = (keepalive: boolean) => {
       void fetch("/api/studio-state", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        keepalive,
         body: JSON.stringify({
           activeProjectId,
           projects: projectsList,
@@ -354,8 +355,17 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
           masterSettingsByProject,
         }),
       }).catch(() => {});
-    }, 900);
-    return () => clearTimeout(timer);
+    };
+    const timer = setTimeout(() => flushState(false), 900);
+    const onPageHide = () => {
+      clearTimeout(timer);
+      flushState(true);
+    };
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("pagehide", onPageHide);
+    };
   }, [
     diskHydrated,
     historyLoaded,
@@ -833,6 +843,17 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
 
   const pickedSet = useMemo(() => new Set(selected), [selected]);
   const busy = runs.length > 0 || history.some((r) => r.status === "running");
+
+  // Guard against accidental tab/window close while renders, directing, or FFmpeg assembly are active.
+  useEffect(() => {
+    if (!busy && !publishing && !stitchingMaster && !directing) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [busy, publishing, stitchingMaster, directing]);
 
   const viewerItem = viewerId
     ? (history.find((r) => r.id === viewerId && r.status !== "running") ?? null)

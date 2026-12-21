@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { formatProviderError } from "@/generation/error-messages";
 import {
   DEFAULT_MASTER_SETTINGS,
   DEFAULT_WORLD_LOCK,
@@ -158,6 +159,16 @@ export function DirectorStudioCanvas(props: {
   const [commentText, setCommentText] = useState("");
   const [revisingShot, setRevisingShot] = useState(false);
   const [consulting, setConsulting] = useState(false);
+  const coworkAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    return () => {
+      coworkAbortRef.current?.abort();
+    };
+  }, []);
+  const stopCowork = useCallback(() => {
+    coworkAbortRef.current?.abort();
+    coworkAbortRef.current = null;
+  }, []);
   const [agentInput, setAgentInput] = useState("");
   const [attachedFile, setAttachedFile] = useState<{ name: string; text?: string; url?: string } | null>(null);
 
@@ -350,6 +361,8 @@ export function DirectorStudioCanvas(props: {
       setConsulting(true);
       pushFeed("user", clean);
 
+      const ctrl = new AbortController();
+      coworkAbortRef.current = ctrl;
       try {
         const sceneListSummary = orderedAllShots
           .slice(0, 20)
@@ -367,6 +380,7 @@ export function DirectorStudioCanvas(props: {
         const res = await fetch("/api/director", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: ctrl.signal,
           body: JSON.stringify({
             mode: "cowork",
             agentModelId,
@@ -409,11 +423,18 @@ export function DirectorStudioCanvas(props: {
           : data.replyEn || data.replyMn || "";
         pushFeed("agent", reply, undefined, data.planProposal ?? null);
       } catch (err) {
-        pushFeed(
-          "agent",
-          err instanceof Error ? err.message : mn ? "Холболтын алдаа гарлаа." : "Request failed.",
-        );
+        const aborted =
+          (err instanceof DOMException && err.name === "AbortError") ||
+          (err instanceof Error && err.name === "AbortError");
+        if (aborted) {
+          pushFeed("agent", mn ? "Найруулагчийн хариу зогслоо." : "Director reply cancelled.");
+        } else {
+          const rawMsg =
+            err instanceof Error ? err.message : mn ? "Холболтын алдаа гарлаа." : "Request failed.";
+          pushFeed("agent", formatProviderError(rawMsg, locale));
+        }
       } finally {
+        if (coworkAbortRef.current === ctrl) coworkAbortRef.current = null;
         setConsulting(false);
       }
     },
@@ -933,7 +954,10 @@ export function DirectorStudioCanvas(props: {
           crewStage={crew.crewStage}
           progress={crew.progress}
           onDismissProgress={() => crew.setProgress(null)}
-          onStopCrew={crew.stopCrew}
+          onStopCrew={() => {
+            if (consulting) stopCowork();
+            else crew.stopCrew();
+          }}
           imageModelLabel={crew.imageModelLabel}
           videoModelLabel={crew.videoModelLabel}
           imageConfirmed={crew.imageConfirmed}

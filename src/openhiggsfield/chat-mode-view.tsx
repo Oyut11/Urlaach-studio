@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 
 import type { AgentUsage } from "@/generation/agent-cache";
 import type { ModelProposal } from "@/generation/catalog/agent-models";
@@ -12,6 +12,7 @@ import {
 import { useActiveProject, useProjects } from "@/generation/stores/projects";
 import { useImagePrompt } from "@/generation/stores/prompt";
 import { useWorkspace, type AssetFilter } from "@/generation/stores/workspace";
+import { formatProviderError } from "@/generation/error-messages";
 import { uploadMedia, type UploadScanPhase } from "@/generation/upload";
 import { useLocale, useT } from "@/i18n";
 
@@ -219,6 +220,17 @@ export function ChatModeView({
   const [ideaIdx, setIdeaIdx] = useState(0);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const chatAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    return () => {
+      chatAbortRef.current?.abort();
+    };
+  }, []);
+
+  function stopSending() {
+    chatAbortRef.current?.abort();
+    chatAbortRef.current = null;
+  }
   const [listening, setListening] = useState(false);
   const [attachedName, setAttachedName] = useState<string | null>(null);
   const [attachedText, setAttachedText] = useState<string>("");
@@ -286,10 +298,13 @@ export function ChatModeView({
     setAttachedName(null);
     setAttachedText("");
     setSending(true);
+    const ctrl = new AbortController();
+    chatAbortRef.current = ctrl;
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: ctrl.signal,
         body: JSON.stringify({
           messages: nextMessages.map((m) => ({ role: m.role, content: m.content })),
           agentModelId,
@@ -309,7 +324,10 @@ export function ChatModeView({
       const reply =
         res.ok && data.reply
           ? data.reply
-          : data.error || (mn ? "Хариу өгч чадсангүй." : "Failed to respond");
+          : formatProviderError(
+              data.error || (mn ? "Хариу өгч чадсангүй." : "Failed to respond"),
+              locale,
+            );
       const assistantMsg: PersistedChatMsg = {
         role: "assistant",
         content: reply,
@@ -323,20 +341,29 @@ export function ChatModeView({
         ...s,
         messages: [...nextMessages, assistantMsg],
       }));
-    } catch {
+    } catch (caught) {
+      const aborted =
+        (caught instanceof DOMException && caught.name === "AbortError") ||
+        (caught instanceof Error && caught.name === "AbortError");
       updateChatSession(activeSession.id, (s) => ({
         ...s,
         messages: [
           ...nextMessages,
           {
             role: "assistant",
-            content: mn
-              ? "Холболтын алдаа гарлаа. Дахин оролдоно уу."
-              : "Connection error. Please try again.",
+            content: aborted
+              ? mn
+                ? "Хариу үүсгэх ажил зогслоо."
+                : "Response generation cancelled."
+              : formatProviderError(
+                  caught instanceof Error ? caught.message : "Failed to fetch",
+                  locale,
+                ),
           },
         ],
       }));
     } finally {
+      if (chatAbortRef.current === ctrl) chatAbortRef.current = null;
       setSending(false);
     }
   }
@@ -679,15 +706,27 @@ export function ChatModeView({
                   <Ic d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3" size={15} />
                 </button>
 
-                <button
-                  type="button"
-                  className="oa-send-circle"
-                  disabled={!input.trim() || sending}
-                  aria-label={t.chat.send}
-                  onClick={() => void sendMessage()}
-                >
-                  <Ic d="M12 19V5M5 12l7-7 7 7" size={16} />
-                </button>
+                {sending ? (
+                  <button
+                    type="button"
+                    className="oa-send-circle"
+                    aria-label={mn ? "Зогсоох" : "Stop"}
+                    title={mn ? "Зогсоох" : "Stop"}
+                    onClick={stopSending}
+                  >
+                    <Ic d="M7 7h10v10H7z" size={14} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="oa-send-circle"
+                    disabled={!input.trim()}
+                    aria-label={t.chat.send}
+                    onClick={() => void sendMessage()}
+                  >
+                    <Ic d="M12 19V5M5 12l7-7 7 7" size={16} />
+                  </button>
+                )}
               </div>
             </div>
           </div>
