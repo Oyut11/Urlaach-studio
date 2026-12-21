@@ -1,3 +1,9 @@
+# Hoisted (npm-style flat) node_modules: required so `next build` standalone
+# output contains real directories instead of pnpm symlinks. Symlinked
+# standalone bundles break inside Electron installers and on filesystems
+# that cannot traverse reparse points.
+nodeLinker: hoisted
+
 allowBuilds:
   electron: true
   sharp: true

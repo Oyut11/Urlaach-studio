@@ -56,18 +56,48 @@ jobs:
       - name: Build Next.js standalone bundle
         run: pnpm build
 
-      - name: Compile Electron main/preload
-        run: |
-          npx tsc -p electron/tsconfig.json
+      - name: Compile Electron main process
+        run: pnpm run desktop:compile
 
       - name: Package desktop app (unsigned)
-        run: npx electron-builder --publish never
+        run: pnpm exec electron-builder --publish never
         env:
           # Unsigned builds: no signing secrets required. electron-builder is
           # invoked with --publish never here; artifacts are collected and
           # uploaded to the GitHub Release in the release job below.
           CSC_IDENTITY_AUTO_DISCOVERY: false
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Smoke test Electron shell
+        # Launches the real app (compiled main + CJS preload + standalone
+        # server spawn) and requires it to stay alive for 60s. A crash during
+        # startup or server boot fails the job here instead of shipping a
+        # broken installer. Linux runners have no display, so xvfb is used.
+        shell: bash
+        run: |
+          # Some environments export ELECTRON_RUN_AS_NODE=1 globally, which
+          # would make Electron boot as plain Node and fail the smoke test.
+          unset ELECTRON_RUN_AS_NODE
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a pnpm exec electron . > smoke.log 2>&1 &
+          else
+            pnpm exec electron . > smoke.log 2>&1 &
+          fi
+          APP_PID=$!
+          sleep 60
+          if ! kill -0 "$APP_PID" 2>/dev/null; then
+            echo "Smoke test FAILED: app exited during startup"
+            cat smoke.log
+            exit 1
+          fi
+          echo "Smoke test PASSED: app stayed alive for 60s"
+          kill "$APP_PID" 2>/dev/null || true
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            taskkill //F //IM electron.exe >/dev/null 2>&1 || true
+          else
+            pkill -f "electron" >/dev/null 2>&1 || true
+            pkill -f "server\.js" >/dev/null 2>&1 || true
+          fi
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -80,7 +110,8 @@ jobs:
             release/*.AppImage
             release/*.deb
             release/latest*.yml
-          if-no-files-found: warn
+            release/*.blockmap
+          if-no-files-found: error
           retention-days: 14
 
   release:
@@ -101,7 +132,7 @@ jobs:
       - name: Prepare release directory
         run: |
           mkdir -p release
-          find artifacts -type f \( -name "*.exe" -o -name "*.dmg" -o -name "*.zip" -o -name "*.AppImage" -o -name "*.deb" -o -name "latest*.yml" \) -exec cp {} release/ \;
+          find artifacts -type f \( -name "*.exe" -o -name "*.dmg" -o -name "*.zip" -o -name "*.AppImage" -o -name "*.deb" -o -name "latest*.yml" -o -name "*.blockmap" \) -exec cp {} release/ \;
           ls -la release/
 
       - name: Create GitHub Release & Upload artifacts

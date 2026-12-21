@@ -1,10 +1,10 @@
-import { app, BrowserWindow, dialog, ipcMain, session, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell } from "electron";
+import { autoUpdater } from "electron-updater";
 import * as path from "node:path";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as crypto from "node:crypto";
 import { spawn, ChildProcess } from "node:child_process";
-import { autoUpdater } from "electron-updater";
 
 /**
  * Urlaach Studio - Electron Main Process (Phase 2 + Phase 3)
@@ -15,34 +15,17 @@ import { autoUpdater } from "electron-updater";
  * - Loopback isolation with per-launch security token
  * - OS keychain integration for encrypted credentials
  * - Auto-updater wired to GitHub Releases (unsigned builds)
+ *
+ * Module format: CommonJS. electron/package.json sets "type": "commonjs" so
+ * tsc emits require()-based output that both the Electron main process and
+ * the sandboxed CJS preload (electron/preload.cjs) can load.
  */
 
-// ---------------------------------------------------------------------------
-// Phase 3: Packaging & CI/CD configuration
-// ---------------------------------------------------------------------------
 const APP_NAME = "Urlaach Studio";
 const PORT_POLL_INTERVAL_MS = 200;
 const PORT_POLL_TIMEOUT_MS = 15000;
-
-// ---------------------------------------------------------------------------
-// Electron auto-updater: GitHub Releases provider (unsigned builds)
-// ---------------------------------------------------------------------------
-autoUpdater.autoDownload = false;
-autoUpdater.autoInstallOnAppQuit = false;
-
-// Allow the UI to query for updates and initiate download/install.
-ipcMain.handle("desktop:check-for-updates", async () => {
-  const checkResult = await autoUpdater.checkForUpdates();
-  return checkResult;
-});
-
-ipcMain.handle("desktop:download-update", async () => {
-  return autoUpdater.downloadUpdate();
-});
-
-ipcMain.handle("desktop:quit-and-install", async () => {
-  autoUpdater.quitAndInstall();
-});
+const HEALTH_TIMEOUT_MS = 10000;
+const SHUTDOWN_KILL_TIMEOUT_MS = 5000;
 
 // ---------------------------------------------------------------------------
 // Single-instance lock
@@ -55,7 +38,6 @@ if (!gotLock) {
 
 let mainWindow: BrowserWindow | null = null;
 let nextProcess: ChildProcess | null = null;
-let desktopPort: number | null = null;
 let desktopToken: string | null = null;
 
 // ---------------------------------------------------------------------------
@@ -68,13 +50,15 @@ app.on("second-instance", () => {
   }
 });
 
-app.on("ready", async () => {
-  await launchDesktop();
+app.on("ready", () => {
+  void launchDesktop().catch((err) => {
+    console.error("[urlaach] desktop launch failed:", err);
+    showSplashError(err instanceof Error ? err.message : String(err));
+  });
 });
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
-    shutdown();
     app.quit();
   }
 });
@@ -88,20 +72,19 @@ app.on("before-quit", () => {
 // ---------------------------------------------------------------------------
 async function launchDesktop(): Promise<void> {
   // 1. Acquire ephemeral port on loopback
-  desktopPort = await acquireFreePort();
-  if (!desktopPort) {
-    showSplashError("Failed to acquire a free port on 127.0.0.1.");
-    return;
+  const port = await acquireFreePort();
+  if (!port) {
+    throw new Error("Failed to acquire a free port on 127.0.0.1.");
   }
 
   // 2. Generate per-launch security token
   desktopToken = crypto.randomBytes(32).toString("hex");
 
   // 3. Spawn Next.js standalone server via Electron's Node
-  await spawnNextServer(desktopPort, desktopToken);
+  await spawnNextServer(port, desktopToken);
 
   // 4. Create BrowserWindow pointing at the local server
-  createWindow(desktopPort, desktopToken);
+  createWindow(port, desktopToken);
 }
 
 function acquireFreePort(): Promise<number | null> {
@@ -149,46 +132,48 @@ function spawnNextServer(port: number, token: string): Promise<void> {
     };
 
     nextProcess = spawn(process.execPath, [serverEntry], {
-      cwd: process.cwd(),
+      // The standalone bundle resolves .next/static and public/ relative to
+      // server.js, so cwd must be the bundle directory, not the app root.
+      cwd: path.dirname(serverEntry),
       env,
       stdio: ["ignore", "pipe", "pipe"],
     });
 
-    let resolved = false;
-    const timeout = setTimeout(() => {
-      if (!resolved) {
-        resolved = true;
-        reject(new Error(`Next.js standalone server did not become ready within ${PORT_POLL_TIMEOUT_MS}ms`));
-      }
-    }, PORT_POLL_TIMEOUT_MS);
+    let settled = false;
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      clearInterval(pollTimer);
+      fn();
+    };
 
-    const pollHealth = async (attempt = 0): Promise<void> => {
+    const fail = (message: string) => {
+      const proc = nextProcess;
+      nextProcess = null;
+      if (proc && !proc.killed) proc.kill("SIGKILL");
+      finish(() => reject(new Error(message)));
+    };
+
+    const tryHealth = async () => {
       try {
-        const res = await fetch(`http://127.0.0.1:${port}/api/health`);
-        if (res.ok) {
-          resolved = true;
-          clearTimeout(timeout);
-          resolve();
-          return;
-        }
+        const res = await fetch(`http://127.0.0.1:${port}/api/health`, {
+          headers: { "x-urlaach-desktop-token": token },
+        });
+        if (res.ok) finish(resolve);
       } catch {
         // server not ready yet
       }
-
-      if (attempt * PORT_POLL_INTERVAL_MS < PORT_POLL_TIMEOUT_MS) {
-        setTimeout(() => pollHealth(attempt + 1), PORT_POLL_INTERVAL_MS);
-      } else if (!resolved) {
-        resolved = true;
-        clearTimeout(timeout);
-        reject(new Error(`Next.js standalone server health check failed`));
-      }
     };
 
-    if (nextProcess.stdout) {
-      nextProcess.stdout.on("data", () => {
-        void pollHealth();
-      });
-    }
+    const timeout = setTimeout(
+      () => fail(`Next.js standalone server did not become ready within ${PORT_POLL_TIMEOUT_MS}ms`),
+      PORT_POLL_TIMEOUT_MS
+    );
+
+    const pollTimer = setInterval(() => {
+      void tryHealth();
+    }, PORT_POLL_INTERVAL_MS);
 
     if (nextProcess.stderr) {
       nextProcess.stderr.on("data", (data) => {
@@ -197,11 +182,13 @@ function spawnNextServer(port: number, token: string): Promise<void> {
     }
 
     nextProcess.on("exit", (code) => {
-      if (!resolved) {
-        resolved = true;
-        clearTimeout(timeout);
-        reject(new Error(`Next.js standalone server exited early with code ${code}`));
+      if (!settled) {
+        fail(`Next.js standalone server exited early with code ${code}`);
       }
+    });
+
+    nextProcess.on("error", (err) => {
+      fail(`Failed to spawn Next.js standalone server: ${err.message}`);
     });
   });
 }
@@ -215,7 +202,7 @@ function createWindow(port: number, token: string): void {
     title: APP_NAME,
     show: false,
     webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
+      preload: path.join(__dirname, "..", "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -223,6 +210,14 @@ function createWindow(port: number, token: string): void {
   });
 
   mainWindow.loadURL(`http://127.0.0.1:${port}`);
+
+  // Only allow navigation within the local loopback origin
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (!url.startsWith(`http://127.0.0.1:${port}`)) {
+      event.preventDefault();
+      void shell.openExternal(url);
+    }
+  });
 
   // Attach the per-launch token to all /api/* requests on loopback
   session.defaultSession.webRequest.onBeforeSendHeaders(
@@ -247,21 +242,29 @@ function createWindow(port: number, token: string): void {
   mainWindow.on("closed", () => {
     mainWindow = null;
   });
+
+  // Background update check on launch (unsigned GitHub Releases provider).
+  // Only meaningful in a packaged build; autoUpdater throws when unpackaged.
+  if (app.isPackaged) {
+    void autoUpdater.checkForUpdates().catch((err) => {
+      console.warn("[urlaach] update check failed:", err);
+    });
+  }
 }
 
 // ---------------------------------------------------------------------------
-// IPC: native dialogs & app info (Phase 2 progressive enhancement)
+// IPC: native dialogs, app info, encrypted storage, auto-updates
 // ---------------------------------------------------------------------------
-ipcMain.handle("desktop:save-dialog", async (_, defaultPath?: string) => {
-  const result = await dialog.showSaveDialog(mainWindow as BrowserWindow, {
-    defaultPath,
-  });
+ipcMain.handle("desktop:save-dialog", async (_event, defaultPath?: string) => {
+  const result = mainWindow
+    ? await dialog.showSaveDialog(mainWindow, { defaultPath })
+    : await dialog.showSaveDialog({ defaultPath });
   return { canceled: result.canceled, filePath: result.filePath };
 });
 
-ipcMain.handle("desktop:reveal-in-folder", async (_, filePath: string) => {
+ipcMain.handle("desktop:reveal-in-folder", async (_event, filePath: string) => {
   try {
-    await shell.showItemInFolder(filePath);
+    await shell.showItemInFolder(String(filePath));
     return { ok: true };
   } catch (e) {
     return { ok: false, error: String(e) };
@@ -274,32 +277,79 @@ ipcMain.handle("desktop:app-info", () => ({
   platform: process.platform,
 }));
 
-// ---------------------------------------------------------------------------
-// Persistent encrypted storage options (documented, not yet implemented IPC
-// handler to avoid unverified code paths per the 100-year rule: simplicity
-// without superficiality. Credentials encryption via OS keychain is available
-// at the storage layer and can be wired later when tested.
-// ---------------------------------------------------------------------------
+ipcMain.handle("desktop:check-for-updates", async () => {
+  return autoUpdater.checkForUpdates();
+});
+
+ipcMain.handle("desktop:download-update", async () => {
+  return autoUpdater.downloadUpdate();
+});
+
+ipcMain.handle("desktop:quit-and-install", async () => {
+  autoUpdater.quitAndInstall();
+});
+
+// OS keychain-backed string encryption (Windows DPAPI / macOS Keychain /
+// Linux Secret Service). Renderer must never see raw key material.
+ipcMain.handle("desktop:encrypt", (_event, plaintext: string) => {
+  if (typeof plaintext !== "string") {
+    throw new Error("desktop:encrypt expects a string");
+  }
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error("OS encryption is not available on this system");
+  }
+  return safeStorage.encryptString(plaintext).toString("base64");
+});
+
+ipcMain.handle("desktop:decrypt", (_event, ciphertext: string) => {
+  if (typeof ciphertext !== "string") {
+    throw new Error("desktop:decrypt expects a base64 string");
+  }
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error("OS encryption is not available on this system");
+  }
+  return safeStorage.decryptString(Buffer.from(ciphertext, "base64"));
+});
 
 // ---------------------------------------------------------------------------
-// Graceful shutdown
+// Graceful shutdown: SIGTERM, bounded SIGKILL fallback
 // ---------------------------------------------------------------------------
 function shutdown(): void {
-  if (nextProcess && !nextProcess.killed) {
-    nextProcess.kill("SIGTERM");
-    setTimeout(() => {
-      if (!nextProcess!.killed) {
-        nextProcess!.kill("SIGKILL");
-      }
-    }, 5000);
-  }
+  const proc = nextProcess;
   nextProcess = null;
+  if (proc && !proc.killed) {
+    proc.kill("SIGTERM");
+    const killer = setTimeout(() => {
+      if (!proc.killed) proc.kill("SIGKILL");
+    }, SHUTDOWN_KILL_TIMEOUT_MS);
+    killer.unref();
+  }
 }
 
 function showSplashError(message: string): void {
-  if (mainWindow) {
-    mainWindow.loadURL(`data:text/html,<html><body style="font-family:sans-serif;padding:2rem"><h1>Urlaach Studio</h1><p style="color:red">${message}</p></body></html>`);
-    mainWindow.show();
-  }
-}
+  const safeMessage = message.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  const html = `data:text/html,<!doctype html><html><body style="font-family:sans-serif;padding:2rem;background:#111;color:#eee"><h1>Urlaach Studio</h1><p style="color:#f66">${safeMessage}</p></body></html>`;
 
+  if (mainWindow) {
+    void mainWindow.loadURL(html);
+    mainWindow.show();
+    return;
+  }
+
+  mainWindow = new BrowserWindow({
+    width: 640,
+    height: 240,
+    resizable: false,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  void mainWindow.loadURL(html);
+  mainWindow.once("ready-to-show", () => mainWindow?.show());
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+    app.quit();
+  });
+}

@@ -14,18 +14,43 @@ appId: ai.urlaach.studio
 productName: Urlaach Studio
 copyright: Copyright © Urlaach Studio
 
+# All release artifacts are named urlaach-<version>-<arch>.<ext>:
+#   urlaach-0.1.0-x64.exe      (Windows NSIS installer)
+#   urlaach-0.1.0-arm64.dmg    (macOS Apple Silicon)
+#   urlaach-0.1.0-x64.dmg      (macOS Intel)
+#   urlaach-0.1.0-arm64.zip    (macOS auto-update bundle)
+#   urlaach-0.1.0-x64.AppImage (Linux)
+#   urlaach-0.1.0-x64.deb      (Linux)
+artifactName: "urlaach-${version}-${arch}.${ext}"
+
 directories:
   output: release
   buildResources: public
 
+# The Electron shell ships only its own code plus production dependencies
+# (electron-builder auto-collects package.json "dependencies"). Web-only deps
+# are excluded: the Next.js server is self-contained inside extraResources.
 files:
   - electron/dist/**
+  - electron/preload.cjs
+  - electron/package.json
   - package.json
-  - "!**/node_modules/**"
+  - "!**/node_modules/next/**"
+  - "!**/node_modules/react/**"
+  - "!**/node_modules/react-dom/**"
+  - "!**/node_modules/zustand/**"
+  - "!**/node_modules/@tanstack/**"
+  - "!**/node_modules/sharp/**"
 
-# The Next.js standalone server, static assets, public files, bundled ffmpeg
-# binaries, and fonts are copied into extraResources so the installed app can
-# run without any system Node/Python/FFmpeg.
+# Do not rebuild native modules for the Electron ABI: the Next.js server runs
+# via ELECTRON_RUN_AS_NODE (Node ABI), and sharp is only used inside the
+# standalone bundle, which carries its own traced node_modules.
+npmRebuild: false
+
+# The Next.js standalone server, static assets, and public files are copied
+# into extraResources so the installed app runs without any system
+# Node/Python/FFmpeg. (Bundled ffmpeg/fonts land here in a later phase once
+# the runtime-paths resolver ships the binaries.)
 extraResources:
   - from: .next/standalone
     to: server
@@ -39,18 +64,10 @@ extraResources:
     to: server/public
     filter:
       - "**/*"
-  - from: assets/fonts
-    to: server/assets/fonts
-    filter:
-      - "**/*"
-  - from: resources/bin
-    to: server/resources/bin
-    filter:
-      - "**/*"
 
 # Publish configuration: GitHub Releases is the update provider.
-# electron-builder uploads the artifacts plus latest*.yml metadata when
-# GH_TOKEN is provided in CI.
+# electron-builder generates latest*.yml metadata locally; the release
+# workflow uploads them alongside the installers for electron-updater.
 publish:
   provider: github
   owner: Oyut11
@@ -91,7 +108,6 @@ mac:
 
 dmg:
   title: "${productName} ${version}"
-  artifactName: "${productName}-${version}-${arch}.dmg"
 
 linux:
   target:
@@ -103,12 +119,3 @@ linux:
   icon: public/icon-512.png
   category: Video
   maintainer: Urlaach Studio
-  artifactName: "${productName}-${version}-${arch}.${ext}"
-
-appImage:
-  license: ""
-  artifactName: "${productName}-${version}-${arch}.AppImage"
-
-# Framework: none (custom main).
-# The compiled electron main/preload live in electron/dist and are referenced
-# via package.json "main" field.

@@ -1,7 +1,11 @@
 {
   "name": "urlaach-studio",
+  "version": "0.1.0",
+  "description": "Urlaach Studio - AI video creation studio",
+  "author": "Urlaach Studio",
   "private": true,
   "type": "module",
+  "main": "electron/dist/main.js",
   "scripts": {
     "dev": "next dev --port 3000",
     "build": "next build",
@@ -9,13 +13,14 @@
     "start": "next start",
     "start:bundle": "node scripts/run-server.mjs",
     "brand": "node scripts/build-brand-assets.mjs",
-    "desktop:dev": "pnpm exec node electron dist/main.ts --watch",
-    "desktop:build": "pnpm exec node electron dist/main.ts --standalone",
-    "desktop:preview": "pnpm exec npx electron . --no-sandbox --disable-setuid-sandbox",
-    "desktop:install-windows": "pnpm exec npx electron . --windows",
-    "desktop:mac": "pnpm exec npx electron mac",
-    "desktop:linux": "pnpm exec npx electron linux",
-    "desktop:check-updates": "pnpm exec npx electron --desktop:check-for-updates"
+    "desktop:compile": "tsc -p electron/tsconfig.json",
+    "desktop:deref": "node scripts/standalone-deref.mjs",
+    "desktop:dev": "pnpm run desktop:compile && pnpm exec electron .",
+    "desktop:preview": "pnpm build && pnpm run desktop:compile && pnpm run desktop:deref && pnpm exec electron .",
+    "desktop:dir": "pnpm run desktop:compile && pnpm run desktop:deref && pnpm exec electron-builder --dir --publish never",
+    "desktop:win": "pnpm run desktop:compile && pnpm run desktop:deref && pnpm exec electron-builder --win --publish never",
+    "desktop:mac": "pnpm run desktop:compile && pnpm run desktop:deref && pnpm exec electron-builder --mac --publish never",
+    "desktop:linux": "pnpm run desktop:compile && pnpm run desktop:deref && pnpm exec electron-builder --linux --publish never"
   },
   "dependencies": {
     "@tanstack/react-virtual": "^3.14.10",
@@ -24,14 +29,14 @@
     "react-dom": "^19.2.0",
     "zustand": "^5.0.15",
     "sharp": "^0.29.1",
-    "electron": "30.0.0",
-    "electron-builder": "24.13.3",
     "electron-updater": "6.2.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
-    "typescript": "^5.9.2"
+    "typescript": "^5.9.2",
+    "electron": "30.0.0",
+    "electron-builder": "24.13.3"
   }
 }

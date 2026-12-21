@@ -3,6 +3,7 @@ node_modules
 .next
 out
 dist
+/release/
 *.local
 .env
 .env.*
