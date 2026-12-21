@@ -17,7 +17,18 @@ import {
   type PersistedDirectorSession,
 } from "@/generation/stores/handoff";
 import { compileAgentMemoryContext, useAgentMemory } from "@/generation/stores/memory";
-import { useActiveProject, useProjects, type ContentFormat } from "@/generation/stores/projects";
+import {
+  aspectRatioToCss,
+  compileLockedStyleDirective,
+  resolveEffectiveAspectRatio,
+  useActiveProject,
+  useProjects,
+  type ContentFormat,
+  type LockedVisualStyle,
+  type ProjectAspectRatio,
+  type ProjectDynamicRange,
+  type ProjectResolution,
+} from "@/generation/stores/projects";
 import { EMPTY_SHOTS, useStoryboard, type StoryboardShot } from "@/generation/stores/storyboard";
 import { useWorkspace } from "@/generation/stores/workspace";
 import { uploadMedia, type UploadScanPhase } from "@/generation/upload";
@@ -34,6 +45,7 @@ import {
 } from "./director/director-helpers";
 import { ProjectVaultPane } from "./director/project-vault-pane";
 import { SceneCommentDock } from "./director/scene-comment-dock";
+import { useAgentProcessLog } from "./director/use-agent-process-log";
 import { useDirectorCrew } from "./director/use-director-crew";
 import { saveFile } from "./download";
 import { VideoIcon } from "./icons";
@@ -49,6 +61,7 @@ export function DirectorStudioCanvas(props: {
     script?: string;
     targetDuration: number;
     conversationMemory?: string;
+    lockedStyle?: LockedVisualStyle;
   } | null;
   onConsumeInitialIdea?: () => void;
   onStartDirector: (
@@ -311,12 +324,25 @@ export function DirectorStudioCanvas(props: {
   const feedRef = useRef(feed);
   feedRef.current = feed;
 
+  const resolution: ProjectResolution = project.resolution ?? "1080p";
+  const dynamicRange: ProjectDynamicRange = project.dynamicRange ?? "standard";
+  const clipDuration = project.clipDuration ?? 5;
+  const effectiveAspectRatio = resolveEffectiveAspectRatio(project.aspectRatio, project.format);
+  const frameCssAspectRatio = aspectRatioToCss(project.aspectRatio, project.format);
+  const effectiveStyleNote = compileLockedStyleDirective(project.lockedStyle, worldLock.styleNote);
+
+  const proc = useAgentProcessLog();
+  const { syncKeyedStep } = proc;
+
   const crew = useDirectorCrew({
     projectId: project.id,
     projectName: project.name,
     projectConcept: project.concept || "",
     projectTargetDuration: project.targetDuration || 60,
-    aspectRatio: project.aspectRatio,
+    aspectRatio: effectiveAspectRatio,
+    resolution,
+    dynamicRange,
+    lockedStyle: project.lockedStyle,
     mn,
     chapters,
     activeChapter,
@@ -335,6 +361,84 @@ export function DirectorStudioCanvas(props: {
     () => orderedAllShots.find((s) => s.id === selectedShotId) ?? null,
     [orderedAllShots, selectedShotId],
   );
+
+  // Synchronize external & subagent crew stages into the ordered process timeline
+  useEffect(() => {
+    syncKeyedStep("directing", "planning_scenes", directing, {
+      detail: project.name,
+    });
+  }, [directing, project.name, syncKeyedStep]);
+
+  useEffect(() => {
+    const chTitle = chapters.find((c) => c.id === expandingChapterId)?.title;
+    syncKeyedStep("expanding", "expanding_chapter", Boolean(expandingChapterId), {
+      detail: chTitle,
+    });
+  }, [chapters, expandingChapterId, syncKeyedStep]);
+
+  useEffect(() => {
+    const hasBgm = Boolean(project.bgmAudioUrl);
+    syncKeyedStep("assembling", "assembling_video", assembling, {
+      detail: hasBgm
+        ? mn
+          ? `Дэвсгэр хөгжим · ${resolution}`
+          : `BGM mix · ${resolution}`
+        : resolution,
+    });
+  }, [assembling, mn, project.bgmAudioUrl, resolution, syncKeyedStep]);
+
+  useEffect(() => {
+    const p = crew.progress;
+    const isVoice = crew.crewStage === "voice";
+    const isElements = crew.crewStage === "elements";
+    const isKeyframes = crew.crewStage === "keyframes";
+    const isVideos = crew.crewStage === "videos";
+
+    syncKeyedStep("crew-voice", "text_to_speech", isVoice, {
+      detail: p?.stage === "voice" ? p.currentLabel || undefined : undefined,
+      completed: p?.stage === "voice" ? p.completed : undefined,
+      total: p?.stage === "voice" ? p.total : undefined,
+      warnings: p?.stage === "voice" ? p.warnings : undefined,
+      errors: p?.stage === "voice" ? p.errors : undefined,
+      cancelled: p?.stage === "voice" ? p.cancelled : undefined,
+    });
+
+    syncKeyedStep("crew-elements", "generating_references", isElements, {
+      detail:
+        p?.stage === "elements"
+          ? [p.currentLabel, crew.imageModelLabel].filter(Boolean).join(" · ")
+          : undefined,
+      completed: p?.stage === "elements" ? p.completed : undefined,
+      total: p?.stage === "elements" ? p.total : undefined,
+      warnings: p?.stage === "elements" ? p.warnings : undefined,
+      errors: p?.stage === "elements" ? p.errors : undefined,
+      cancelled: p?.stage === "elements" ? p.cancelled : undefined,
+    });
+
+    syncKeyedStep("crew-keyframes", "generating_images", isKeyframes, {
+      detail:
+        p?.stage === "keyframes"
+          ? [p.currentLabel, crew.imageModelLabel].filter(Boolean).join(" · ")
+          : undefined,
+      completed: p?.stage === "keyframes" ? p.completed : undefined,
+      total: p?.stage === "keyframes" ? p.total : undefined,
+      warnings: p?.stage === "keyframes" ? p.warnings : undefined,
+      errors: p?.stage === "keyframes" ? p.errors : undefined,
+      cancelled: p?.stage === "keyframes" ? p.cancelled : undefined,
+    });
+
+    syncKeyedStep("crew-videos", "generating_videos", isVideos, {
+      detail:
+        p?.stage === "videos"
+          ? [p.currentLabel, crew.videoModelLabel].filter(Boolean).join(" · ")
+          : undefined,
+      completed: p?.stage === "videos" ? p.completed : undefined,
+      total: p?.stage === "videos" ? p.total : undefined,
+      warnings: p?.stage === "videos" ? p.warnings : undefined,
+      errors: p?.stage === "videos" ? p.errors : undefined,
+      cancelled: p?.stage === "videos" ? p.cancelled : undefined,
+    });
+  }, [crew.crewStage, crew.imageModelLabel, crew.progress, crew.videoModelLabel, syncKeyedStep]);
 
   const finalVideoUrl = masterSettings.masterVideoUrl || latestMasterUrl || null;
 
@@ -363,6 +467,7 @@ export function DirectorStudioCanvas(props: {
     const clean = rawComment.trim();
     if (!clean || revisingShot) return;
     setRevisingShot(true);
+    const stepId = proc.beginStep("revising_shot", target.title);
     pushFeed("user", clean, target.title);
     setCommentText("");
 
@@ -375,7 +480,8 @@ export function DirectorStudioCanvas(props: {
           agentModelId,
           agentMemory: compileAgentMemoryContext() || undefined,
           projectName: project.name,
-          styleNote: worldLock.styleNote,
+          styleNote: effectiveStyleNote,
+          lockedStyle: project.lockedStyle,
           elements: projectElements.map((e) => ({
             kind: e.kind,
             name: e.name,
@@ -424,32 +530,50 @@ export function DirectorStudioCanvas(props: {
         ? data.agentReplyMn || "Энэ үзэгдлийн найруулгыг шинэчиллээ."
         : data.agentReplyEn || "Scene direction updated.";
       pushFeed("agent", reply, data.title ?? target.title);
+      proc.finishStep(stepId, "done", { detail: data.title ?? target.title });
     } catch (err) {
-      pushFeed(
-        "agent",
-        err instanceof Error ? err.message : mn ? "Засвар илгээхэд алдаа гарлаа." : "Revision failed.",
-        target.title,
-      );
+      const errMsg =
+        err instanceof Error ? err.message : mn ? "Засвар илгээхэд алдаа гарлаа." : "Revision failed.";
+      proc.finishStep(stepId, "error", { errors: [errMsg] });
+      pushFeed("agent", errMsg, target.title);
     } finally {
       setRevisingShot(false);
     }
   }
 
   async function handleAttachFile(file: File) {
+    const isAudio =
+      file.type.startsWith("audio/") || /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(file.name);
+    const stepId = proc.beginStep(isAudio ? "adding_bgm" : "analyzing_file", file.name);
     try {
       const up = await uploadMedia(file, { onScanStatus });
+      if (isAudio) {
+        updateActiveProject({ bgmAudioUrl: up.url });
+        proc.finishStep(stepId, "done", { detail: file.name });
+        pushFeed(
+          "agent",
+          mn
+            ? `"${file.name}" аяыг төслийн дэвсгэр хөгжмөөр нэмлээ. Эцсийн бичлэг угсрахад ярианы дуутай автоматаар зохицуулан нийлүүлнэ.`
+            : `Added "${file.name}" as project background music. It will be auto-ducked beneath dialogue during final assembly.`,
+        );
+        return;
+      }
       setAttachedFile({
         name: file.name,
         text: up.extractedText?.trim() || undefined,
         url: up.url,
       });
+      proc.finishStep(stepId, "done", { detail: file.name });
       pushFeed(
         "agent",
         mn
           ? `"${file.name}" файлыг хүлээн авлаа. Түүнтэй холбоотой заавраа бичээрэй.`
           : `Attached "${file.name}". Tell me how you'd like to use it.`,
       );
-    } catch {
+    } catch (err) {
+      proc.finishStep(stepId, "error", {
+        errors: [err instanceof Error ? err.message : file.name],
+      });
       // Scan or upload error surfaced via global banner
     }
   }
@@ -460,11 +584,15 @@ export function DirectorStudioCanvas(props: {
       scriptText?: string;
       conversationMemory?: string;
       targetDurationOverride?: number;
+      lockedStyleOverride?: LockedVisualStyle;
       requestPlanNow?: boolean;
     }) => {
       const clean = opts.userText.trim();
       if (!clean) return;
       setConsulting(true);
+      const stepId = proc.beginStep(
+        opts.requestPlanNow ? "drafting_plan" : "preparing_reply",
+      );
       pushFeed("user", clean);
       useAgentMemory.getState().observeUserMessage(clean, "director", project.name);
 
@@ -492,9 +620,16 @@ export function DirectorStudioCanvas(props: {
             locale,
             projectName: project.name,
             format: project.format,
-            aspectRatio: project.aspectRatio,
+            aspectRatio: effectiveAspectRatio,
+            resolution,
+            dynamicRange,
+            clipDuration,
             targetDuration: opts.targetDurationOverride ?? project.targetDuration,
-            styleNote: worldLock.styleNote,
+            styleNote: compileLockedStyleDirective(
+              opts.lockedStyleOverride ?? project.lockedStyle,
+              worldLock.styleNote,
+            ),
+            lockedStyle: opts.lockedStyleOverride ?? project.lockedStyle,
             elements: projectElements.map((e) => ({
               kind: e.kind,
               name: e.name,
@@ -527,11 +662,12 @@ export function DirectorStudioCanvas(props: {
           ? data.replyMn || data.replyEn || ""
           : data.replyEn || data.replyMn || "";
         pushFeed("agent", reply, undefined, data.planProposal ?? null);
+        proc.finishStep(stepId, "done");
       } catch (err) {
-        pushFeed(
-          "agent",
-          err instanceof Error ? err.message : mn ? "Холболтын алдаа гарлаа." : "Request failed.",
-        );
+        const errMsg =
+          err instanceof Error ? err.message : mn ? "Холболтын алдаа гарлаа." : "Request failed.";
+        proc.finishStep(stepId, "error", { errors: [errMsg] });
+        pushFeed("agent", errMsg);
       } finally {
         setConsulting(false);
       }
@@ -541,8 +677,13 @@ export function DirectorStudioCanvas(props: {
       locale,
       mn,
       orderedAllShots,
-      project.aspectRatio,
+      proc,
+      effectiveAspectRatio,
+      resolution,
+      dynamicRange,
+      clipDuration,
       project.format,
+      project.lockedStyle,
       project.name,
       project.targetDuration,
       projectElements,
@@ -559,12 +700,15 @@ export function DirectorStudioCanvas(props: {
       scriptText: initialIdea.script,
       conversationMemory: initialIdea.conversationMemory,
       targetDurationOverride: initialIdea.targetDuration,
+      lockedStyleOverride: initialIdea.lockedStyle,
     });
   }, [initialIdea, onConsumeInitialIdea, sendCoworkTurn]);
 
   /**
    * Explicit user permission gate: ONLY called when the user clicks
    * "Төлөвлөгөөг батлах — Үзэгдэл үүсгэх" on a Plan Proposal card.
+   * Builds scenes on the canvas, persists styleNote into World Lock, and immediately
+   * launches the Voice & Keyframe subagent crew (or opens the Image Model permission gate).
    */
   async function handleApprovePlan(plan: DirectorPlanProposal, feedMsgId?: string) {
     if (directing || consulting || crew.crewStage !== "idle") return;
@@ -577,14 +721,33 @@ export function DirectorStudioCanvas(props: {
       });
     }
 
+    // Enforce strict user creative sovereignty: NEVER allow a generated plan to overwrite
+    // the user's chosen duration or locked visual style.
+    const lockedTargetDuration =
+      project.targetDuration >= 15 ? project.targetDuration : plan.targetDuration;
+    const lockedStyleDirective = compileLockedStyleDirective(
+      project.lockedStyle,
+      plan.styleNote?.trim() || worldLock.styleNote,
+    );
+    const nextLockedStyle: LockedVisualStyle | undefined =
+      project.lockedStyle ??
+      (plan.styleNote?.trim()
+        ? {
+            titleEn: plan.styleNote.trim().slice(0, 64),
+            directive: plan.styleNote.trim(),
+            lockedByUser: true,
+          }
+        : undefined);
+
     updateActiveProject({
-      targetDuration: plan.targetDuration,
+      targetDuration: lockedTargetDuration,
       concept: plan.briefForGeneration,
+      ...(nextLockedStyle ? { lockedStyle: nextLockedStyle } : {}),
     });
-    if (plan.styleNote?.trim()) {
+    if (lockedStyleDirective) {
       setWorldLock(project.id, {
         ...worldLock,
-        styleNote: plan.styleNote.trim(),
+        styleNote: lockedStyleDirective,
       });
     }
     useAgentMemory.getState().recordProjectActivity({
@@ -592,8 +755,8 @@ export function DirectorStudioCanvas(props: {
       title: plan.title || project.name,
       summary: plan.summary || plan.briefForGeneration.slice(0, 180),
       format: project.format,
-      duration: plan.targetDuration,
-      visualStyle: plan.styleNote?.trim() || undefined,
+      duration: lockedTargetDuration,
+      visualStyle: project.lockedStyle?.titleEn || lockedStyleDirective || undefined,
     });
 
     const transcriptMemory = feedRef.current
@@ -609,15 +772,17 @@ export function DirectorStudioCanvas(props: {
     );
 
     await onStartDirector(plan.briefForGeneration, project.format, {
-      targetDuration: plan.targetDuration,
+      targetDuration: lockedTargetDuration,
       uploadedScript: plan.scriptOutline || undefined,
       conversationMemory: transcriptMemory || undefined,
       stayInDirector: true,
     });
 
+    // Read fresh Zustand store state synchronously (avoiding stale React closures)
     const freshChapters = useChapters.getState().chaptersByProject[project.id] ?? EMPTY_CHAPTERS;
     let freshShots = useStoryboard.getState().shotsByProject[project.id] ?? EMPTY_SHOTS;
 
+    // In long-video Chapter Mode (>= 2 min), automatically expand Chapter 1 so subagents can start
     if (freshChapters.length > 0 && freshShots.length === 0) {
       const firstCh = freshChapters[0]!;
       pushFeed(
@@ -669,7 +834,11 @@ export function DirectorStudioCanvas(props: {
   }
 
   const isBusy = crew.crewStage !== "idle" || directing || revisingShot || consulting;
-  const isVertical = project.aspectRatio === "9:16" || project.aspectRatio === "3:4";
+  const isVertical =
+    effectiveAspectRatio === "9:16" ||
+    effectiveAspectRatio === "3:4" ||
+    effectiveAspectRatio === "4:5";
+  const isUltrawide = effectiveAspectRatio === "21:9";
 
   const projectRenderedClips = useMemo(
     () => orderedAllShots.filter((s) => Boolean(s.videoUrl)),
@@ -715,7 +884,7 @@ export function DirectorStudioCanvas(props: {
         <ProjectVaultPane
           mn={mn}
           projectName={project.name}
-          styleNote={worldLock.styleNote}
+          styleNote={effectiveStyleNote}
           isBusy={isBusy}
           projectElements={projectElements}
           missingElementCount={missingVisualElements.length}
@@ -948,7 +1117,7 @@ export function DirectorStudioCanvas(props: {
               className="ds-scene-grid"
               style={{
                 gridTemplateColumns: `repeat(auto-fill, minmax(${Math.round(
-                  (isVertical ? 200 : 270) * (zoom / 100),
+                  (isVertical ? 200 : isUltrawide ? 310 : 270) * (zoom / 100),
                 )}px, 1fr))`,
               }}
             >
@@ -993,7 +1162,11 @@ export function DirectorStudioCanvas(props: {
                       }
                     }}
                   >
-                    <div className="ds-scene-frame" data-vertical={isVertical}>
+                    <div
+                      className="ds-scene-frame"
+                      data-vertical={isVertical}
+                      style={{ aspectRatio: frameCssAspectRatio }}
+                    >
                       {shot.videoUrl ? (
                         <video
                           src={shot.videoUrl}
@@ -1093,6 +1266,36 @@ export function DirectorStudioCanvas(props: {
           hasScenes={hasScenesOrChapters}
           targetDuration={project.targetDuration}
           onTargetDurationChange={(sec) => updateActiveProject({ targetDuration: sec })}
+          resolution={resolution}
+          dynamicRange={dynamicRange}
+          clipDuration={clipDuration}
+          aspectRatio={project.aspectRatio || "16:9"}
+          videoModelId={crew.videoModelId}
+          onResolutionChange={(res: ProjectResolution) => updateActiveProject({ resolution: res })}
+          onDynamicRangeChange={(dr: ProjectDynamicRange) =>
+            updateActiveProject({ dynamicRange: dr })
+          }
+          onClipDurationChange={(sec: number) => {
+            updateActiveProject({ clipDuration: sec });
+            if (selectedShot && !selectedShot.videoUrl) {
+              updateShot(project.id, selectedShot.id, { duration: sec });
+            } else {
+              for (const sh of visibleShots) {
+                if (!sh.videoUrl && !sh.voiceAudioUrl) {
+                  updateShot(project.id, sh.id, { duration: sec });
+                }
+              }
+            }
+          }}
+          onAspectRatioChange={(ratio: ProjectAspectRatio) =>
+            updateActiveProject({ aspectRatio: ratio })
+          }
+          onSwitchVideoModel={(modelId: string) => crew.selectVideoModel(modelId)}
+          lockedStyle={project.lockedStyle}
+          onClearLockedStyle={() => {
+            updateActiveProject({ lockedStyle: undefined });
+            setWorldLock(project.id, { ...worldLock, styleNote: "" });
+          }}
           onRequestPlanNow={() =>
             void sendCoworkTurn({
               userText: mn
@@ -1103,8 +1306,11 @@ export function DirectorStudioCanvas(props: {
           }
           onApprovePlan={(plan, msgId) => void handleApprovePlan(plan, msgId)}
           crewStage={crew.crewStage}
-          progress={crew.progress}
-          onDismissProgress={() => crew.setProgress(null)}
+          processSteps={proc.steps}
+          onDismissProcess={() => {
+            crew.setProgress(null);
+            proc.clearSteps();
+          }}
           onStopCrew={crew.stopCrew}
           imageModelLabel={crew.imageModelLabel}
           videoModelLabel={crew.videoModelLabel}

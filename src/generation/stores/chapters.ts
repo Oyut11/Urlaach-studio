@@ -267,12 +267,10 @@ export const useChapters = create<ChaptersState>()(
           delete nextChapters[projectId];
           const nextActive = { ...s.activeChapterByProject };
           delete nextActive[projectId];
-          const nextLock = { ...s.worldLockByProject };
-          delete nextLock[projectId];
+          // Preserve worldLockByProject so user-locked styleNote & world elements survive short-video flows
           return {
             chaptersByProject: nextChapters,
             activeChapterByProject: nextActive,
-            worldLockByProject: nextLock,
           };
         }),
     }),

@@ -51,7 +51,16 @@ export async function POST(request: Request): Promise<NextResponse> {
       transitionDurationSec?: number;
       targetLufs?: number;
       aspectRatio?: string;
+      resolution?: "720p" | "1080p" | "4K";
+      dynamicRange?: "standard" | "hdr" | "dolby_vision";
     };
+
+    const resolution =
+      body.resolution === "720p" || body.resolution === "4K" ? body.resolution : "1080p";
+    const dynamicRange =
+      body.dynamicRange === "hdr" || body.dynamicRange === "dolby_vision"
+        ? body.dynamicRange
+        : "standard";
 
     const mode: AssembleMode =
       body.mode === "chapter" || body.mode === "master_stitch" ? body.mode : "shots";
@@ -129,6 +138,8 @@ export async function POST(request: Request): Promise<NextResponse> {
         bgmPath,
         targetLufs: clampLufs(body.targetLufs, -16.0),
         aspectRatio: body.aspectRatio || "16:9",
+        resolution,
+        dynamicRange,
         outPath,
       };
 
@@ -184,6 +195,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       bgmPath,
       targetLufs: clampLufs(body.targetLufs, -14.0),
       aspectRatio: body.aspectRatio || "9:16",
+      resolution,
+      dynamicRange,
       outPath,
     };
 

@@ -5,16 +5,24 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ModelProposal, ModelProposalOption } from "@/generation/catalog/agent-models";
 import {
   estimateChapterBatchCostUsd,
-  type CrewProgress,
   type CrewStage,
 } from "@/generation/crew-orchestrator";
 import { formatUsd } from "@/generation/pricing";
 import type { PersistedDirectorSession } from "@/generation/stores/handoff";
+import type {
+  LockedVisualStyle,
+  ProjectAspectRatio,
+  ProjectDynamicRange,
+  ProjectResolution,
+} from "@/generation/stores/projects";
 import type { StoryboardShot } from "@/generation/stores/storyboard";
 
 import { AgentModelPicker } from "../agent-model-picker";
 import { AttachmentMenuButton } from "../attachment-menu-button";
 import { AudioIcon, CheckIcon, CloseIcon, ImageIcon, VideoIcon } from "../icons";
+import type { AgentProcessStep } from "./agent-process";
+import { AgentProcessTray } from "./agent-process-tray";
+import { DirectorRenderOptionsButton } from "./director-render-options";
 import type {
   DirectorFeedItem,
   DirectorPlanProposal,
@@ -50,11 +58,23 @@ export function DirectorAgentPane(props: {
   hasScenes: boolean;
   targetDuration: number;
   onTargetDurationChange: (sec: number) => void;
+  resolution: ProjectResolution;
+  dynamicRange: ProjectDynamicRange;
+  clipDuration: number;
+  aspectRatio: string;
+  videoModelId: string;
+  onResolutionChange: (res: ProjectResolution) => void;
+  onDynamicRangeChange: (dr: ProjectDynamicRange) => void;
+  onClipDurationChange: (sec: number) => void;
+  onAspectRatioChange: (ratio: ProjectAspectRatio) => void;
+  onSwitchVideoModel: (modelId: string) => void;
+  lockedStyle?: LockedVisualStyle;
+  onClearLockedStyle?: () => void;
   onRequestPlanNow: () => void;
   onApprovePlan: (plan: DirectorPlanProposal, feedMsgId?: string) => void;
   crewStage: CrewStage;
-  progress: CrewProgress | null;
-  onDismissProgress: () => void;
+  processSteps: readonly AgentProcessStep[];
+  onDismissProcess: () => void;
   onStopCrew: () => void;
   imageModelLabel: string;
   videoModelLabel: string;
@@ -105,11 +125,23 @@ export function DirectorAgentPane(props: {
     hasScenes,
     targetDuration,
     onTargetDurationChange,
+    resolution,
+    dynamicRange,
+    clipDuration,
+    aspectRatio,
+    videoModelId,
+    onResolutionChange,
+    onDynamicRangeChange,
+    onClipDurationChange,
+    onAspectRatioChange,
+    onSwitchVideoModel,
+    lockedStyle,
+    onClearLockedStyle,
     onRequestPlanNow,
     onApprovePlan,
     crewStage,
-    progress,
-    onDismissProgress,
+    processSteps,
+    onDismissProcess,
     onStopCrew,
     imageModelLabel,
     videoModelLabel,
@@ -282,8 +314,16 @@ export function DirectorAgentPane(props: {
                           onChange={(e) => setEditTitle(e.target.value)}
                           autoFocus
                         />
-                        <button type="submit" className="oa-history-mini-btn">✓</button>
-                        <button type="button" className="oa-history-mini-btn" onClick={() => setEditingId(null)}>×</button>
+                        <button type="submit" className="oa-history-mini-btn">
+                          ✓
+                        </button>
+                        <button
+                          type="button"
+                          className="oa-history-mini-btn"
+                          onClick={() => setEditingId(null)}
+                        >
+                          ×
+                        </button>
                       </form>
                     ) : (
                       <>
@@ -297,7 +337,9 @@ export function DirectorAgentPane(props: {
                         >
                           <div className="oa-history-item-head">
                             <span className="oa-history-item-title">{sess.title}</span>
-                            <span className="oa-history-item-time">{formatRelTime(sess.updatedAt)}</span>
+                            <span className="oa-history-item-time">
+                              {formatRelTime(sess.updatedAt)}
+                            </span>
                           </div>
                           {lastMsg && (
                             <p className="oa-history-item-preview">
@@ -394,6 +436,53 @@ export function DirectorAgentPane(props: {
           </button>
         </div>
 
+        <DirectorRenderOptionsButton
+          mn={mn}
+          resolution={resolution}
+          dynamicRange={dynamicRange}
+          clipDuration={clipDuration}
+          aspectRatio={aspectRatio}
+          sceneCount={visibleShots.length || 1}
+          videoModelId={videoModelId}
+          disabled={isBusy}
+          direction="down"
+          align="right"
+          fullWidth
+          onChangeResolution={onResolutionChange}
+          onChangeDynamicRange={onDynamicRangeChange}
+          onChangeClipDuration={onClipDurationChange}
+          onChangeAspectRatio={onAspectRatioChange}
+          onSwitchVideoModel={onSwitchVideoModel}
+        />
+
+        {lockedStyle && (
+          <div
+            className="ds-locked-style-pill"
+            title={
+              mn
+                ? `Түгжсэн хэв маяг (бүх дэд агентад өөрчлөлгүй дамжуулна): ${lockedStyle.titleEn} — ${lockedStyle.directive}`
+                : `Locked visual style (passed verbatim to all subagents): ${lockedStyle.titleEn} — ${lockedStyle.directive}`
+            }
+          >
+            <span className="ds-locked-style-badge">
+              {mn ? "Түгжсэн хэв маяг" : "Locked Style"}
+            </span>
+            <strong className="ds-locked-style-name">
+              {mn ? lockedStyle.titleMn || lockedStyle.titleEn : lockedStyle.titleEn}
+            </strong>
+            {onClearLockedStyle && !isBusy && (
+              <button
+                type="button"
+                className="ds-ghost-icon"
+                onClick={onClearLockedStyle}
+                aria-label={mn ? "Түгжсэн хэв маягийг арилгах" : "Unlock visual style"}
+              >
+                <CloseIcon size={10} />
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="ds-dur-row" role="group" aria-label={mn ? "Видеоны урт" : "Video duration"}>
           <span className="ds-dur-lbl">{mn ? "Урт:" : "Length:"}</span>
           <div className="ds-dur-pills">
@@ -477,58 +566,14 @@ export function DirectorAgentPane(props: {
           </button>
         )}
 
-        {/* Live Progress Bar */}
-        {progress &&
-          (crewStage !== "idle" || progress.warnings.length > 0 || progress.errors.length > 0) && (
-            <div className="ds-progress-box">
-              <div className="ds-progress-head">
-                <span>
-                  {crewStage !== "idle"
-                    ? `${progress.currentLabel || (mn ? "Ажиллаж байна" : "Running")} (${progress.completed + progress.failed}/${progress.total})`
-                    : mn
-                      ? `Дууслаа: ${progress.completed}/${progress.total}`
-                      : `Done: ${progress.completed}/${progress.total}`}
-                </span>
-                {crewStage !== "idle" ? (
-                  <button type="button" className="ds-stop-btn" onClick={onStopCrew}>
-                    {mn ? "Зогсоох" : "Stop"}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="ds-ghost-icon"
-                    onClick={onDismissProgress}
-                    aria-label={mn ? "Хаах" : "Dismiss"}
-                  >
-                    <CloseIcon size={11} />
-                  </button>
-                )}
-              </div>
-              {progress.total > 0 && (
-                <div className="ds-progress-track">
-                  <div
-                    className="ds-progress-fill"
-                    style={{
-                      width: `${Math.min(
-                        100,
-                        Math.round(((progress.completed + progress.failed) / progress.total) * 100),
-                      )}%`,
-                    }}
-                  />
-                </div>
-              )}
-              {progress.warnings.slice(0, 2).map((w, i) => (
-                <p key={i} className="ds-warn-line">
-                  {w}
-                </p>
-              ))}
-              {progress.errors.slice(0, 2).map((e, i) => (
-                <p key={i} className="ds-err-line">
-                  {e}
-                </p>
-              ))}
-            </div>
-          )}
+        {/* Unified Process-Aware Ordered Activity Bar */}
+        <AgentProcessTray
+          mn={mn}
+          steps={processSteps}
+          canStop={crewStage !== "idle"}
+          onStop={onStopCrew}
+          onDismiss={onDismissProcess}
+        />
 
         {/* Inline Model Permission Card */}
         {permissionGate && activeProposal && (
@@ -566,6 +611,7 @@ export function DirectorAgentPane(props: {
                   modelId: opt.modelId,
                   shots: visibleShots,
                   missingElementCount,
+                  resolution,
                 });
                 return (
                   <button

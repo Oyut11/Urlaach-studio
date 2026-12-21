@@ -9,7 +9,16 @@ import {
   type PersistedDirectorSession,
 } from "@/generation/stores/handoff";
 import { useAgentMemory } from "@/generation/stores/memory";
-import { useActiveProject, useProjects, type ContentFormat } from "@/generation/stores/projects";
+import {
+  compileLockedStyleDirective,
+  useActiveProject,
+  useProjects,
+  type ContentFormat,
+  type LockedVisualStyle,
+  type ProjectAspectRatio,
+  type ProjectDynamicRange,
+  type ProjectResolution,
+} from "@/generation/stores/projects";
 import { EMPTY_SHOTS, useStoryboard } from "@/generation/stores/storyboard";
 import { useWorkspace } from "@/generation/stores/workspace";
 import { uploadMedia, type UploadScanPhase } from "@/generation/upload";
@@ -17,6 +26,7 @@ import { useLocale, useT } from "@/i18n";
 
 import { AgentModelPicker } from "./agent-model-picker";
 import { AttachmentMenuButton } from "./attachment-menu-button";
+import { DirectorRenderOptionsButton } from "./director/director-render-options";
 import {
   VISUAL_STYLE_CATEGORIES,
   type VisualStyleCategoryId,
@@ -256,6 +266,7 @@ export function DirectorModeView({
     script?: string;
     targetDuration: number;
     conversationMemory?: string;
+    lockedStyle?: LockedVisualStyle;
   } | null>(null);
 
   const directorMemory = useAgentHandoff((s) => s.directorMemory);
@@ -268,6 +279,7 @@ export function DirectorModeView({
     directorMemory?.suggestedDurationSec ??
       (project.targetDuration >= 15 ? project.targetDuration : 60),
   );
+  const [userPickedDur, setUserPickedDur] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [durOpen, setDurOpen] = useState(false);
   const [listening, setListening] = useState(false);
@@ -283,8 +295,26 @@ export function DirectorModeView({
 
   function handleSelectVisualStyle(style: VisualStyleItem) {
     setSelectedStyle(style);
-    setTargetDur(style.defaultDur);
-    updateActiveProject({ format: style.format, targetDuration: style.defaultDur });
+    const locked: LockedVisualStyle = {
+      styleId: style.id,
+      titleEn: style.titleEn,
+      titleMn: style.titleMn,
+      directive: style.descEn,
+      ...(style.references ? { references: style.references } : {}),
+      lockedByUser: true,
+    };
+    const nextDur = userPickedDur ? targetDur : style.defaultDur;
+    if (!userPickedDur) {
+      setTargetDur(style.defaultDur);
+    }
+    updateActiveProject({
+      format: style.format,
+      targetDuration: nextDur,
+      lockedStyle: locked,
+    });
+    useChapters.getState().patchWorldLock(project.id, {
+      styleNote: compileLockedStyleDirective(locked),
+    });
     useAgentMemory.getState().recordVisualPreference(style.titleEn);
     setPrompt((prev) => {
       const trimmed = prev.trim();
@@ -324,11 +354,28 @@ export function DirectorModeView({
         ? `${rawPrompt}\n\n[${mn ? "Дүрслэлийн хэв маяг" : "Visual Style"}: ${styleTitle} — ${mn ? selectedStyle.descMn : selectedStyle.descEn}]`
         : rawPrompt;
 
+    // If the currently active project already has work, automatically create a fresh project
+    // so the previous project stays safely saved in the Projects Library (Төслүүд).
     const activeHasWork =
       projectShots.length > 0 ||
       projectChapters.length > 0 ||
       Boolean(project.concept?.trim());
     const derivedTitle = deriveProjectTitle(clean, mn);
+    const preservedResolution: ProjectResolution = project.resolution ?? "1080p";
+    const preservedDynamicRange: ProjectDynamicRange = project.dynamicRange ?? "standard";
+    const preservedClipDuration = project.clipDuration ?? 5;
+    const preservedAspectRatio = project.aspectRatio || "16:9";
+    const resolvedLockedStyle: LockedVisualStyle | undefined = selectedStyle
+      ? {
+          styleId: selectedStyle.id,
+          titleEn: selectedStyle.titleEn,
+          titleMn: selectedStyle.titleMn,
+          directive: selectedStyle.descEn,
+          ...(selectedStyle.references ? { references: selectedStyle.references } : {}),
+          lockedByUser: true,
+        }
+      : project.lockedStyle;
+
     if (activeHasWork) {
       createProject(derivedTitle);
     } else if (project.name === "Шинэ төсөл" || project.name === "New Project") {
@@ -343,21 +390,34 @@ export function DirectorModeView({
       summary: rawPrompt.slice(0, 180),
       format: selectedStyle?.format ?? directorMemory?.suggestedFormat ?? project.format,
       duration: targetDur,
-      visualStyle: selectedStyle ? selectedStyle.titleEn : undefined,
+      visualStyle: resolvedLockedStyle ? resolvedLockedStyle.titleEn : undefined,
     });
 
+    const nextActiveId = useProjects.getState().activeProjectId;
     updateActiveProject({
       targetDuration: targetDur,
+      resolution: preservedResolution,
+      dynamicRange: preservedDynamicRange,
+      clipDuration: preservedClipDuration,
+      aspectRatio: preservedAspectRatio,
       concept: clean,
-      ...(directorMemory?.suggestedFormat ? { format: directorMemory.suggestedFormat } : {}),
+      ...(selectedStyle ? { format: selectedStyle.format } : directorMemory?.suggestedFormat ? { format: directorMemory.suggestedFormat } : {}),
+      ...(resolvedLockedStyle ? { lockedStyle: resolvedLockedStyle } : {}),
     });
+    if (resolvedLockedStyle) {
+      useChapters.getState().patchWorldLock(nextActiveId, {
+        styleNote: compileLockedStyleDirective(resolvedLockedStyle),
+      });
+    }
     const conversationMemory = formatMemoryForDirector(directorMemory) || undefined;
+    // Never auto-generate scenes/videos on initial idea submit — enter Conversation -> Plan first!
     setPendingIdea({
       id: `idea-${Date.now().toString(36)}`,
       prompt: clean,
       script: attachedScript?.text || undefined,
       targetDuration: targetDur,
       conversationMemory,
+      ...(resolvedLockedStyle ? { lockedStyle: resolvedLockedStyle } : {}),
     });
     setPrompt("");
     setAttachedScript(null);
@@ -439,6 +499,7 @@ export function DirectorModeView({
 
   return (
     <div className="oa-dir-page">
+      {/* Radiant Atmospheric Hero Panel (60% Obsidian Black / 30% Crimson Red / 10% Royal Purple) */}
       <section ref={heroRef} className="oa-dir-hero" aria-label={t.hub.navDirectorMode}>
         {hasDirectorWorkspace && (
           <button
@@ -491,7 +552,11 @@ export function DirectorModeView({
                 type="button"
                 className="kl-icon-ghost"
                 aria-label={mn ? "Хэв маягийг арилгах" : "Clear visual style"}
-                onClick={() => setSelectedStyle(null)}
+                onClick={() => {
+                  setSelectedStyle(null);
+                  updateActiveProject({ lockedStyle: undefined });
+                  useChapters.getState().patchWorldLock(project.id, { styleNote: "" });
+                }}
               >
                 ×
               </button>
@@ -555,6 +620,29 @@ export function DirectorModeView({
             </div>
 
             <div className="oa-chat-bar-right">
+              {/* Render Options Button (Resolution · Dynamic Range · Duration · Ratio) */}
+              <DirectorRenderOptionsButton
+                mn={mn}
+                resolution={project.resolution ?? "1080p"}
+                dynamicRange={project.dynamicRange ?? "standard"}
+                clipDuration={project.clipDuration ?? 5}
+                aspectRatio={project.aspectRatio || "16:9"}
+                direction="down"
+                align="right"
+                onChangeResolution={(res: ProjectResolution) =>
+                  updateActiveProject({ resolution: res })
+                }
+                onChangeDynamicRange={(dr: ProjectDynamicRange) =>
+                  updateActiveProject({ dynamicRange: dr })
+                }
+                onChangeClipDuration={(sec: number) =>
+                  updateActiveProject({ clipDuration: sec })
+                }
+                onChangeAspectRatio={(ratio: ProjectAspectRatio) =>
+                  updateActiveProject({ aspectRatio: ratio })
+                }
+              />
+
               {/* Lead Agent Model Picker (shared across Chat & Director Mode) */}
               <AgentModelPicker direction="down" />
 
@@ -585,6 +673,7 @@ export function DirectorModeView({
                             className="kl-chip"
                             data-active={targetDur === opt.sec}
                             onClick={() => {
+                              setUserPickedDur(true);
                               setTargetDur(opt.sec);
                               updateActiveProject({ targetDuration: opt.sec });
                               setDurOpen(false);
@@ -773,7 +862,7 @@ export function DirectorModeView({
         )}
       </section>
 
-      {/* Quick Starts Visual Row */}
+      {/* Quick Starts Visual Row (matches Image 2 bottom) */}
       <section className="oa-qs-section" aria-label={mn ? "Хурдан эхлэл" : "Quick Starts"}>
         <h2 className="oa-qs-heading">{mn ? "Хурдан эхлэл" : "Quick Starts"}</h2>
         <div className="oa-qs-grid">
@@ -829,6 +918,7 @@ export function DirectorModeView({
           </p>
         </div>
 
+        {/* Category Filter Tabs */}
         <div
           className="oa-styles-tabs"
           role="tablist"
@@ -863,6 +953,7 @@ export function DirectorModeView({
           ))}
         </div>
 
+        {/* Grouped Categories */}
         <div className="oa-styles-groups">
           {visibleStyleCategories.map((cat) => (
             <div key={cat.id} className="oa-style-group">

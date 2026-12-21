@@ -18,6 +18,8 @@ import { useLocale, useT } from "@/i18n";
 
 import { AgentModelPicker } from "./agent-model-picker";
 import { AttachmentMenuButton } from "./attachment-menu-button";
+import type { AgentProcessKind } from "./director/agent-process";
+import { AgentProcessInline } from "./director/agent-process-tray";
 import { ModelPermissionCard } from "./model-permission-card";
 
 const IDEA_SETS = [
@@ -228,6 +230,10 @@ export function ChatModeView({
   const [ideaIdx, setIdeaIdx] = useState(0);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [activeProcess, setActiveProcess] = useState<{
+    kind: AgentProcessKind;
+    detail?: string;
+  } | null>(null);
   const [listening, setListening] = useState(false);
   const [attachedName, setAttachedName] = useState<string | null>(null);
   const [attachedText, setAttachedText] = useState<string>("");
@@ -342,10 +348,16 @@ export function ChatModeView({
       messages: nextMessages,
     }));
     useAgentMemory.getState().observeUserMessage(text, "chat", nextTitle);
+    const hasAttachment = Boolean(attachedName);
+    const attachedLabel = attachedName || undefined;
     setInput("");
     setAttachedName(null);
     setAttachedText("");
     setSending(true);
+    setActiveProcess({
+      kind: hasAttachment ? "analyzing_file" : "preparing_reply",
+      detail: attachedLabel,
+    });
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
@@ -399,6 +411,7 @@ export function ChatModeView({
       }));
     } finally {
       setSending(false);
+      setActiveProcess(null);
     }
   }
 
@@ -849,7 +862,11 @@ export function ChatModeView({
               {sending && (
                 <div className="oa-msg" data-role="assistant">
                   <div className="oa-msg-bubble oa-msg-thinking">
-                    {mn ? "Бодож байна…" : "Thinking…"}
+                    <AgentProcessInline
+                      mn={mn}
+                      kind={activeProcess?.kind ?? "preparing_reply"}
+                      detail={activeProcess?.detail}
+                    />
                   </div>
                 </div>
               )}
