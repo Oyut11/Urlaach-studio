@@ -6,6 +6,8 @@ import { useActiveProject, useProjects } from "@/generation/stores/projects";
 import { useWorkspace } from "@/generation/stores/workspace";
 import { useT } from "@/i18n";
 
+import { UrlaachMark } from "./urlaach-mark";
+
 function NavIcon({ d, size = 14 }: { d: string; size?: number }) {
   return (
     <svg
@@ -81,23 +83,7 @@ export function Sidebar({
             className="us-sb-brand cm-brand-btn"
             onClick={() => setSection("canvas")}
           >
-            <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-              <rect
-                width="24"
-                height="24"
-                rx="5"
-                fill="#1c1c1f"
-                stroke="#82a3cf"
-                strokeOpacity="0.62"
-              />
-              <path
-                d="M8 6.5v6.5a4 4 0 0 0 8 0V6.5"
-                fill="none"
-                stroke="#82a3cf"
-                strokeWidth="1.9"
-                strokeLinecap="round"
-              />
-            </svg>
+            <UrlaachMark size={26} />
             <span className="us-sb-brand-name cm-display-brand">{t.brand}</span>
           </button>
         )}
