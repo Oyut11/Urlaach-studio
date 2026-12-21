@@ -1,13 +1,15 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { auditMongolianLine, checkSyllableFit } from "@/audio/mongolian-guard";
 import { ACTING_STATES, VOICE_CAST } from "@/audio/voice-cast";
 import { estimateGenerationCostUsd, formatUsd } from "@/generation/pricing";
 import { useActive } from "@/generation/stores/active";
+import { EMPTY_CHAPTERS, useChapters } from "@/generation/stores/chapters";
 import { useElements, type ElementKind } from "@/generation/stores/elements";
 import { useVideoMedia } from "@/generation/stores/media";
+import { useAgentMemory } from "@/generation/stores/memory";
 import {
   useActiveProject,
   useProjects,
@@ -229,6 +231,10 @@ export function ProjectBriefView() {
 /* ---------- 2. Elements (@) View ---------- */
 export function ElementsView() {
   const t = useT();
+  const locale = useLocale((s) => s.locale);
+  const mn = locale === "mn";
+  const activeProject = useActiveProject();
+  const projects = useProjects((s) => s.projects);
   const elements = useElements((s) => s.elements);
   const addElement = useElements((s) => s.addElement);
   const removeElement = useElements((s) => s.removeElement);
@@ -240,7 +246,47 @@ export function ElementsView() {
   const [imageUrl, setImageUrl] = useState<string | undefined>(undefined);
   const [voiceActorId, setVoiceActorId] = useState<string>("mn_female_warm_luxury");
   const [uploading, setUploading] = useState(false);
+  const [projectFilter, setProjectFilter] = useState<string>("all");
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const projectNameMap = new Map(projects.map((p) => [p.id, p.name]));
+  const resolveGroup = (el: { projectId?: string; projectName?: string }) => {
+    if (el.projectId) {
+      return {
+        key: `pid:${el.projectId}`,
+        label:
+          projectNameMap.get(el.projectId) ??
+          el.projectName?.trim() ??
+          (mn ? "Нэргүй төсөл" : "Untitled Project"),
+      };
+    }
+    if (el.projectName?.trim()) {
+      const clean = el.projectName.trim();
+      return { key: `pname:${clean}`, label: clean };
+    }
+    return { key: "__global__", label: mn ? "Ерөнхий сан" : "Global Library" };
+  };
+
+  const groupedByProject = (() => {
+    const map = new Map<string, { key: string; label: string; items: typeof elements }>();
+    for (const el of elements) {
+      const { key, label } = resolveGroup(el);
+      const entry = map.get(key) ?? { key, label, items: [] };
+      entry.items.push(el);
+      map.set(key, entry);
+    }
+    return Array.from(map.values());
+  })();
+
+  const activeFilter =
+    projectFilter === "all" || groupedByProject.some((g) => g.key === projectFilter)
+      ? projectFilter
+      : "all";
+
+  const visibleGroups =
+    activeFilter === "all"
+      ? groupedByProject
+      : groupedByProject.filter((g) => g.key === activeFilter);
 
   async function onUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -263,6 +309,9 @@ export function ElementsView() {
       handle: handle.trim() || name.trim().toLowerCase().replace(/\s+/g, "_"),
       description: description.trim(),
       imageUrl,
+      projectId: activeProject.id,
+      projectName: activeProject.name,
+      locked: true,
       ...(kind === "character" ? { voiceActorId } : {}),
     });
     setName("");
@@ -282,7 +331,7 @@ export function ElementsView() {
 
       <div className="us-card">
         <div className="us-row">
-          {(["character", "location", "brand"] as ElementKind[]).map((k) => (
+          {(["character", "location", "prop", "style", "narrator", "brand"] as ElementKind[]).map((k) => (
             <button
               key={k}
               type="button"
@@ -294,7 +343,13 @@ export function ElementsView() {
                 ? t.elements.typeCharacter
                 : k === "location"
                   ? t.elements.typeLocation
-                  : t.elements.typeBrand}
+                  : k === "prop"
+                    ? t.elements.typeProp
+                    : k === "style"
+                      ? t.elements.typeStyle
+                      : k === "narrator"
+                        ? t.elements.typeNarrator
+                        : t.elements.typeBrand}
             </button>
           ))}
         </div>
@@ -369,34 +424,70 @@ export function ElementsView() {
           <p className="us-panel-sub">{t.elements.empty}</p>
         </div>
       ) : (
-        <div className="us-shot-grid">
-          {elements.map((el) => (
-            <div key={el.id} className="us-shot-card">
-              <div className="us-shot-head">
-                <strong className="us-format-name">{el.name}</strong>
-                <span className="us-stage-badge" data-state="approved">
-                  @{el.handle}
-                </span>
-              </div>
-              {el.imageUrl && (
-                <div className="us-shot-preview">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={el.imageUrl} alt={el.name} />
-                </div>
-              )}
-              {el.description && <p className="us-panel-sub">{el.description}</p>}
-              <div className="us-row">
+        <>
+          {groupedByProject.length > 1 && (
+            <div className="us-row" style={{ flexWrap: "wrap", gap: 6 }}>
+              <button
+                type="button"
+                className="us-lang-btn"
+                data-active={activeFilter === "all"}
+                onClick={() => setProjectFilter("all")}
+              >
+                {mn ? `Бүгд (${elements.length})` : `All (${elements.length})`}
+              </button>
+              {groupedByProject.map((group) => (
                 <button
+                  key={group.key}
                   type="button"
-                  className="us-btn-ghost"
-                  onClick={() => removeElement(el.id)}
+                  className="us-lang-btn"
+                  data-active={activeFilter === group.key}
+                  onClick={() => setProjectFilter(group.key)}
                 >
-                  {t.elements.deleteElement}
+                  {group.label} ({group.items.length})
                 </button>
-              </div>
+              ))}
             </div>
+          )}
+
+          {visibleGroups.map((group) => (
+            <section key={group.key} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div className="us-row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+                <strong style={{ fontSize: 13.5, color: "#ffffff" }}>
+                  {group.label}{" "}
+                  <span style={{ color: "#9ca3af", fontWeight: 500 }}>({group.items.length})</span>
+                </strong>
+              </div>
+              <div className="us-shot-grid">
+                {group.items.map((el) => (
+                  <div key={el.id} className="us-shot-card">
+                    <div className="us-shot-head">
+                      <strong className="us-format-name">{el.name}</strong>
+                      <span className="us-stage-badge" data-state="approved">
+                        @{el.handle}
+                      </span>
+                    </div>
+                    {el.imageUrl && (
+                      <div className="us-shot-preview">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={el.imageUrl} alt={el.name} />
+                      </div>
+                    )}
+                    {el.description && <p className="us-panel-sub">{el.description}</p>}
+                    <div className="us-row">
+                      <button
+                        type="button"
+                        className="us-btn-ghost"
+                        onClick={() => removeElement(el.id)}
+                      >
+                        {t.elements.deleteElement}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
           ))}
-        </div>
+        </>
       )}
     </div>
   );
@@ -529,10 +620,17 @@ export function StoryboardView({
       .split(/\n+/)
       .map((l) => l.trim())
       .filter(Boolean);
+    const chState = useChapters.getState();
+    const projectChapters = chState.chaptersByProject[project.id] ?? EMPTY_CHAPTERS;
+    const activeChapterId =
+      projectChapters.length > 0
+        ? (chState.activeChapterByProject[project.id] ?? projectChapters[0]?.id ?? null)
+        : null;
     const count = Math.max(1, Math.min(8, lines.length || Math.ceil(project.targetDuration / 5)));
     const durPerShot = Math.max(4, Math.min(8, Math.round(project.targetDuration / count)));
     const next: StoryboardShot[] = Array.from({ length: count }, (_, idx) => ({
       id: `shot-${Date.now().toString(36)}-${idx + 1}`,
+      ...(activeChapterId ? { chapterId: activeChapterId } : {}),
       title: `${t.storyboard.shotTitle} ${idx + 1}`,
       duration: durPerShot,
       prompt: project.concept
@@ -542,7 +640,11 @@ export function StoryboardView({
       modelId: "veo-3.1-lite",
       keyframeApproved: false,
     }));
-    setShots(project.id, next);
+    if (activeChapterId) {
+      useStoryboard.getState().setChapterShots(project.id, activeChapterId, next);
+    } else {
+      setShots(project.id, next);
+    }
   }
 
   async function uploadKeyframeForShot(shotId: string, file: File) {
@@ -1098,7 +1200,48 @@ export function SettingsView({
 }) {
   const t = useT();
   const locale = useLocale((s) => s.locale);
+  const mn = locale === "mn";
   const setLocale = useLocale((s) => s.setLocale);
+
+  const memoryEnabled = useAgentMemory((s) => s.enabled);
+  const setMemoryEnabled = useAgentMemory((s) => s.setEnabled);
+  const talkingStyle = useAgentMemory((s) => s.talkingStyle);
+  const setTalkingStyle = useAgentMemory((s) => s.setTalkingStyle);
+  const visualPreferences = useAgentMemory((s) => s.visualPreferences);
+  const removeVisualPreference = useAgentMemory((s) => s.removeVisualPreference);
+  const projectTendencies = useAgentMemory((s) => s.projectTendencies);
+  const workHistory = useAgentMemory((s) => s.workHistory);
+  const customNotes = useAgentMemory((s) => s.customNotes);
+  const addCustomNote = useAgentMemory((s) => s.addCustomNote);
+  const removeCustomNote = useAgentMemory((s) => s.removeCustomNote);
+  const clearMemory = useAgentMemory((s) => s.clearMemory);
+
+  const [styleDraft, setStyleDraft] = useState(talkingStyle);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [spend, setSpend] = useState<{
+    day: string;
+    totalUsd: number;
+    capUsd: number | null;
+    eventCount: number;
+  } | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void fetch("/api/spend")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (live && data && typeof data.totalUsd === "number") setSpend(data);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const topTendencies = Object.entries(projectTendencies)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5);
 
   return (
     <div className="us-panel">
@@ -1135,6 +1278,248 @@ export function SettingsView({
             </button>
           </div>
         </div>
+      </div>
+
+      {/* Main Agent System-Wide Memory (ON / OFF + Control Center) */}
+      <div className="us-card us-memory-card">
+        <div className="us-shot-head">
+          <div>
+            <strong className="us-format-name">
+              {mn ? "Үндсэн агентын санах ой" : "Main Agent Memory"}
+            </strong>
+            <p className="us-panel-sub">
+              {mn
+                ? "Таны ажлын түүх, төслүүд, дүрслэлийн сонирхол, харилцааны хэв маяг болон ихэвчлэн хийдэг бүтээлийн чиг хандлагыг Чат ба Найруулагч горимд санаж ажиллана."
+                : "Helps the main agent remember your work history, projects, visual preferences, talking style, and recurring project tendencies across Chat and Director modes."}
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={memoryEnabled}
+            className="us-mem-switch"
+            data-on={memoryEnabled}
+            onClick={() => setMemoryEnabled(!memoryEnabled)}
+          >
+            <span className="us-mem-switch-track">
+              <span className="us-mem-switch-thumb" />
+            </span>
+            <span>
+              {memoryEnabled
+                ? mn
+                  ? "Асаалттай"
+                  : "On"
+                : mn
+                  ? "Унтраалттай"
+                  : "Off"}
+            </span>
+          </button>
+        </div>
+
+        <div className="us-mem-grid" data-disabled={!memoryEnabled}>
+          {/* Talking Style */}
+          <div className="us-mem-block">
+            <label className="us-mem-lbl" htmlFor="us-mem-talking">
+              {mn ? "Харилцааны хэв маяг" : "Talking & Communication Style"}
+            </label>
+            <form
+              className="us-mem-inline-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setTalkingStyle(styleDraft);
+              }}
+            >
+              <input
+                id="us-mem-talking"
+                className="us-mem-input"
+                placeholder={
+                  mn
+                    ? "Жишээ нь: Товч, шууд, цэвэр монгол хэлээр ярилцдаг"
+                    : "e.g. Concise, direct, prefers warm cinematic Mongolian"
+                }
+                value={styleDraft}
+                onChange={(e) => setStyleDraft(e.target.value)}
+              />
+              <button type="submit" className="us-mem-save-btn">
+                {mn ? "Хадгалах" : "Save"}
+              </button>
+            </form>
+          </div>
+
+          {/* Visual Preferences */}
+          <div className="us-mem-block">
+            <span className="us-mem-lbl">
+              {mn ? "Дүрслэлийн сонирхол" : "Visual Style Preferences"} ({visualPreferences.length})
+            </span>
+            {visualPreferences.length === 0 ? (
+              <p className="us-mem-empty">
+                {mn
+                  ? "Найруулагч горимд дүрслэлийн хэв маяг сонгоход автоматаар хадгалагдана."
+                  : "Automatically learned as you select visual styles and approve plans."}
+              </p>
+            ) : (
+              <div className="us-mem-tags">
+                {visualPreferences.map((pref) => (
+                  <span key={pref} className="us-mem-tag">
+                    <span>{pref}</span>
+                    <button
+                      type="button"
+                      aria-label={mn ? "Хасах" : "Remove"}
+                      onClick={() => removeVisualPreference(pref)}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Project Tendencies & Work History */}
+          <div className="us-mem-block">
+            <span className="us-mem-lbl">
+              {mn ? "Ихэвчлэн хийдэг төслүүд ба ажлын түүх" : "Project Tendencies & Work History"}
+            </span>
+            <div className="us-mem-stats-row">
+              {topTendencies.length > 0 ? (
+                topTendencies.map(([fmt, count]) => (
+                  <span key={fmt} className="us-mem-tendency-pill">
+                    {fmt} · {count}×
+                  </span>
+                ))
+              ) : (
+                <span className="us-mem-empty">
+                  {mn ? "Төслийн чиг хандлага хуримтлагдаж байна." : "Gathering project tendencies."}
+                </span>
+              )}
+              <span className="us-mem-count-pill">
+                {workHistory.length} {mn ? "ажлын тэмдэглэл" : "history items"}
+              </span>
+            </div>
+          </div>
+
+          {/* Pinned Custom Notes */}
+          <div className="us-mem-block">
+            <label className="us-mem-lbl" htmlFor="us-mem-note">
+              {mn ? "Агентад сануулах тусгай тэмдэглэл" : "Pinned Memory Notes"} ({customNotes.length})
+            </label>
+            <form
+              className="us-mem-inline-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!noteDraft.trim()) return;
+                addCustomNote(noteDraft);
+                setNoteDraft("");
+              }}
+            >
+              <input
+                id="us-mem-note"
+                className="us-mem-input"
+                placeholder={
+                  mn
+                    ? "Жишээ нь: Би голдуу 60 секундийн түүхэн баримтат болон анимэйшн хийдэг"
+                    : "e.g. I mostly produce 60s cinematic brand films and stylized animations"
+                }
+                value={noteDraft}
+                onChange={(e) => setNoteDraft(e.target.value)}
+              />
+              <button type="submit" className="us-mem-save-btn">
+                + {mn ? "Нэмэх" : "Add"}
+              </button>
+            </form>
+            {customNotes.length > 0 && (
+              <ul className="us-mem-notes-list">
+                {customNotes.map((note, idx) => (
+                  <li key={`${idx}-${note.slice(0, 12)}`} className="us-mem-note-row">
+                    <span>{note}</span>
+                    <button
+                      type="button"
+                      className="us-mem-note-del"
+                      aria-label={mn ? "Устгах" : "Delete"}
+                      onClick={() => removeCustomNote(idx)}
+                    >
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {/* Footer Clear Action */}
+          <div className="us-mem-foot">
+            <span className="us-mem-hint">
+              {memoryEnabled
+                ? mn
+                  ? "Санах ой Чат ба Найруулагч горимд идэвхтэй ашиглагдаж байна."
+                  : "Memory is actively personalizing Chat & Director Mode."
+                : mn
+                  ? "Санах ой унтарсан — агент өмнөх түүхийг уншихгүй, шинээр бичихгүй."
+                  : "Memory is paused — the agent will neither read nor record memory."}
+            </span>
+            {confirmClear ? (
+              <div className="us-mem-confirm-row">
+                <button
+                  type="button"
+                  className="us-mem-danger-btn"
+                  onClick={() => {
+                    clearMemory();
+                    setStyleDraft("");
+                    setConfirmClear(false);
+                  }}
+                >
+                  {mn ? "Тийм, бүгдийг устгах" : "Confirm clear"}
+                </button>
+                <button
+                  type="button"
+                  className="us-mem-cancel-btn"
+                  onClick={() => setConfirmClear(false)}
+                >
+                  {mn ? "Болих" : "Cancel"}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="us-mem-cancel-btn"
+                onClick={() => setConfirmClear(true)}
+              >
+                {mn ? "Санах ойг цэвэрлэх" : "Clear memory"}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Daily Spend Guardrail */}
+      <div className="us-card">
+        <div className="us-shot-head">
+          <div>
+            <strong className="us-format-name">
+              {mn ? "Өдрийн зардлын хяналт" : "Daily Spend Guardrail"}
+            </strong>
+            <p className="us-panel-sub">
+              {mn
+                ? "OpenRouter-д илгээх Estimate зардлыг өдөр бүрийн ledger-т бүртгэж, тохируулсан дээд хязгаарыг хянадаг."
+                : "Estimated OpenRouter spend is logged daily and checked against the configured cap before every generation."}
+            </p>
+          </div>
+          {spend ? (
+            <span className="us-stage-badge" data-state={spend.capUsd !== null && spend.totalUsd >= spend.capUsd ? "planned" : "approved"}>
+              ${spend.totalUsd.toFixed(2)}
+              {spend.capUsd !== null ? ` / $${spend.capUsd.toFixed(0)}` : ""}
+            </span>
+          ) : (
+            <span className="us-stage-badge">…</span>
+          )}
+        </div>
+        {spend && (
+          <p className="us-panel-sub">
+            {mn
+              ? `${spend.day} · ${spend.eventCount} үүсгэлт. Дээд хязгаарыг URLAACH_DAILY_SPEND_CAP_USD-аар тохируулна (0 = идэвхгүй).`
+              : `${spend.day} · ${spend.eventCount} generations. Cap is set via URLAACH_DAILY_SPEND_CAP_USD (0 disables).`}
+          </p>
+        )}
       </div>
 
       {/* OpenRouter Key */}

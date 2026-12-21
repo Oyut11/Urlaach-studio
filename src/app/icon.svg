@@ -1,17 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
   <title>Urlaach Studio</title>
-  <style>
-    .plate { fill: #0e1011 }
-    .edge { stroke: rgba(255, 255, 255, 0.11) }
-    @media (prefers-color-scheme: dark) {
-      .plate { fill: #1a1d1f }
-      .edge { stroke: rgba(255, 255, 255, 0.16) }
-    }
-  </style>
-  <rect class="plate" width="32" height="32" rx="7.5" fill="#0e1011"/>
-  <rect class="edge" x=".5" y=".5" width="31" height="31" rx="7" fill="none" stroke="rgba(255,255,255,0.11)"/>
-  <g fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M19.5 6.5H8.9A2.4 2.4 0 0 0 6.5 8.9V17" stroke="#f59e0b"/>
-    <path d="M12.5 25.5H23.1a2.4 2.4 0 0 0 2.4-2.4V15" stroke="#22d3ee"/>
-  </g>
+  <defs>
+    <clipPath id="threshold-clip">
+      <rect x="18" y="46.2" width="28" height="3.8"/>
+    </clipPath>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#0e0e10"/>
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="rgba(242,238,233,0.14)" stroke-width="1.5"/>
+  <!-- Arched crimson cinema portal frame -->
+  <path fill-rule="evenodd" fill="#c82333"
+        d="M18 50 V22 A14 14 0 0 1 46 22 V50 Z M21.8 46.2 H42.2 V22 A10.2 10.2 0 0 0 21.8 22 Z"/>
+  <!-- Perspective door leaf swung ajar from right jamb -->
+  <polygon points="41.4,17.8 32.4,21.6 32.4,42.6 41.4,45.8" fill="#c82333"/>
+  <!-- Flowing iris-purple creative ribbon emerging through threshold -->
+  <path d="M32.4 33.4 C24.5 34.4 20.6 39.2 23.8 44.2 C26.4 48.2 33.4 49.4 36.2 56.6 L45.2 56.6 C42.4 48.4 33.6 46.2 29.2 42.6 C25.6 39.6 27.6 36.0 32.4 34.6 Z"
+        fill="#7b52ab"/>
+  <!-- Authentic Risograph multiply overprint where ribbon crosses crimson threshold -->
+  <path d="M32.4 33.4 C24.5 34.4 20.6 39.2 23.8 44.2 C26.4 48.2 33.4 49.4 36.2 56.6 L45.2 56.6 C42.4 48.4 33.6 46.2 29.2 42.6 C25.6 39.6 27.6 36.0 32.4 34.6 Z"
+        fill="#5b1b48" clip-path="url(#threshold-clip)"/>
 </svg>
