@@ -18,6 +18,9 @@ import type { PermissionGate } from "./director-helpers";
 import { DirectorRenderOptionsButton } from "./director-render-options";
 
 const DURATION_PRESETS = [
+  { sec: 5, mn: "5с", en: "5s" },
+  { sec: 8, mn: "8с", en: "8s" },
+  { sec: 10, mn: "10с", en: "10s" },
   { sec: 15, mn: "15с", en: "15s" },
   { sec: 30, mn: "30с", en: "30s" },
   { sec: 60, mn: "1 мин", en: "1 min" },
@@ -198,9 +201,9 @@ export function DirectorOptionsBar(props: {
       <div
         className="ds-options-bar-right"
         role="group"
-        aria-label={mn ? "Видеоны урт" : "Video duration"}
+        aria-label={mn ? "Нийт үргэлжлэх хугацаа" : "Total duration"}
       >
-        <span className="ds-dur-lbl">{mn ? "Урт:" : "Length:"}</span>
+        <span className="ds-dur-lbl">{mn ? "Нийт үргэлжлэх хугацаа:" : "Total Duration:"}</span>
         <div className="ds-options-dur-pills">
           {DURATION_PRESETS.map((opt) => (
             <button
