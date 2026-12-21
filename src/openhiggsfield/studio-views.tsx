@@ -9,6 +9,7 @@ import { useActive } from "@/generation/stores/active";
 import { EMPTY_CHAPTERS, useChapters } from "@/generation/stores/chapters";
 import { useElements, type ElementKind } from "@/generation/stores/elements";
 import { useVideoMedia } from "@/generation/stores/media";
+import { useAgentMemory } from "@/generation/stores/memory";
 import {
   useActiveProject,
   useProjects,
@@ -1116,7 +1117,29 @@ export function SettingsView({
 }) {
   const t = useT();
   const locale = useLocale((s) => s.locale);
+  const mn = locale === "mn";
   const setLocale = useLocale((s) => s.setLocale);
+
+  const memoryEnabled = useAgentMemory((s) => s.enabled);
+  const setMemoryEnabled = useAgentMemory((s) => s.setEnabled);
+  const talkingStyle = useAgentMemory((s) => s.talkingStyle);
+  const setTalkingStyle = useAgentMemory((s) => s.setTalkingStyle);
+  const visualPreferences = useAgentMemory((s) => s.visualPreferences);
+  const removeVisualPreference = useAgentMemory((s) => s.removeVisualPreference);
+  const projectTendencies = useAgentMemory((s) => s.projectTendencies);
+  const workHistory = useAgentMemory((s) => s.workHistory);
+  const customNotes = useAgentMemory((s) => s.customNotes);
+  const addCustomNote = useAgentMemory((s) => s.addCustomNote);
+  const removeCustomNote = useAgentMemory((s) => s.removeCustomNote);
+  const clearMemory = useAgentMemory((s) => s.clearMemory);
+
+  const [styleDraft, setStyleDraft] = useState(talkingStyle);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  const topTendencies = Object.entries(projectTendencies)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5);
 
   return (
     <div className="us-panel">
@@ -1151,6 +1174,217 @@ export function SettingsView({
             >
               {t.settings.langEn}
             </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Agent System-Wide Memory (ON / OFF + Control Center) */}
+      <div className="us-card us-memory-card">
+        <div className="us-shot-head">
+          <div>
+            <strong className="us-format-name">
+              {mn ? "Үндсэн агентын санах ой" : "Main Agent Memory"}
+            </strong>
+            <p className="us-panel-sub">
+              {mn
+                ? "Таны ажлын түүх, төслүүд, дүрслэлийн сонирхол, харилцааны хэв маяг болон ихэвчлэн хийдэг бүтээлийн чиг хандлагыг Чат ба Найруулагч горимд санаж ажиллана."
+                : "Helps the main agent remember your work history, projects, visual preferences, talking style, and recurring project tendencies across Chat and Director modes."}
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={memoryEnabled}
+            className="us-mem-switch"
+            data-on={memoryEnabled}
+            onClick={() => setMemoryEnabled(!memoryEnabled)}
+          >
+            <span className="us-mem-switch-track">
+              <span className="us-mem-switch-thumb" />
+            </span>
+            <span>
+              {memoryEnabled
+                ? mn
+                  ? "Асаалттай"
+                  : "On"
+                : mn
+                  ? "Унтраалттай"
+                  : "Off"}
+            </span>
+          </button>
+        </div>
+
+        <div className="us-mem-grid" data-disabled={!memoryEnabled}>
+          {/* Talking Style */}
+          <div className="us-mem-block">
+            <label className="us-mem-lbl" htmlFor="us-mem-talking">
+              {mn ? "Харилцааны хэв маяг" : "Talking & Communication Style"}
+            </label>
+            <form
+              className="us-mem-inline-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setTalkingStyle(styleDraft);
+              }}
+            >
+              <input
+                id="us-mem-talking"
+                className="us-mem-input"
+                placeholder={
+                  mn
+                    ? "Жишээ нь: Товч, шууд, цэвэр монгол хэлээр ярилцдаг"
+                    : "e.g. Concise, direct, prefers warm cinematic Mongolian"
+                }
+                value={styleDraft}
+                onChange={(e) => setStyleDraft(e.target.value)}
+              />
+              <button type="submit" className="us-mem-save-btn">
+                {mn ? "Хадгалах" : "Save"}
+              </button>
+            </form>
+          </div>
+
+          {/* Visual Preferences */}
+          <div className="us-mem-block">
+            <span className="us-mem-lbl">
+              {mn ? "Дүрслэлийн сонирхол" : "Visual Style Preferences"} ({visualPreferences.length})
+            </span>
+            {visualPreferences.length === 0 ? (
+              <p className="us-mem-empty">
+                {mn
+                  ? "Найруулагч горимд дүрслэлийн хэв маяг сонгоход автоматаар хадгалагдана."
+                  : "Automatically learned as you select visual styles and approve plans."}
+              </p>
+            ) : (
+              <div className="us-mem-tags">
+                {visualPreferences.map((pref) => (
+                  <span key={pref} className="us-mem-tag">
+                    <span>{pref}</span>
+                    <button
+                      type="button"
+                      aria-label={mn ? "Хасах" : "Remove"}
+                      onClick={() => removeVisualPreference(pref)}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Project Tendencies & Work History */}
+          <div className="us-mem-block">
+            <span className="us-mem-lbl">
+              {mn ? "Ихэвчлэн хийдэг төслүүд ба ажлын түүх" : "Project Tendencies & Work History"}
+            </span>
+            <div className="us-mem-stats-row">
+              {topTendencies.length > 0 ? (
+                topTendencies.map(([fmt, count]) => (
+                  <span key={fmt} className="us-mem-tendency-pill">
+                    {fmt} · {count}×
+                  </span>
+                ))
+              ) : (
+                <span className="us-mem-empty">
+                  {mn ? "Төслийн чиг хандлага хуримтлагдаж байна." : "Gathering project tendencies."}
+                </span>
+              )}
+              <span className="us-mem-count-pill">
+                {workHistory.length} {mn ? "ажлын тэмдэглэл" : "history items"}
+              </span>
+            </div>
+          </div>
+
+          {/* Pinned Custom Notes */}
+          <div className="us-mem-block">
+            <label className="us-mem-lbl" htmlFor="us-mem-note">
+              {mn ? "Агентад сануулах тусгай тэмдэглэл" : "Pinned Memory Notes"} ({customNotes.length})
+            </label>
+            <form
+              className="us-mem-inline-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!noteDraft.trim()) return;
+                addCustomNote(noteDraft);
+                setNoteDraft("");
+              }}
+            >
+              <input
+                id="us-mem-note"
+                className="us-mem-input"
+                placeholder={
+                  mn
+                    ? "Жишээ нь: Би голдуу 60 секундийн түүхэн баримтат болон анимэйшн хийдэг"
+                    : "e.g. I mostly produce 60s cinematic brand films and stylized animations"
+                }
+                value={noteDraft}
+                onChange={(e) => setNoteDraft(e.target.value)}
+              />
+              <button type="submit" className="us-mem-save-btn">
+                + {mn ? "Нэмэх" : "Add"}
+              </button>
+            </form>
+            {customNotes.length > 0 && (
+              <ul className="us-mem-notes-list">
+                {customNotes.map((note, idx) => (
+                  <li key={`${idx}-${note.slice(0, 12)}`} className="us-mem-note-row">
+                    <span>{note}</span>
+                    <button
+                      type="button"
+                      className="us-mem-note-del"
+                      aria-label={mn ? "Устгах" : "Delete"}
+                      onClick={() => removeCustomNote(idx)}
+                    >
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {/* Footer Clear Action */}
+          <div className="us-mem-foot">
+            <span className="us-mem-hint">
+              {memoryEnabled
+                ? mn
+                  ? "Санах ой Чат ба Найруулагч горимд идэвхтэй ашиглагдаж байна."
+                  : "Memory is actively personalizing Chat & Director Mode."
+                : mn
+                  ? "Санах ой унтарсан — агент өмнөх түүхийг уншихгүй, шинээр бичихгүй."
+                  : "Memory is paused — the agent will neither read nor record memory."}
+            </span>
+            {confirmClear ? (
+              <div className="us-mem-confirm-row">
+                <button
+                  type="button"
+                  className="us-mem-danger-btn"
+                  onClick={() => {
+                    clearMemory();
+                    setStyleDraft("");
+                    setConfirmClear(false);
+                  }}
+                >
+                  {mn ? "Тийм, бүгдийг устгах" : "Confirm clear"}
+                </button>
+                <button
+                  type="button"
+                  className="us-mem-cancel-btn"
+                  onClick={() => setConfirmClear(false)}
+                >
+                  {mn ? "Болих" : "Cancel"}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="us-mem-cancel-btn"
+                onClick={() => setConfirmClear(true)}
+              >
+                {mn ? "Санах ойг цэвэрлэх" : "Clear memory"}
+              </button>
+            )}
           </div>
         </div>
       </div>

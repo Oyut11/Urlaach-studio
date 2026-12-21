@@ -33,7 +33,8 @@ export function ProjectsHubView() {
   const createProject = useProjects((s) => s.createProject);
   const updateProject = useProjects((s) => s.updateProject);
   const deleteProject = useProjects((s) => s.deleteProject);
-  const setSection = useWorkspace((s) => s.setSection);
+  const openDirectorBrief = useWorkspace((s) => s.openDirectorBrief);
+  const openDirectorCanvas = useWorkspace((s) => s.openDirectorCanvas);
 
   const shotsByProject = useStoryboard((s) => s.shotsByProject);
   const setShots = useStoryboard((s) => s.setShots);
@@ -75,7 +76,7 @@ export function ProjectsHubView() {
 
   function openProjectInDirector(projId: string) {
     setActiveProject(projId);
-    setSection("director");
+    openDirectorCanvas();
   }
 
   function handleCreate(e: React.FormEvent) {
@@ -85,7 +86,7 @@ export function ProjectsHubView() {
     createProject(clean);
     setNewName("");
     setCreating(false);
-    setSection("director");
+    openDirectorBrief();
   }
 
   function startEdit(proj: StudioProject) {

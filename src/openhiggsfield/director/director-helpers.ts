@@ -19,6 +19,7 @@ export type DirectorFeedItem = {
   text: string;
   shotTitle?: string;
   planProposal?: DirectorPlanProposal | null;
+  planApproved?: boolean;
   ts: number;
 };
 
