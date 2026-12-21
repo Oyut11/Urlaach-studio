@@ -64,6 +64,15 @@ export async function POST(request: Request): Promise<NextResponse> {
       ...(body.masterSettingsByProject && typeof body.masterSettingsByProject === "object"
         ? { masterSettingsByProject: body.masterSettingsByProject }
         : {}),
+      ...(Array.isArray(body.chatSessions) ? { chatSessions: body.chatSessions } : {}),
+      ...(typeof body.activeChatId === "string" ? { activeChatId: body.activeChatId } : {}),
+      ...(Array.isArray(body.directorSessions) ? { directorSessions: body.directorSessions } : {}),
+      ...(typeof body.activeDirectorSessionId === "string"
+        ? { activeDirectorSessionId: body.activeDirectorSessionId }
+        : {}),
+      ...(body.agentMemory && typeof body.agentMemory === "object"
+        ? { agentMemory: body.agentMemory }
+        : {}),
     };
 
     await writeFile(tmpPath, JSON.stringify(record, null, 2), "utf8");

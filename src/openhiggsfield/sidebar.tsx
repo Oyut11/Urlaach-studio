@@ -103,14 +103,15 @@ export function Sidebar({
             title={t.brand}
           >
             <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-              <rect width="24" height="24" rx="6" fill="#161412" stroke="rgba(227,154,92,0.55)" />
+              <rect width="24" height="24" rx="6" fill="#110e13" stroke="rgba(240,76,94,0.55)" />
               <path
                 d="M8 6.5v6.5a4 4 0 0 0 8 0V6.5"
                 fill="none"
-                stroke="#e39a5c"
+                stroke="#f04c5e"
                 strokeWidth="2.1"
                 strokeLinecap="round"
               />
+              <circle cx="17.5" cy="6.5" r="1.6" fill="#a78bfa" />
             </svg>
           </button>
 
@@ -137,8 +138,8 @@ export function Sidebar({
           <button
             type="button"
             className="kl-rail-item"
-            data-active={section === "canvas"}
-            onClick={() => setSection("canvas")}
+            data-active={section === "projects"}
+            onClick={() => setSection("projects")}
           >
             <NavIcon d={I.canvas} size={18} />
             <span>{t.hub.railCanvas}</span>
@@ -198,14 +199,15 @@ export function Sidebar({
       <div className="kl-sb-head">
         <button type="button" className="kl-sb-brand" onClick={() => setSection("home")}>
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-            <rect width="24" height="24" rx="5" fill="#161412" stroke="rgba(227,154,92,0.55)" />
+            <rect width="24" height="24" rx="5" fill="#110e13" stroke="rgba(240,76,94,0.55)" />
             <path
               d="M8 6.5v6.5a4 4 0 0 0 8 0V6.5"
               fill="none"
-              stroke="#e39a5c"
+              stroke="#f04c5e"
               strokeWidth="2.1"
               strokeLinecap="round"
             />
+            <circle cx="17.5" cy="6.5" r="1.6" fill="#a78bfa" />
           </svg>
           <span className="kl-sb-brand-name">{t.brand}</span>
         </button>
@@ -344,8 +346,8 @@ export function Sidebar({
         <button
           type="button"
           className="kl-sb-item"
-          data-active={section === "canvas"}
-          onClick={() => setSection("canvas")}
+          data-active={section === "projects"}
+          onClick={() => setSection("projects")}
         >
           <NavIcon d={I.canvas} size={14} />
           <span>{t.hub.navProjects}</span>

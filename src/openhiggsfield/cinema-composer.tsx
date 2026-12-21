@@ -382,9 +382,9 @@ export function CinemaComposer({
               marginBottom: 8,
               borderRadius: 8,
               fontSize: 12,
-              background: "rgba(34, 211, 238, 0.08)",
-              border: "1px solid var(--cyan-32)",
-              color: "var(--cyan)",
+              background: "var(--purple-08)",
+              border: "1px solid var(--purple-32)",
+              color: "var(--purple-strong)",
             }}
           >
             <span>

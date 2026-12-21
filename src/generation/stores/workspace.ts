@@ -8,6 +8,7 @@ import { browserStorage } from "./browser-storage";
 
 export type StudioSection =
   | "home"
+  | "projects"
   | "canvas"
   | "video"
   | "image"
@@ -54,10 +55,15 @@ type WorkspaceState = {
   agentModelId: string;
   /** Transient link so a render launched from Canvas/Storyboard auto-binds back to its shot. */
   pendingShotLink: PendingShotLink | null;
+  /** Transient (never persisted): opens Director Studio Canvas only when user submits a brief or explicitly opens a saved project. */
+  directorCanvasOpen: boolean;
   setSidebarCollapsed: (v: boolean) => void;
   toggleSidebar: () => void;
   toggleTools: () => void;
   setSection: (section: StudioSection) => void;
+  setDirectorCanvasOpen: (open: boolean) => void;
+  openDirectorBrief: () => void;
+  openDirectorCanvas: () => void;
   setHomeTab: (tab: HomeTab) => void;
   setAgentMode: (mode: AgentMode) => void;
   setRunMode: (mode: RunMode) => void;
@@ -75,6 +81,7 @@ type WorkspaceState = {
 
 const VALID_SECTIONS = new Set<StudioSection>([
   "home",
+  "projects",
   "canvas",
   "video",
   "image",
@@ -125,6 +132,7 @@ export const useWorkspace = create<WorkspaceState>()(
       advancedMode: false,
       agentModelId: DEFAULT_AGENT_MODEL_ID,
       pendingShotLink: null,
+      directorCanvasOpen: false,
       setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
       toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
       toggleTools: () => set((s) => ({ toolsExpanded: !s.toolsExpanded })),
@@ -141,8 +149,15 @@ export const useWorkspace = create<WorkspaceState>()(
           set({ section: "canvas" });
           return;
         }
+        if (section === "director") {
+          set({ section: "director", directorCanvasOpen: false });
+          return;
+        }
         set({ section });
       },
+      setDirectorCanvasOpen: (directorCanvasOpen) => set({ directorCanvasOpen }),
+      openDirectorBrief: () => set({ section: "director", directorCanvasOpen: false }),
+      openDirectorCanvas: () => set({ section: "director", directorCanvasOpen: true }),
       setHomeTab: (homeTab) => set({ homeTab }),
       setAgentMode: (agentMode) => set({ agentMode }),
       setRunMode: (runMode) => set({ runMode }),

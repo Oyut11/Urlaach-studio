@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 
 import { auditMongolianLine, checkSyllableFit } from "@/audio/mongolian-guard";
+import { DEFAULT_TTS_MODEL_ID, TTS_MODELS, getTTSModel } from "@/audio/tts-models";
 import { ACTING_STATES, VOICE_CAST } from "@/audio/voice-cast";
 import { MODELS, getModel, parseSettings, type Surface } from "@/generation/catalog";
 import {
@@ -419,10 +420,13 @@ export function VoiceStudioView() {
 
   const [actorId, setActorId] = useState(VOICE_CAST[0]!.id);
   const [stateId, setStateId] = useState(ACTING_STATES[0]!.id);
+  const [ttsModelId, setTtsModelId] = useState(DEFAULT_TTS_MODEL_ID);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [takes, setTakes] = useState<VoiceTake[]>([]);
+
+  const activeTtsModel = useMemo(() => getTTSModel(ttsModelId), [ttsModelId]);
 
   const fit = useMemo(() => checkSyllableFit(text, 6), [text]);
   const findings = useMemo(() => auditMongolianLine(text), [text]);
@@ -459,6 +463,8 @@ export function VoiceStudioView() {
           text: clean,
           voiceActorId: actorId,
           actingStateId: stateId,
+          provider: activeTtsModel.provider,
+          model: activeTtsModel.id,
         }),
       });
       const data = (await res.json()) as {
@@ -474,7 +480,7 @@ export function VoiceStudioView() {
           id: `take-${Date.now().toString(36)}`,
           url: data.url!,
           text: clean,
-          actorName: actor ? (mn ? actor.labelMn : actor.labelEn) : (mn ? "Дуу хоолой" : "AI"),
+          actorName: `${actor ? (mn ? actor.labelMn : actor.labelEn) : mn ? "Дуу хоолой" : "Voice"} · ${activeTtsModel.label}`,
           durationSec: data.durationSec ?? null,
           cached: Boolean(data.cached),
         },
@@ -506,6 +512,39 @@ export function VoiceStudioView() {
               {p.label}
             </button>
           ))}
+        </div>
+
+        <div className="kl-field">
+          <div className="kl-field-row-head">
+            <span className="kl-field-lbl">{mn ? "Дуу хоолойн загвар" : "Voice Model"}</span>
+            <span className="kl-tts-provider-pill">
+              {activeTtsModel.provider === "elevenlabs" ? "ElevenLabs" : "OpenRouter / Gemini"}
+            </span>
+          </div>
+          <div className="kl-tts-grid" role="radiogroup" aria-label={mn ? "Дуу хоолойн загвар" : "TTS model"}>
+            {TTS_MODELS.map((m) => {
+              const selected = m.id === ttsModelId;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  className="kl-tts-card"
+                  data-selected={selected}
+                  onClick={() => setTtsModelId(m.id)}
+                >
+                  <div className="kl-tts-card-top">
+                    <strong className="kl-tts-name">{m.label}</strong>
+                    <span className="kl-tts-tag" data-rec={Boolean(m.recommended)}>
+                      {mn ? m.tagMn : m.tagEn}
+                    </span>
+                  </div>
+                  <span className="kl-tts-desc">{mn ? m.descMn : m.descEn}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="kl-field-grid">

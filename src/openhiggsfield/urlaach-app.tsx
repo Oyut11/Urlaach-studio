@@ -22,7 +22,14 @@ import { compileCinemaPrompt, resolveScopedElements, useCinema } from "@/generat
 import {
   formatMemoryForDirector,
   useAgentHandoff,
+  type PersistedChatSession,
+  type PersistedDirectorSession,
 } from "@/generation/stores/handoff";
+import {
+  compileAgentMemoryContext,
+  useAgentMemory,
+  type AgentMemorySnapshot,
+} from "@/generation/stores/memory";
 import { useElements, type ElementKind } from "@/generation/stores/elements";
 import { useActiveProject, useProjects, type ContentFormat } from "@/generation/stores/projects";
 import { useImagePrompt, useVideoPrompt } from "@/generation/stores/prompt";
@@ -43,6 +50,7 @@ import { ChatModeView } from "./chat-mode-view";
 import { CinemaComposer } from "./cinema-composer";
 import { CopilotDrawer } from "./copilot-drawer";
 import { DirectorModeView } from "./director-mode-view";
+import { ProjectsHubView } from "./projects-hub-view";
 import { durationBadge, metaOf, ratioToCss } from "./data";
 import { fileNameFor, saveFile } from "./download";
 import { Gallery } from "./gallery";
@@ -203,6 +211,11 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
   const activeProjectId = useProjects((s) => s.activeProjectId);
   const projectsList = useProjects((s) => s.projects);
   const shotsByProject = useStoryboard((s) => s.shotsByProject);
+  const chatSessions = useAgentHandoff((s) => s.chatSessions);
+  const activeChatId = useAgentHandoff((s) => s.activeChatId);
+  const directorSessions = useAgentHandoff((s) => s.directorSessions);
+  const activeDirectorSessionId = useAgentHandoff((s) => s.activeDirectorSessionId);
+  const memoryUpdatedAt = useAgentMemory((s) => s.updatedAt);
   const [diskHydrated, setDiskHydrated] = useState(false);
 
   const [history, setHistory] = useState<RunRecord[]>([]);
@@ -322,6 +335,29 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
         if (Array.isArray(data.history) && data.history.length > 0) {
           setHistory((cur) => mergeHistory(data.history as RunRecord[], cur));
         }
+        if (Array.isArray(data.chatSessions) && data.chatSessions.length > 0) {
+          useAgentHandoff
+            .getState()
+            .hydrateChatSessions(
+              data.chatSessions as PersistedChatSession[],
+              typeof data.activeChatId === "string" ? data.activeChatId : undefined,
+            );
+        }
+        if (Array.isArray(data.directorSessions) && data.directorSessions.length > 0) {
+          useAgentHandoff
+            .getState()
+            .hydrateDirectorSessions(
+              data.directorSessions as PersistedDirectorSession[],
+              typeof data.activeDirectorSessionId === "string"
+                ? data.activeDirectorSessionId
+                : null,
+            );
+        }
+        if (data.agentMemory && typeof data.agentMemory === "object") {
+          useAgentMemory
+            .getState()
+            .hydrateFromDisk(data.agentMemory as Partial<AgentMemorySnapshot>);
+        }
       })
       .catch(() => {})
       .finally(() => {
@@ -332,10 +368,21 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     };
   }, []);
 
-  // Auto-persist full Studio State (incl. gallery history, folders & trash) to disk JSON (debounced)
+  // Auto-persist full Studio State (incl. gallery history, chat history & agent memory) to disk JSON (debounced)
   useEffect(() => {
     if (!diskHydrated || !historyLoaded) return;
     const timer = setTimeout(() => {
+      const mem = useAgentMemory.getState();
+      const agentMemorySnapshot: AgentMemorySnapshot = {
+        enabled: mem.enabled,
+        talkingStyle: mem.talkingStyle,
+        visualPreferences: mem.visualPreferences,
+        projectTendencies: mem.projectTendencies,
+        preferredDurations: mem.preferredDurations,
+        workHistory: mem.workHistory,
+        customNotes: mem.customNotes,
+        updatedAt: mem.updatedAt,
+      };
       void fetch("/api/studio-state", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -351,6 +398,11 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
           activeChapterByProject,
           worldLockByProject,
           masterSettingsByProject,
+          chatSessions,
+          activeChatId,
+          directorSessions,
+          activeDirectorSessionId,
+          agentMemory: agentMemorySnapshot,
         }),
       }).catch(() => {});
     }, 900);
@@ -369,6 +421,11 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     activeChapterByProject,
     worldLockByProject,
     masterSettingsByProject,
+    chatSessions,
+    activeChatId,
+    directorSessions,
+    activeDirectorSessionId,
+    memoryUpdatedAt,
   ]);
 
   // Single source of truth: invalidate cached chapter/master MP4s whenever any writer
@@ -977,6 +1034,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             mode: "chapter_shots",
             agentModelId,
             conversationMemory: conversationMemory || undefined,
+            agentMemory: compileAgentMemoryContext() || undefined,
             projectName: project.name,
             format: project.format,
             aspectRatio: project.aspectRatio,
@@ -1076,6 +1134,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
         targetDuration?: number;
         uploadedScript?: string;
         conversationMemory?: string;
+        stayInDirector?: boolean;
       },
     ) => {
       const clean = promptText.trim();
@@ -1106,6 +1165,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
               mode: "outline",
               agentModelId,
               conversationMemory,
+              agentMemory: compileAgentMemoryContext() || undefined,
               projectName: project.name,
               concept: clean,
               script: scriptText,
@@ -1180,7 +1240,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             defaultVoiceActorId,
           });
           setShots(project.id, []);
-          setSection("canvas");
+          if (!options?.stayInDirector) setSection("canvas");
           return;
         }
 
@@ -1193,6 +1253,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             mode: "shots",
             agentModelId,
             conversationMemory,
+            agentMemory: compileAgentMemoryContext() || undefined,
             projectName: project.name,
             concept: clean,
             script: scriptText,
@@ -1235,7 +1296,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                 },
               ];
         setShots(project.id, mapped);
-        setSection("canvas");
+        if (!options?.stayInDirector) setSection("canvas");
       } catch (caught) {
         if (targetDur >= 120) {
           setError(caught instanceof Error ? caught.message : "Failed to plan chapters");
@@ -1251,7 +1312,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
               keyframeApproved: false,
             },
           ]);
-          setSection("canvas");
+          if (!options?.stayInDirector) setSection("canvas");
         }
       } finally {
         setDirecting(false);
@@ -1359,7 +1420,8 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                   section === "image" ||
                   section === "audio" ||
                   section === "chat" ||
-                  section === "director"
+                  section === "director" ||
+                  section === "projects"
                     ? "cm-main-canvas"
                     : "us-canvas"
                 }
@@ -1444,6 +1506,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                     onScanStatus={handleScanStatus}
                   />
                 )}
+                {section === "projects" && <ProjectsHubView />}
                 {section === "characters" && <CharactersHubView />}
                 {section === "brand" && <BrandKitView />}
                 {section === "canvas" && (
@@ -1474,7 +1537,14 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                 {section === "director" && (
                   <DirectorModeView
                     directing={directing}
+                    latestMasterUrl={latestMasterUrl}
+                    assembling={publishing || stitchingMaster}
+                    expandingChapterId={expandingChapterId}
                     onStartDirector={startDirectorFromHome}
+                    onExpandChapter={expandChapterShots}
+                    onAssembleChapter={assembleChapter}
+                    onAssembleFinal={assembleFinal}
+                    onStitchMaster={stitchMaster}
                     onScanStatus={handleScanStatus}
                   />
                 )}
@@ -1510,7 +1580,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                 )}
               </main>
 
-              {(section === "canvas" || (section === "assets" && activeFolderId !== "trash")) && (
+              {section === "canvas" && (
                 <CinemaComposer busy={busy} onGenerate={() => void generate()} />
               )}
             </div>
