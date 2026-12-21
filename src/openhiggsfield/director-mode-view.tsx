@@ -519,7 +519,7 @@ export function DirectorModeView({
         <h1 className="oa-dir-title">
           {mn ? (
             <>
-              Дараагийн видеогоо <span className="oa-hero-muted">шууд найруул</span>
+              Хүссэн бичлэгийг тань <span className="oa-hero-muted">хамтдаа урлъя.</span>
             </>
           ) : (
             <>

@@ -115,6 +115,12 @@ export function ProjectVaultPane(props: {
 
       {rightTab === "elements" ? (
         <div className="ds-right-body">
+          <div className="ds-vault-proj-head">
+            <span className="ds-vault-lbl">
+              {mn ? "Төсөл:" : "Project:"} <strong>{projectName}</strong>
+            </span>
+          </div>
+
           <div className="ds-right-actions">
             <button
               type="button"
@@ -233,6 +239,19 @@ export function ProjectVaultPane(props: {
                       <strong>{el.name}</strong>
                       <span className="ds-el-handle">@{el.handle}</span>
                     </div>
+                    <span className="ds-el-kind">
+                      {el.kind === "character"
+                        ? mn ? "Дүр" : "Character"
+                        : el.kind === "location"
+                          ? mn ? "Орчин" : "Location"
+                          : el.kind === "prop"
+                            ? mn ? "Эд зүйлс" : "Prop"
+                            : el.kind === "brand"
+                              ? mn ? "Брэнд" : "Brand"
+                              : el.kind === "narrator"
+                                ? mn ? "Өгүүлэгч" : "Narrator"
+                                : mn ? "Хэв маяг" : "Style"}
+                    </span>
                     {el.description && <p className="ds-el-desc">{el.description}</p>}
                   </div>
                 </div>

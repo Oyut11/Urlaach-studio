@@ -36,6 +36,7 @@ import { uploadMedia, type UploadScanPhase } from "@/generation/upload";
 import { useLocale } from "@/i18n";
 
 import { DirectorAgentPane } from "./director/director-agent-pane";
+import { DirectorOptionsBar } from "./director/director-options-bar";
 import {
   VISUAL_ELEMENT_KINDS,
   buildShotRevisionPatch,
@@ -397,6 +398,7 @@ export function DirectorStudioCanvas(props: {
   }
 
   const consumedIdeaRef = useRef<string | null>(null);
+
   const resolution: ProjectResolution = project.resolution ?? "1080p";
   const dynamicRange: ProjectDynamicRange = project.dynamicRange ?? "standard";
   const clipDuration = project.clipDuration ?? 5;
@@ -626,7 +628,7 @@ export function DirectorStudioCanvas(props: {
         pushFeed(
           "agent",
           mn
-            ? `"${file.name}" аяыг төслийн дэвсгэр хөгжмөөр нэмлээ. Эцсийн бичлэг угсрахад ярианы дуутай автоматаар зохицуулан нийлүүлнэ.`
+            ? `"${file.name}" аяыг төслийн дэвсгэр хөгжмөөр нэмлээ. Эцсийн видеог нэгтгэхэд ярианы дуутай автоматаар зохицуулан нийлүүлнэ.`
             : `Added "${file.name}" as project background music. It will be auto-ducked beneath dialogue during final assembly.`,
         );
         return;
@@ -835,6 +837,26 @@ export function DirectorStudioCanvas(props: {
           styleNote: lockedStyleDirective,
         });
       }
+
+      // Auto-save every approved character, location, object/prop, and brand from the plan
+      // directly into Дүр ба орчин under this exact project.
+      if (Array.isArray(plan.elements) && plan.elements.length > 0) {
+        const upsertEl = useElements.getState().upsertElementByHandle;
+        for (const el of plan.elements) {
+          if (!el.name?.trim()) continue;
+          const saved = upsertEl({
+            kind: el.kind,
+            name: el.name.trim(),
+            handle: el.handle?.trim() || el.name.trim(),
+            description: el.description?.trim() || "",
+            voiceActorId: el.voiceActorId,
+            projectId: project.id,
+            projectName: project.name,
+            locked: true,
+          });
+          attachElementToWorld(project.id, saved.id);
+        }
+      }
       useAgentMemory.getState().recordProjectActivity({
         kind: "plan",
         title: plan.title || project.name,
@@ -1003,6 +1025,7 @@ export function DirectorStudioCanvas(props: {
               description: el.description,
               imageUrl: el.imageUrl,
               projectId: project.id,
+              projectName: project.name,
               locked: true,
             });
             attachElementToWorld(project.id, created.id);
@@ -1087,7 +1110,7 @@ export function DirectorStudioCanvas(props: {
                   ? "Нэгтгэж байна..."
                   : "Assembling..."
                 : mn
-                  ? "Эцсийн видео угсрах"
+                  ? "Эцсийн видеог нэгтгэх"
                   : "Assemble Final Video"}
             </button>
 
@@ -1110,6 +1133,68 @@ export function DirectorStudioCanvas(props: {
             </button>
           </div>
         </header>
+
+        <DirectorOptionsBar
+          mn={mn}
+          isBusy={isBusy}
+          targetDuration={project.targetDuration}
+          onTargetDurationChange={(sec) => updateActiveProject({ targetDuration: sec })}
+          resolution={resolution}
+          dynamicRange={dynamicRange}
+          clipDuration={clipDuration}
+          aspectRatio={project.aspectRatio || "16:9"}
+          videoModelId={crew.videoModelId}
+          onResolutionChange={(res: ProjectResolution) => updateActiveProject({ resolution: res })}
+          onDynamicRangeChange={(dr: ProjectDynamicRange) =>
+            updateActiveProject({ dynamicRange: dr })
+          }
+          onClipDurationChange={(sec: number) => {
+            updateActiveProject({ clipDuration: sec });
+            if (selectedShot && !selectedShot.videoUrl) {
+              updateShot(project.id, selectedShot.id, { duration: sec });
+            } else {
+              for (const sh of visibleShots) {
+                if (!sh.videoUrl && !sh.voiceAudioUrl) {
+                  updateShot(project.id, sh.id, { duration: sec });
+                }
+              }
+            }
+          }}
+          onAspectRatioChange={(ratio: ProjectAspectRatio) =>
+            updateActiveProject({ aspectRatio: ratio })
+          }
+          onSwitchVideoModel={(modelId: string) => crew.selectVideoModel(modelId)}
+          lockedStyle={project.lockedStyle}
+          onClearLockedStyle={() => {
+            updateActiveProject({ lockedStyle: undefined });
+            setWorldLock(project.id, { ...worldLock, styleNote: "" });
+          }}
+          imageModelLabel={crew.imageModelLabel}
+          videoModelLabel={crew.videoModelLabel}
+          ttsModelLabel={crew.ttsModelLabel}
+          imageConfirmed={crew.imageConfirmed}
+          videoConfirmed={crew.videoConfirmed}
+          ttsConfirmed={crew.ttsConfirmed}
+          ttsDisabledByUser={crew.ttsDisabledByUser}
+          hasBgm={Boolean(project.bgmAudioUrl)}
+          onUploadBgm={(f) => void handleAttachFile(f)}
+          onClearBgm={() => {
+            updateActiveProject({ bgmAudioUrl: undefined });
+            pushFeed(
+              "agent",
+              mn
+                ? "Дэвсгэр хөгжмийг төслөөс арилгалаа. Хүсвэл шинэ хөгжим оруулж болно."
+                : "Removed background music from this project. You can upload a new track anytime.",
+            );
+          }}
+          permissionGate={crew.permissionGate}
+          activeProposal={crew.activeProposal}
+          onOpenPermission={crew.setPermissionGate}
+          onConfirmPermission={crew.confirmPermission}
+          onSkipTts={crew.skipTtsPermission}
+          visibleShots={visibleShots}
+          missingElementCount={missingVisualElements.length}
+        />
 
         {isChapterMode && (
           <div className="ds-chapter-strip">
@@ -1366,42 +1451,8 @@ export function DirectorStudioCanvas(props: {
         <DirectorAgentPane
           mn={mn}
           isBusy={isBusy}
-          consulting={consulting}
-          onStopConsulting={stopCowork}
           workflowStage={workflowStage}
           hasScenes={hasScenesOrChapters}
-          targetDuration={project.targetDuration}
-          onTargetDurationChange={(sec) => updateActiveProject({ targetDuration: sec })}
-          resolution={resolution}
-          dynamicRange={dynamicRange}
-          clipDuration={clipDuration}
-          aspectRatio={project.aspectRatio || "16:9"}
-          videoModelId={crew.videoModelId}
-          onResolutionChange={(res: ProjectResolution) => updateActiveProject({ resolution: res })}
-          onDynamicRangeChange={(dr: ProjectDynamicRange) =>
-            updateActiveProject({ dynamicRange: dr })
-          }
-          onClipDurationChange={(sec: number) => {
-            updateActiveProject({ clipDuration: sec });
-            if (selectedShot && !selectedShot.videoUrl) {
-              updateShot(project.id, selectedShot.id, { duration: sec });
-            } else {
-              for (const sh of visibleShots) {
-                if (!sh.videoUrl && !sh.voiceAudioUrl) {
-                  updateShot(project.id, sh.id, { duration: sec });
-                }
-              }
-            }
-          }}
-          onAspectRatioChange={(ratio: ProjectAspectRatio) =>
-            updateActiveProject({ aspectRatio: ratio })
-          }
-          onSwitchVideoModel={(modelId: string) => crew.selectVideoModel(modelId)}
-          lockedStyle={project.lockedStyle}
-          onClearLockedStyle={() => {
-            updateActiveProject({ lockedStyle: undefined });
-            setWorldLock(project.id, { ...worldLock, styleNote: "" });
-          }}
           onRequestPlanNow={() =>
             void sendCoworkTurn({
               userText: mn
@@ -1421,31 +1472,7 @@ export function DirectorStudioCanvas(props: {
             if (consulting) stopCowork();
             else crew.stopCrew();
           }}
-          imageModelLabel={crew.imageModelLabel}
-          videoModelLabel={crew.videoModelLabel}
-          ttsModelLabel={crew.ttsModelLabel}
-          imageConfirmed={crew.imageConfirmed}
-          videoConfirmed={crew.videoConfirmed}
-          ttsConfirmed={crew.ttsConfirmed}
-          ttsDisabledByUser={crew.ttsDisabledByUser}
-          hasBgm={Boolean(project.bgmAudioUrl)}
-          onUploadBgm={(f) => void handleAttachFile(f)}
-          onClearBgm={() => {
-            updateActiveProject({ bgmAudioUrl: undefined });
-            pushFeed(
-              "agent",
-              mn
-                ? "Дэвсгэр хөгжмийг төслөөс арилгалаа. Хүсвэл шинэ хөгжим оруулж болно."
-                : "Removed background music from this project. You can upload a new track anytime.",
-            );
-          }}
-          permissionGate={crew.permissionGate}
-          activeProposal={crew.activeProposal}
-          onOpenPermission={crew.setPermissionGate}
-          onConfirmPermission={crew.confirmPermission}
-          onSkipTts={crew.skipTtsPermission}
           visibleShots={visibleShots}
-          missingElementCount={missingVisualElements.length}
           stats={stats}
           onRunVoice={() => crew.requestGatedRun("tts", { type: "voice" })}
           onRunKeyframes={() => crew.requestGatedRun("image", { type: "keyframes" })}

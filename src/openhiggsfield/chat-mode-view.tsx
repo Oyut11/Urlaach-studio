@@ -730,7 +730,7 @@ export function ChatModeView({
               <h2 className="oa-chat-hero-title">
                 {mn ? (
                   <>
-                    Хэлээд л <span className="oa-hero-muted">бүтээ</span>
+                    Ярилцаад л <span className="oa-hero-muted">урлъя.</span>
                   </>
                 ) : (
                   <>
