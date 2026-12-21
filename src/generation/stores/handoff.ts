@@ -5,7 +5,11 @@ import { persist } from "zustand/middleware";
 
 import type { AgentUsage } from "@/generation/agent-cache";
 import type { ModelProposal } from "@/generation/catalog/agent-models";
-import type { DirectorFeedItem } from "@/openhiggsfield/director/director-helpers";
+import {
+  hasSubstantiveDirectorFeed,
+  pruneEmptyDirectorSessions,
+  type DirectorFeedItem,
+} from "@/openhiggsfield/director/director-helpers";
 import type { ContentFormat } from "./projects";
 import { browserStorage } from "./browser-storage";
 
@@ -148,6 +152,7 @@ type AgentHandoffState = {
   ) => void;
   renameDirectorSession: (id: string, title: string) => void;
   deleteDirectorSession: (id: string) => void;
+  deleteProjectDirectorSessions: (projectId: string) => void;
   hydrateDirectorSessions: (
     sessions: PersistedDirectorSession[],
     activeId?: string | null,
@@ -296,6 +301,20 @@ export const useAgentHandoff = create<AgentHandoffState>()(
           return { directorSessions: remaining, activeDirectorSessionId: nextActive };
         }),
 
+      deleteProjectDirectorSessions: (projectId) =>
+        set((s) => {
+          const remaining = s.directorSessions.filter((sess) => sess.projectId !== projectId);
+          const activeStillExists =
+            s.activeDirectorSessionId &&
+            remaining.some((sess) => sess.id === s.activeDirectorSessionId);
+          return {
+            directorSessions: remaining,
+            activeDirectorSessionId: activeStillExists
+              ? s.activeDirectorSessionId
+              : (remaining[0]?.id ?? null),
+          };
+        }),
+
       hydrateDirectorSessions: (sessions, activeId) =>
         set((s) => {
           if (!Array.isArray(sessions) || sessions.length === 0) return s;
@@ -311,15 +330,25 @@ export const useAgentHandoff = create<AgentHandoffState>()(
               map.set(local.id, local);
             }
           }
-          const merged = Array.from(map.values())
-            .sort((a, b) => b.updatedAt - a.updatedAt)
-            .slice(0, MAX_SESSIONS);
-          const nextActive =
+          const sorted = Array.from(map.values())
+            .sort((a, b) => b.updatedAt - a.updatedAt);
+          const merged = pruneEmptyDirectorSessions(sorted).slice(0, MAX_SESSIONS);
+          const candidateActive =
             activeId && merged.some((m) => m.id === activeId)
               ? activeId
               : s.activeDirectorSessionId && merged.some((m) => m.id === s.activeDirectorSessionId)
                 ? s.activeDirectorSessionId
-                : (merged[0]?.id ?? null);
+                : null;
+          const activeSession = candidateActive
+            ? merged.find((m) => m.id === candidateActive)
+            : undefined;
+          const nextActive =
+            activeSession && hasSubstantiveDirectorFeed(activeSession.feed)
+              ? activeSession.id
+              : (merged.find((m) => hasSubstantiveDirectorFeed(m.feed))?.id ??
+                activeSession?.id ??
+                merged[0]?.id ??
+                null);
           return { directorSessions: merged, activeDirectorSessionId: nextActive };
         }),
 

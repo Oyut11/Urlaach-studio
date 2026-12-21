@@ -8,6 +8,10 @@ import {
   type ModelProposal,
 } from "@/generation/catalog/agent-models";
 import {
+  CREATIVE_STYLE_AGNOSTIC_DOCTRINE_EN,
+  CREATIVE_STYLE_AGNOSTIC_DOCTRINE_MN,
+} from "@/generation/catalog/creative-doctrine";
+import {
   URLAACH_SAFETY_POLICY_EN,
   URLAACH_SAFETY_POLICY_MN,
   checkPreFlightSafety,
@@ -46,6 +50,8 @@ const STATIC_ASSISTANT_PROMPT_MN = `Та бол "Урлаач Студи"-ийн
   Эхлээд аль зургийн загвар ашиглахыг асуугаад хариуныхаа төгсгөлд ганц тэмдэглэгээ нэм:
   [[MODEL_PROPOSAL:{"kind":"image","promptDraft":"Тодорхой дүрслэлийн бичвэр","reasonMn":"Товч, ойлгомжтой монгол тайлбар"}]]
 
+${CREATIVE_STYLE_AGNOSTIC_DOCTRINE_MN}
+
 ${URLAACH_SAFETY_POLICY_MN}`;
 
 const STATIC_ASSISTANT_PROMPT_EN = `You are the Creative Assistant inside Urlaach Studio's Chat Mode. You are SEPARATE from Director Mode.
@@ -55,6 +61,8 @@ const STATIC_ASSISTANT_PROMPT_EN = `You are the Creative Assistant inside Urlaac
      [[DIRECTOR_HANDOFF:{"reasonEn":"Short plain-language reason","briefSummary":"Concise summary of every goal, tone, character, style, and duration discussed","suggestedDurationSec":120,"suggestedFormat":"brand_ad"}]]
   3. Explicit Decision to Generate an Image / Poster: Ask permission for which image model to apply first and append:
      [[MODEL_PROPOSAL:{"kind":"image","promptDraft":"Clean cinematic English prompt","reasonEn":"Short plain-language reason"}]]
+
+${CREATIVE_STYLE_AGNOSTIC_DOCTRINE_EN}
 
 ${URLAACH_SAFETY_POLICY_EN}`;
 

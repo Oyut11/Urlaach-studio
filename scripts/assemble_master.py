@@ -45,7 +45,9 @@ def wrap_lines(text: str, draw: ImageDraw.ImageDraw, font: ImageFont.FreeTypeFon
 def render_subtitle_png(text: str, w: int, h: int, out_path: Path):
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
-    font_size = 44 if h > w else 38
+    short_edge = min(w, h)
+    base_size = 44 if h > w else 38
+    font_size = max(24, int(round(base_size * (short_edge / 1080.0))))
     font = load_font(font_size)
     lines = wrap_lines(text, draw, font, int(w * 0.80))
     if not lines:
@@ -125,14 +127,34 @@ def verify_clean_metadata(out_path: str) -> bool:
     return True
 
 
-def dimensions_for_aspect(aspect: str) -> tuple[int, int]:
-    if aspect == "16:9":
-        return 1920, 1080
-    if aspect == "1:1":
-        return 1080, 1080
-    if aspect == "4:5":
-        return 1080, 1350
-    return 1080, 1920
+def _even(n: float) -> int:
+    return max(2, int(round(n / 2.0)) * 2)
+
+
+def dimensions_for_aspect(aspect: str, resolution: str = "1080p") -> tuple[int, int]:
+    short_side = 720 if resolution == "720p" else (2160 if resolution == "4K" else 1080)
+    ratios: dict[str, tuple[float, float]] = {
+        "21:9": (21.0, 9.0),
+        "16:9": (16.0, 9.0),
+        "4:3": (4.0, 3.0),
+        "1:1": (1.0, 1.0),
+        "3:4": (3.0, 4.0),
+        "4:5": (4.0, 5.0),
+        "9:16": (9.0, 16.0),
+    }
+    rw, rh = ratios.get((aspect or "16:9").strip(), (9.0, 16.0))
+    if rw >= rh:
+        return _even(short_side * (rw / rh)), _even(short_side)
+    return _even(short_side), _even(short_side * (rh / rw))
+
+
+def dynamic_range_grade(dynamic_range: str) -> tuple[str, str]:
+    """Returns (optional Rec.709 color-grade filter, x264 CRF) for Standard / Cinema / Vivid presets."""
+    if dynamic_range == "hdr":
+        return "eq=contrast=1.06:saturation=1.10:gamma=1.03", "16"
+    if dynamic_range == "dolby_vision":
+        return "eq=contrast=1.10:brightness=-0.01:saturation=1.14:gamma=1.04", "15"
+    return "", "17"
 
 
 def build_master_audio(
@@ -218,7 +240,10 @@ def run_master_stitch(spec: dict):
     trans_dur: float = float(spec.get("transitionDurationSec", 0.4))
     bgm_path: str | None = spec.get("bgmPath")
     target_lufs: float = float(spec.get("targetLufs", -16.0))
-    W, H = dimensions_for_aspect(spec.get("aspectRatio", "16:9"))
+    resolution: str = str(spec.get("resolution", "1080p"))
+    dynamic_range: str = str(spec.get("dynamicRange", "standard"))
+    W, H = dimensions_for_aspect(spec.get("aspectRatio", "16:9"), resolution)
+    dr_vf, final_crf = dynamic_range_grade(dynamic_range)
 
     with tempfile.TemporaryDirectory(prefix="urlaach_stitch_") as tmp:
         tmp_dir = Path(tmp)
@@ -230,7 +255,8 @@ def run_master_stitch(spec: dict):
             dur = probe_duration(src)
             has_a = probe_has_audio(src)
             norm = tmp_dir / f"ch_norm_{idx:02d}.mp4"
-            vf = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps=24,setsar=1"
+            vf_base = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps=24,setsar=1"
+            vf = f"{vf_base},{dr_vf}" if dr_vf else vf_base
             if has_a:
                 cmd = [
                     "ffmpeg", "-y", "-v", "error", "-i", src,
@@ -339,7 +365,8 @@ def run_master_stitch(spec: dict):
                 "-stream_loop", "-1", "-t", f"{total_dur:.3f}", "-i", str(bgm_path),
                 "-filter_complex", fg_master,
                 "-map", "0:v:0", "-map", "[aout]",
-                "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p", "-r", "24",
+                "-c:v", "libx264", "-preset", "medium", "-crf", final_crf, "-pix_fmt", "yuv420p",
+                "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-r", "24",
                 "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
                 "-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact",
                 "-flags:v", "+bitexact", "-flags:a", "+bitexact", "-movflags", "+faststart",
@@ -350,7 +377,8 @@ def run_master_stitch(spec: dict):
                 "ffmpeg", "-y", "-v", "error",
                 "-i", str(stitched),
                 "-map", "0:v:0", "-map", "0:a:0",
-                "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p", "-r", "24",
+                "-c:v", "libx264", "-preset", "medium", "-crf", final_crf, "-pix_fmt", "yuv420p",
+                "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-r", "24",
                 "-af", f"loudnorm=I={target_lufs}:TP=-1.2:LRA=11",
                 "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
                 "-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact",
@@ -374,7 +402,10 @@ def run_shots_assembly(spec: dict):
     voiceover_path = spec.get("voiceoverPath")
     bgm_path = spec.get("bgmPath")
     target_lufs = float(spec.get("targetLufs", -14.0))
-    W, H = dimensions_for_aspect(spec.get("aspectRatio", "9:16"))
+    resolution = str(spec.get("resolution", "1080p"))
+    dynamic_range = str(spec.get("dynamicRange", "standard"))
+    W, H = dimensions_for_aspect(spec.get("aspectRatio", "9:16"), resolution)
+    dr_vf, final_crf = dynamic_range_grade(dynamic_range)
 
     with tempfile.TemporaryDirectory(prefix="urlaach_asm_") as tmp:
         tmp_dir = Path(tmp)
@@ -387,10 +418,12 @@ def run_shots_assembly(spec: dict):
             src = sh["videoPath"]
             dur = probe_duration(src)
             norm = tmp_dir / f"norm_{idx:02d}.mp4"
+            vf_base = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps=24,setsar=1"
+            vf = f"{vf_base},{dr_vf}" if dr_vf else vf_base
             subprocess.run(
                 [
                     "ffmpeg", "-y", "-v", "error", "-i", src,
-                    "-vf", f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps=24",
+                    "-vf", vf,
                     "-c:v", "libx264", "-preset", "fast", "-crf", "16", "-pix_fmt", "yuv420p",
                     "-an", str(norm),
                 ],
@@ -448,7 +481,8 @@ def run_shots_assembly(spec: dict):
 
         cmd += audio_map
         cmd += [
-            "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p", "-r", "24",
+            "-c:v", "libx264", "-preset", "medium", "-crf", final_crf, "-pix_fmt", "yuv420p",
+            "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-r", "24",
             "-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact",
             "-flags:v", "+bitexact", "-flags:a", "+bitexact", "-movflags", "+faststart",
             out_path,

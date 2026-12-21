@@ -11,6 +11,12 @@ import { estimateGenerationCostUsd } from "./pricing";
 import type { ProjectChapter, ProjectWorldLock } from "./stores/chapters";
 import { compileCinemaPrompt, resolveScopedElements, type CinemaPresets } from "./stores/cinema";
 import type { StudioElement } from "./stores/elements";
+import {
+  compileLockedStyleDirective,
+  type LockedVisualStyle,
+  type ProjectDynamicRange,
+  type ProjectResolution,
+} from "./stores/projects";
 import type { StoryboardShot } from "./stores/storyboard";
 
 export type CrewStage = "idle" | "voice" | "elements" | "keyframes" | "videos";
@@ -105,11 +111,78 @@ export function pickFittedShotDuration(
   return { duration: max, clipped: true, maxModelSec: max, spokenSec };
 }
 
+function dynamicRangeDirective(dr?: ProjectDynamicRange): string {
+  if (dr === "hdr") {
+    return "high dynamic range HDR cinematography, luminous highlight roll-off, rich shadow detail, wide 10-bit color volume";
+  }
+  if (dr === "dolby_vision") {
+    return "Dolby Vision theatrical cinema mastering look, deep obsidian blacks, gleaming specular highlights, expanded tonal latitude";
+  }
+  return "";
+}
+
+function appendDynamicRange(prompt: string, dr?: ProjectDynamicRange): string {
+  const dir = dynamicRangeDirective(dr);
+  if (!dir) return prompt;
+  if (prompt.toLowerCase().includes("hdr") || prompt.toLowerCase().includes("dolby vision")) {
+    return prompt;
+  }
+  return `${prompt.replace(/[.\s]+$/, "")}. ${dir}.`;
+}
+
+function resolveModelResolution(
+  surface: "image" | "video",
+  supported: readonly string[],
+  fallback: string,
+  preferred?: ProjectResolution,
+): string {
+  if (!preferred) return fallback;
+  if (surface === "video") {
+    if (supported.includes(preferred)) return preferred;
+    if (preferred === "4K") {
+      if (supported.includes("2K")) return "2K";
+      if (supported.includes("1080p")) return "1080p";
+      if (supported.includes("768p")) return "768p";
+      if (supported.includes("720p")) return "720p";
+    }
+    if (preferred === "1080p") {
+      if (supported.includes("768p")) return "768p";
+      if (supported.includes("720p")) return "720p";
+    }
+    if (preferred === "720p") {
+      if (supported.includes("768p")) return "768p";
+      if (supported.includes("480p")) return "480p";
+    }
+    return fallback;
+  }
+  // Image surface: map 720p -> 1K, 1080p -> 1.5K or 2K, 4K -> 2K
+  if (preferred === "720p" && supported.includes("1K")) return "1K";
+  if (preferred === "4K" && supported.includes("2K")) return "2K";
+  if (preferred === "1080p") {
+    if (supported.includes("1.5K")) return "1.5K";
+    if (supported.includes("2K")) return "2K";
+    if (supported.includes("1K")) return "1K";
+  }
+  return fallback;
+}
+
+function resolveModelAspectRatio(
+  supported: readonly string[],
+  fallback: string,
+  preferred: string,
+): string {
+  if (supported.includes(preferred)) return preferred;
+  // Preserve orientation when a widescreen ratio like 21:9 is not natively listed
+  if (preferred === "21:9" && supported.includes("16:9")) return "16:9";
+  if (preferred === "4:5" && supported.includes("3:4")) return "3:4";
+  return fallback;
+}
+
 /** Resolves a model-safe resolution & aspect ratio settings object. */
 function buildModelSettings(
   modelId: string,
   preferredAspectRatio: string,
-  extra?: { duration?: number; generateAudio?: boolean },
+  extra?: { duration?: number; generateAudio?: boolean; resolution?: ProjectResolution },
 ): Record<string, unknown> {
   const model = OPENROUTER_MODELS.find((m) => m.id === modelId);
   const settings: Record<string, unknown> = {};
@@ -117,14 +190,17 @@ function buildModelSettings(
 
   const ar = model.settings.aspectRatio;
   if (ar?.type === "enum") {
-    settings.aspectRatio = ar.values.includes(preferredAspectRatio)
-      ? preferredAspectRatio
-      : ar.default;
+    settings.aspectRatio = resolveModelAspectRatio(ar.values, ar.default, preferredAspectRatio);
   }
 
   const res = model.settings.resolution;
   if (res?.type === "enum") {
-    settings.resolution = res.default;
+    settings.resolution = resolveModelResolution(
+      model.surface,
+      res.values,
+      res.default,
+      extra?.resolution,
+    );
   }
 
   const out = model.settings.outputFormat;
@@ -208,22 +284,27 @@ export function estimateChapterBatchCostUsd(params: {
   modelId: string;
   shots?: readonly StoryboardShot[];
   missingElementCount?: number;
+  resolution?: ProjectResolution;
 }): { count: number; totalUsd: number } {
   const { kind, modelId } = params;
   const model = OPENROUTER_MODELS.find((m) => m.id === modelId);
-  const defaultRes = model?.settings.resolution?.type === "enum" ? model.settings.resolution.default : undefined;
+  const resField = model?.settings.resolution;
+  const effectiveRes =
+    model && resField?.type === "enum"
+      ? resolveModelResolution(model.surface, resField.values, resField.default, params.resolution)
+      : undefined;
 
   if (kind === "elements") {
     const count = Math.max(0, params.missingElementCount ?? 0);
     if (count === 0) return { count: 0, totalUsd: 0 };
-    const perImg = estimateGenerationCostUsd(modelId, { resolution: defaultRes }, 1);
+    const perImg = estimateGenerationCostUsd(modelId, { resolution: effectiveRes }, 1);
     return { count, totalUsd: Math.round(perImg * count * 1000) / 1000 };
   }
 
   if (kind === "keyframes") {
     const pending = (params.shots ?? []).filter((s) => !s.keyframeUrl);
     if (pending.length === 0) return { count: 0, totalUsd: 0 };
-    const perImg = estimateGenerationCostUsd(modelId, { resolution: defaultRes }, 1);
+    const perImg = estimateGenerationCostUsd(modelId, { resolution: effectiveRes }, 1);
     return { count: pending.length, totalUsd: Math.round(perImg * pending.length * 1000) / 1000 };
   }
 
@@ -237,7 +318,7 @@ export function estimateChapterBatchCostUsd(params: {
     const { duration } = clampDurationForModel(shot.duration, modelId);
     total += estimateGenerationCostUsd(
       modelId,
-      { resolution: defaultRes, duration, generateAudio: false },
+      { resolution: effectiveRes, duration, generateAudio: false },
       1,
     );
   }
@@ -353,7 +434,10 @@ export async function runBatchElementSheetsCrew(params: {
   elements: readonly StudioElement[];
   imageModelId: string;
   aspectRatio: string;
+  resolution?: ProjectResolution;
+  dynamicRange?: ProjectDynamicRange;
   styleNote?: string;
+  lockedStyle?: LockedVisualStyle;
   updateElement: (id: string, patch: Partial<Omit<StudioElement, "id" | "createdAt">>) => void;
   onProgress?: (p: CrewProgress) => void;
   signal?: AbortSignal;
@@ -387,23 +471,27 @@ export async function runBatchElementSheetsCrew(params: {
     params.onProgress?.({ ...progress });
 
     try {
+      const verbatimStyle = compileLockedStyleDirective(params.lockedStyle, params.styleNote);
       const roleHint =
         el.kind === "character"
-          ? "cinematic character reference portrait, clear face and wardrobe, neutral studio background, ultra sharp"
+          ? "character reference sheet, clear face, hairstyle, and wardrobe, clean uncluttered background"
           : el.kind === "location"
-            ? "cinematic environment establishing reference plate, architectural clarity, clean atmospheric lighting"
-            : "clean high-craft product and prop studio reference plate, crisp material detail";
+            ? "environment establishing reference plate, architectural clarity, coherent lighting"
+            : "product and prop reference plate, crisp material and silhouette detail";
+      // Place the user's exact locked visual style FIRST so reference sheets match the exact medium
       const promptParts = [
+        verbatimStyle,
         `${el.name}. ${el.description.trim()}`.trim(),
         roleHint,
-        params.styleNote?.trim() || "",
       ].filter(Boolean);
 
       const plane: GenerationPlane = {
         model: params.imageModelId,
-        prompt: { text: promptParts.join(". ") },
+        prompt: { text: appendDynamicRange(promptParts.join(". "), params.dynamicRange) },
         media: {},
-        settings: buildModelSettings(params.imageModelId, params.aspectRatio),
+        settings: buildModelSettings(params.imageModelId, params.aspectRatio, {
+          resolution: params.resolution,
+        }),
       };
 
       const queued = await raceWithAbort(deps.submit(plane), params.signal);
@@ -456,9 +544,12 @@ export async function runBatchKeyframesCrew(params: {
   elements: StudioElement[];
   presets: CinemaPresets;
   worldLock?: ProjectWorldLock;
+  lockedStyle?: LockedVisualStyle;
   prevChapterLastFrameUrl?: string;
   imageModelId: string;
   aspectRatio: string;
+  resolution?: ProjectResolution;
+  dynamicRange?: ProjectDynamicRange;
   updateShot: (projectId: string, shotId: string, patch: Partial<StoryboardShot>) => void;
   onProgress?: (p: CrewProgress) => void;
   signal?: AbortSignal;
@@ -506,6 +597,7 @@ export async function runBatchKeyframesCrew(params: {
         {
           activeChapterIndex: params.chapter.index,
           styleNote: params.worldLock?.styleNote,
+          lockedStyle: params.lockedStyle,
         },
       );
 
@@ -525,9 +617,16 @@ export async function runBatchKeyframesCrew(params: {
       const refs = toReferenceMedia(refUrls, params.imageModelId);
       const plane: GenerationPlane = {
         model: params.imageModelId,
-        prompt: { text: compiledPrompt || shot.prompt || shot.title },
+        prompt: {
+          text: appendDynamicRange(
+            compiledPrompt || shot.prompt || shot.title,
+            params.dynamicRange,
+          ),
+        },
         media: refs.length > 0 ? { reference: refs } : {},
-        settings: buildModelSettings(params.imageModelId, params.aspectRatio),
+        settings: buildModelSettings(params.imageModelId, params.aspectRatio, {
+          resolution: params.resolution,
+        }),
       };
 
       const queued = await raceWithAbort(deps.submit(plane), params.signal);
@@ -583,8 +682,11 @@ export async function runBatchVideosCrew(params: {
   elements: StudioElement[];
   presets: CinemaPresets;
   worldLock?: ProjectWorldLock;
+  lockedStyle?: LockedVisualStyle;
   videoModelId: string;
   aspectRatio: string;
+  resolution?: ProjectResolution;
+  dynamicRange?: ProjectDynamicRange;
   updateShot: (projectId: string, shotId: string, patch: Partial<StoryboardShot>) => void;
   onProgress?: (p: CrewProgress) => void;
   signal?: AbortSignal;
@@ -635,6 +737,7 @@ export async function runBatchVideosCrew(params: {
         {
           activeChapterIndex: params.chapter.index,
           styleNote: params.worldLock?.styleNote,
+          lockedStyle: params.lockedStyle,
         },
       );
 
@@ -657,7 +760,12 @@ export async function runBatchVideosCrew(params: {
 
       const plane: GenerationPlane = {
         model: params.videoModelId,
-        prompt: { text: compiledPrompt || shot.prompt || shot.title },
+        prompt: {
+          text: appendDynamicRange(
+            compiledPrompt || shot.prompt || shot.title,
+            params.dynamicRange,
+          ),
+        },
         media: {
           start: [startItem],
           ...(refs.length > 0 ? { reference: refs } : {}),
@@ -665,6 +773,7 @@ export async function runBatchVideosCrew(params: {
         settings: buildModelSettings(params.videoModelId, params.aspectRatio, {
           duration,
           generateAudio: false,
+          resolution: params.resolution,
         }),
       };
 

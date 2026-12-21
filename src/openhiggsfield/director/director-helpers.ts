@@ -100,3 +100,92 @@ export function buildShotRevisionPatch(
 
   return patch;
 }
+
+export type DirectorSessionLike = {
+  id: string;
+  projectId: string;
+  feed: readonly DirectorFeedItem[];
+  updatedAt: number;
+};
+
+/**
+ * Returns true when a Director session contains real conversation history
+ * (at least one user turn or more than the single welcome greeting).
+ */
+export function hasSubstantiveDirectorFeed(
+  feed: readonly DirectorFeedItem[] | undefined,
+): boolean {
+  if (!Array.isArray(feed) || feed.length === 0) return false;
+  if (feed.some((m) => m.role === "user")) return true;
+  return feed.filter((m) => m.id !== "welcome").length > 0;
+}
+
+/**
+ * Deterministically picks the best Director conversation session to resume for `projectId`.
+ * Priority:
+ *  1. `activeDirectorSessionId` if it belongs to `projectId` AND has substantive conversation history.
+ *  2. Most recently updated substantive session for `projectId` (tie-break: longer feed).
+ *  3. `activeDirectorSessionId` if it belongs to `projectId` (even if welcome-only).
+ *  4. Most recently updated session for `projectId`, or `null` if none exists.
+ */
+export function findBestDirectorSession<T extends DirectorSessionLike>(
+  sessions: readonly T[],
+  projectId: string,
+  activeDirectorSessionId?: string | null,
+): T | null {
+  const forProject = sessions.filter((s) => s.projectId === projectId);
+  if (forProject.length === 0) return null;
+
+  if (activeDirectorSessionId) {
+    const active = forProject.find((s) => s.id === activeDirectorSessionId);
+    if (active && hasSubstantiveDirectorFeed(active.feed)) {
+      return active;
+    }
+  }
+
+  const substantive = forProject
+    .filter((s) => hasSubstantiveDirectorFeed(s.feed))
+    .sort((a, b) => b.updatedAt - a.updatedAt || b.feed.length - a.feed.length);
+  if (substantive.length > 0) {
+    return substantive[0]!;
+  }
+
+  if (activeDirectorSessionId) {
+    const active = forProject.find((s) => s.id === activeDirectorSessionId);
+    if (active) return active;
+  }
+
+  return [...forProject].sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
+}
+
+/**
+ * Self-heals persisted Director sessions by removing redundant welcome-only shells
+ * for any project that already has a substantive conversation (or duplicate empty shells).
+ */
+export function pruneEmptyDirectorSessions<T extends DirectorSessionLike>(
+  sessions: readonly T[],
+): T[] {
+  const projectsWithSubstantive = new Set<string>();
+  for (const s of sessions) {
+    if (hasSubstantiveDirectorFeed(s.feed)) {
+      projectsWithSubstantive.add(s.projectId);
+    }
+  }
+  const seenEmptyByProject = new Set<string>();
+  const kept: T[] = [];
+  for (const s of sessions) {
+    if (hasSubstantiveDirectorFeed(s.feed)) {
+      kept.push(s);
+      continue;
+    }
+    if (projectsWithSubstantive.has(s.projectId)) {
+      continue;
+    }
+    if (seenEmptyByProject.has(s.projectId)) {
+      continue;
+    }
+    seenEmptyByProject.add(s.projectId);
+    kept.push(s);
+  }
+  return kept;
+}

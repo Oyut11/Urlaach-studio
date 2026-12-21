@@ -6,7 +6,12 @@ import {
   DEFAULT_AGENT_MODEL_ID,
   isAllowedAgentModel,
 } from "@/generation/catalog/agent-models";
+import { CREATIVE_STYLE_AGNOSTIC_DOCTRINE_EN } from "@/generation/catalog/creative-doctrine";
 import { clampDurationForModel } from "@/generation/catalog/openrouter-models";
+import {
+  commentMentionsDuration,
+  compileLockedStyleDirective,
+} from "@/generation/creative-types";
 import {
   URLAACH_SAFETY_POLICY_EN,
   checkPreFlightSafety,
@@ -53,7 +58,10 @@ type DirectorRequestBody = {
   projectName?: string;
   format?: string;
   targetDuration?: number;
+  clipDuration?: number;
   aspectRatio?: string;
+  resolution?: string;
+  dynamicRange?: string;
   concept?: string;
   script?: string;
   /** Full conversation memory transferred seamlessly from Chat Mode Assistant. */
@@ -63,6 +71,15 @@ type DirectorRequestBody = {
   elements?: DirectorElementInput[];
   lockedElements?: DirectorElementInput[];
   styleNote?: string;
+  lockedStyle?: {
+    styleId?: string;
+    titleEn?: string;
+    titleMn?: string;
+    directive?: string;
+    references?: string;
+    toneDirection?: string;
+    lockedByUser?: boolean;
+  };
   chapter?: {
     index?: number;
     title?: string;
@@ -295,6 +312,18 @@ function boundMemoryPreserveEdges(raw: string, maxChars: number): string {
 const MONGOLIAN_SUBTITLE_RULES =
   `Mongolian subtitle quality rules: write natural, active spoken Mongolian; minimize passive "-гд-" and abstract "-лт" nominalizations; never place a comma before "харин" (end the previous sentence with "." and start "Харин ..."); use standard double quotes "..." (never «...»); keep each subtitle comfortable to speak within its shot duration (~3 words/sec).`;
 
+const USER_CREATIVE_LOCK_RULE =
+  `ABSOLUTE USER CREATIVE SOVEREIGNTY (STRICTLY FORBIDDEN TO ALTER):
+- It is STRICTLY FORBIDDEN to alter, soften, reinterpret, substitute, or override the user's chosen visual style (whether picked from Urlaach Studio's 60 visual styles or explicitly written/invented by the user), tone, creative direction, or duration.
+- When a Locked Visual Style is provided, you MUST preserve it verbatim in "styleNote" and reflect its exact visual medium, rendering aesthetic, texture, color palette, and lighting inside EVERY shot prompt and visual element description. Never drift toward generic photorealism or live-action if the user chose an animation, painterly, comic, anime, clay, or stylized look.
+- Never alter the user's chosen target duration or preferred clip duration.
+
+${CREATIVE_STYLE_AGNOSTIC_DOCTRINE_EN}`;
+
+function resolveVerbatimLockedStyle(body: DirectorRequestBody): string {
+  return compileLockedStyleDirective(body.lockedStyle, body.styleNote);
+}
+
 export async function POST(request: Request): Promise<NextResponse> {
   try {
     const { apiKey, baseUrl } = await resolveOpenRouterAuth();
@@ -377,6 +406,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       }
 
       const targetDur = Math.max(15, Math.min(600, Number(body.targetDuration) || 60));
+      const verbatimLockedStyle = resolveVerbatimLockedStyle(body);
+      const hasUserStyleLock = Boolean(body.lockedStyle?.lockedByUser && verbatimLockedStyle);
       const lockedText =
         Array.isArray(body.elements) && body.elements.length > 0
           ? body.elements
@@ -388,19 +419,23 @@ export async function POST(request: Request): Promise<NextResponse> {
 Your core rule is: Conversation -> Plan -> Execution -> Deliver.
 You are NEVER a bossy director who jumps straight into generating videos without talking first. You are a warm, attentive, respectful creative partner who works strictly under the user's permission.
 
+${USER_CREATIVE_LOCK_RULE}
+
 ${URLAACH_SAFETY_POLICY_EN}
 
 How to behave in each phase:
 1. CONVERSATION ("phase": "conversation"):
    - When the user shares an initial or broad idea (e.g. "Байгууллагын сурталчилгааны бичлэг хийх"), welcome their idea warmly and brainstorm TOGETHER first.
-   - Ask 2 to 4 simple, natural, high-value co-working questions:
-     * What imagery, visual mood, or colors do they picture?
+   - If the user has ALREADY locked a visual style, tone, direction, or duration, acknowledge and honor it faithfully—never propose replacing or changing their chosen style or duration.
+   - Ask 2 to 4 simple, natural, high-value co-working questions only about details that are NOT yet specified:
+     * What imagery, mood, or colors do they picture (skip if already locked)?
      * Do they already have reference images, brand logos, or product photos they want to attach (using the + button)?
      * Would they like you to draft the script/narration together first, or do they already have text?
      * Who is the target audience and what single feeling/message should viewers remember?
    - Do NOT emit "planProposal" yet during early brainstorming unless the user explicitly says they are ready for the plan OR "requestPlanNow" is true.
 2. PLAN ("phase": "plan_ready"):
    - Once the user has answered your questions and the idea is clear (or "requestPlanNow" is true), present a clear, easy-to-read Plan Proposal in "planProposal" and warmly ask for their permission to build the scenes on the canvas.
+   - Keep "targetDuration" EXACTLY ${targetDur} and preserve any Locked Visual Style verbatim in "styleNote" and "briefForGeneration".
    - Never assume execution has started — always wait for the user to approve the plan.
 
 Language & Style Rules:
@@ -425,10 +460,14 @@ Output ONLY valid JSON:
 
       const contextLines = [
         `Project: ${body.projectName || "Шинэ төсөл"}`,
-        `Format: ${body.format || "commercial_ad"} | Aspect Ratio: ${body.aspectRatio || "16:9"} | Target Duration: ${targetDur}s`,
+        `Format: ${body.format || "commercial_ad"} | Aspect Ratio: ${body.aspectRatio || "16:9"} | Resolution: ${body.resolution || "1080p"} | Dynamic Range: ${body.dynamicRange || "standard"} | Target Duration: ${targetDur}s${typeof body.clipDuration === "number" ? ` | Preferred Clip Duration: ${Math.max(3, Math.min(30, Math.round(body.clipDuration)))}s` : ""}`,
         `Locale: ${locale}`,
         `User explicitly requested Plan now: ${Boolean(body.requestPlanNow)}`,
-        body.styleNote ? `Current Style Note: ${body.styleNote}` : "",
+        hasUserStyleLock
+          ? `MANDATORY USER-LOCKED VISUAL STYLE (FORBIDDEN TO ALTER — PASS VERBATIM):\n${verbatimLockedStyle}`
+          : verbatimLockedStyle
+            ? `Current Style Note (Preserve Faithfully):\n${verbatimLockedStyle}`
+            : "",
         `Current Project Assets:\n${lockedText}`,
         body.existingScenesSummary ? `Existing Canvas Scenes:\n${body.existingScenesSummary}` : "",
         body.conversationMemory
@@ -492,13 +531,24 @@ Output ONLY valid JSON:
 
       if (phase === "plan_ready" && parsed?.planProposal && typeof parsed.planProposal === "object") {
         const pp = parsed.planProposal as Record<string, unknown>;
-        const ppDur = Math.max(15, Math.min(600, Math.round(Number(pp.targetDuration) || targetDur)));
-        const ppScenes = Math.max(1, Math.min(40, Math.round(Number(pp.sceneCount) || Math.ceil(ppDur / 10))));
+        // Strictly enforce the user's chosen targetDuration — never allow the LLM to alter it
+        const ppDur = targetDur;
+        const prefClip = Math.max(3, Math.min(30, Math.round(Number(body.clipDuration) || 6)));
+        const ppScenes = Math.max(
+          1,
+          Math.min(40, Math.round(Number(pp.sceneCount) || Math.ceil(ppDur / Math.max(4, Math.min(12, prefClip))))),
+        );
         const summary = typeof pp.summary === "string" ? pp.summary.trim() : "";
         const briefForGeneration =
           typeof pp.briefForGeneration === "string" && pp.briefForGeneration.trim()
             ? pp.briefForGeneration.trim()
             : summary || turns[turns.length - 1]!.content;
+        // Strictly preserve the user's locked visual style verbatim
+        const enforcedStyleNote = hasUserStyleLock
+          ? verbatimLockedStyle
+          : typeof pp.styleNote === "string" && pp.styleNote.trim()
+            ? pp.styleNote.trim()
+            : verbatimLockedStyle;
 
         planProposal = {
           title:
@@ -508,7 +558,7 @@ Output ONLY valid JSON:
           summary,
           targetDuration: ppDur,
           sceneCount: ppScenes,
-          styleNote: typeof pp.styleNote === "string" ? pp.styleNote.trim() : "",
+          styleNote: enforcedStyleNote,
           scriptOutline: typeof pp.scriptOutline === "string" ? pp.scriptOutline.trim() : "",
           briefForGeneration,
         };
@@ -558,12 +608,17 @@ Output ONLY valid JSON:
   "agentReplyEn": "1-2 concise English sentences confirming what you changed in this exact scene."
 }
 Rules:
+- ${USER_CREATIVE_LOCK_RULE}
+- Keep this scene's duration unchanged (${shot.duration ?? 6}s) unless the user's edit comment explicitly asks to change duration.
 - Set regenerateTarget to "keyframe" if visuals/lighting/framing/character appearance changed; "video" if only camera/motion pacing changed and the keyframe can stay; "voice" if only narration/subtitle changed.
 - ${MONGOLIAN_SUBTITLE_RULES}`;
 
+      const verbatimReviseStyle = resolveVerbatimLockedStyle(body);
       const userMessage = [
         `Project: ${body.projectName || "Urlaach Project"}`,
-        body.styleNote ? `Locked Style Note: ${body.styleNote}` : "",
+        verbatimReviseStyle
+          ? `MANDATORY LOCKED VISUAL STYLE (FORBIDDEN TO ALTER): ${verbatimReviseStyle}`
+          : "",
         body.agentMemory?.trim() ? body.agentMemory.trim().slice(0, 2600) : "",
         `Locked @Elements:\n${lockedText}`,
         `Current Scene:\n- Title: ${shot.title || "Scene"}\n- Duration: ${shot.duration ?? 8}s\n- Visual Prompt: ${shot.prompt || ""}\n- Subtitle: ${shot.subtitle || ""}`,
@@ -596,7 +651,9 @@ Rules:
           : `${shot.prompt || ""} ${comment}`.trim();
       const subtitle =
         typeof parsed.subtitle === "string" ? parsed.subtitle.trim() : (shot.subtitle ?? "");
-      const duration = clampShotDuration(parsed.duration ?? shot.duration ?? 8, effectiveModelId);
+      const duration = commentMentionsDuration(comment)
+        ? clampShotDuration(parsed.duration ?? shot.duration ?? 8, effectiveModelId)
+        : clampShotDuration(shot.duration ?? 8, effectiveModelId);
       const regenRaw = parsed.regenerateTarget;
       const regenerateTarget: "keyframe" | "video" | "voice" =
         regenRaw === "video" || regenRaw === "voice" ? regenRaw : "keyframe";
@@ -655,9 +712,13 @@ Output ONLY valid JSON matching:
   ]
 }
 Rules:
+- ${USER_CREATIVE_LOCK_RULE}
 - Produce exactly ${chapterCount} chapters whose targetDuration values sum close to ${targetDuration}s (each 45-75s).
-- Extract 3 to 7 high-value recurring @Elements adapted to the chosen genre (always include a narrator or lead character + primary location + style element).
+- Extract 3 to 7 high-value recurring @Elements adapted to the chosen genre and strictly styled in the user's Locked Visual Style (always include a narrator or lead character + primary location + style element).
 - ${MONGOLIAN_SUBTITLE_RULES}`;
+
+      const verbatimOutlineStyle = resolveVerbatimLockedStyle(body);
+      const hasOutlineStyleLock = Boolean(body.lockedStyle?.lockedByUser && verbatimOutlineStyle);
 
       const userMessage = [
         `Project: ${body.projectName || "Urlaach Project"}`,
@@ -665,6 +726,9 @@ Rules:
         `Aspect Ratio: ${body.aspectRatio || "16:9"}`,
         `Target Total Duration: ${targetDuration}s (${chapterCount} chapters)`,
         `Locale: ${locale}`,
+        verbatimOutlineStyle
+          ? `MANDATORY LOCKED VISUAL STYLE (FORBIDDEN TO ALTER — MUST BE PRESERVED VERBATIM):\n${verbatimOutlineStyle}`
+          : "",
         `Core Idea:\n${(body.concept || "").slice(0, 6000)}`,
         body.conversationMemory
           ? `Chat Mode Conversation Memory (honor every detail, tone, character, and constraint agreed with the user):\n${boundMemoryPreserveEdges(body.conversationMemory, 32000)}`
@@ -724,7 +788,9 @@ Rules:
         mode: "outline",
         chapters: normalized.chapters,
         suggestedElements: normalized.suggestedElements,
-        styleNote: normalized.styleNote,
+        styleNote: hasOutlineStyleLock
+          ? verbatimOutlineStyle
+          : normalized.styleNote || verbatimOutlineStyle,
         model: lastMeta.model,
         usage: lastMeta.usage,
         fallbackUsed: lastMeta.fallbackUsed,
@@ -752,9 +818,14 @@ Rules:
               .join("\n")
           : "None";
 
-      const targetShotCount = Math.max(4, Math.min(12, Math.round(chDuration / 6)));
+      const prefClipDur = Math.max(3, Math.min(30, Math.round(Number(body.clipDuration) || 6)));
+      const targetShotCount = Math.max(
+        3,
+        Math.min(12, Math.round(chDuration / Math.max(4, Math.min(15, prefClipDur)))),
+      );
+      const defaultModelHint = prefClipDur > 8 ? "seedance-2.5" : "veo-3.1-lite";
 
-      const systemPrompt = `You are the AI Director for Urlaach Studio expanding ONE chapter (~${chDuration}s) of a multi-chapter video into ${targetShotCount} cohesive shots.
+      const systemPrompt = `You are the AI Director for Urlaach Studio expanding ONE chapter (~${chDuration}s) of a multi-chapter video into ${targetShotCount} cohesive shots (target ~${prefClipDur}s per clip; prefer "${defaultModelHint}" for ${prefClipDur}s clips).
 Output ONLY valid JSON matching:
 {
   "shots": [
@@ -769,10 +840,13 @@ Output ONLY valid JSON matching:
   ]
 }
 Strict rules:
+- ${USER_CREATIVE_LOCK_RULE}
 - Produce ${Math.max(3, targetShotCount - 2)} to ${Math.min(12, targetShotCount + 2)} shots whose total duration stays close to ${chDuration}s.
-- Keep visual continuity locked to the provided @Elements and Global Style Note—never alter character faces, outfits, or environments unless an override @Element explicitly calls for it.
+- Keep visual continuity strictly locked to the provided @Elements and Mandatory Locked Visual Style—never alter the chosen visual medium, style, tone, character faces, outfits, or environments.
 - If a previous chapter summary or final shot is provided, transition naturally into Shot 1.
 - ${MONGOLIAN_SUBTITLE_RULES}`;
+
+      const verbatimChapterStyle = resolveVerbatimLockedStyle(body);
 
       const userMessage = [
         `Project: ${body.projectName || "Urlaach Project"}`,
@@ -782,7 +856,9 @@ Strict rules:
         `Chapter #${chIndex + 1}: ${ch.title || `Chapter ${chIndex + 1}`}`,
         `Chapter Target Duration: ${chDuration}s`,
         `Chapter Beat Summary:\n${ch.summary || body.concept || ""}`,
-        body.styleNote ? `Locked Global Visual Style:\n${body.styleNote}` : "",
+        verbatimChapterStyle
+          ? `MANDATORY LOCKED VISUAL STYLE (FORBIDDEN TO ALTER — EMBED IN EVERY SHOT PROMPT):\n${verbatimChapterStyle}`
+          : "",
         `Locked World @Elements (auto-carried):\n${lockedBlock}`,
         body.previousChapterSummary
           ? `Previous Chapter Summary:\n${body.previousChapterSummary}`
@@ -847,6 +923,8 @@ Strict rules:
 
     // ---------- MODE 3 (Default): Legacy Single-Lane Short Video Shots (<= 180s) ----------
     const targetDuration = Math.max(4, Math.min(180, Number(body.targetDuration) || 8));
+    const prefClipDur = Math.max(3, Math.min(30, Math.round(Number(body.clipDuration) || 5)));
+    const preferredModel = prefClipDur > 8 ? "seedance-2.5" : "veo-3.1-lite";
     const elementsBlock =
       Array.isArray(body.elements) && body.elements.length > 0
         ? body.elements.map((e) => `- @${e.handle} (${e.name}): ${e.description}`).join("\n")
@@ -858,22 +936,30 @@ Given a creative brief, content format, target duration, and script, output ONLY
   "shots": [
     {
       "title": "Үзэгдэл 1" (or "Shot 1" if locale is "en"),
-      "duration": 4 | 5 | 6 | 8,
+      "duration": ${prefClipDur},
       "prompt": "Detailed cinematic English image/video generation prompt describing framing, subject, wardrobe, environment, lighting, camera move, zero text/watermarks. Include @handle if relevant.",
       "subtitle": "Fluent, natural Mongolian subtitle line for this shot.",
       "modelId": "veo-3.1-lite" | "veo-3.1-fast" | "wan-3" | "seedance-2.5"
     }
   ]
 }
-Keep total shot durations close to ${targetDuration}s. Each shot should be 4-8 seconds and focus on ONE clear visual beat.
+Keep total shot durations close to ${targetDuration}s. Target ~${prefClipDur} seconds per shot (using "${preferredModel}" when clips exceed 8s) and focus each shot on ONE clear visual beat.
+${USER_CREATIVE_LOCK_RULE}
 ${MONGOLIAN_SUBTITLE_RULES}`;
+
+    const verbatimShotsStyle = resolveVerbatimLockedStyle(body);
 
     const userMessage = [
       `Project: ${body.projectName || "Urlaach Project"}`,
       `Format: ${body.format || "commercial_ad"}`,
       `Aspect Ratio: ${body.aspectRatio || "9:16"}`,
+      `Resolution: ${body.resolution || "1080p"} | Dynamic Range: ${body.dynamicRange || "standard"}`,
+      `Preferred Clip Duration: ${prefClipDur}s`,
       `Target Total Duration: ${targetDuration}s`,
       `Locale: ${locale}`,
+      verbatimShotsStyle
+        ? `MANDATORY LOCKED VISUAL STYLE (FORBIDDEN TO ALTER — EMBED IN EVERY SHOT PROMPT):\n${verbatimShotsStyle}`
+        : "",
       `Concept: ${body.concept || ""}`,
       body.conversationMemory
         ? `Chat Mode Conversation Memory (honor every detail, tone, character, and constraint agreed with the user):\n${boundMemoryPreserveEdges(body.conversationMemory, 32000)}`

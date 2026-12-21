@@ -110,7 +110,7 @@ type ChaptersState = {
   attachElementToWorld: (projectId: string, elementId: string) => void;
   detachElementFromWorld: (projectId: string, elementId: string) => void;
   setMasterSettings: (projectId: string, patch: Partial<ProjectMasterSettings>) => void;
-  clearProjectChapters: (projectId: string) => void;
+  clearProjectChapters: (projectId: string, opts?: { preserveWorldLock?: boolean }) => void;
 };
 
 export const useChapters = create<ChaptersState>()(
@@ -261,18 +261,27 @@ export const useChapters = create<ChaptersState>()(
           };
         }),
 
-      clearProjectChapters: (projectId) =>
+      clearProjectChapters: (projectId, opts) =>
         set((s) => {
           const nextChapters = { ...s.chaptersByProject };
           delete nextChapters[projectId];
           const nextActive = { ...s.activeChapterByProject };
           delete nextActive[projectId];
+          if (opts?.preserveWorldLock) {
+            return {
+              chaptersByProject: nextChapters,
+              activeChapterByProject: nextActive,
+            };
+          }
           const nextLock = { ...s.worldLockByProject };
           delete nextLock[projectId];
+          const nextMaster = { ...s.masterSettingsByProject };
+          delete nextMaster[projectId];
           return {
             chaptersByProject: nextChapters,
             activeChapterByProject: nextActive,
             worldLockByProject: nextLock,
+            masterSettingsByProject: nextMaster,
           };
         }),
     }),

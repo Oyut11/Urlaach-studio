@@ -19,6 +19,12 @@ import {
 import { useChapters, type ProjectChapter, type ProjectWorldLock } from "@/generation/stores/chapters";
 import type { CinemaPresets } from "@/generation/stores/cinema";
 import { useElements, type StudioElement } from "@/generation/stores/elements";
+import {
+  useProjects,
+  type LockedVisualStyle,
+  type ProjectDynamicRange,
+  type ProjectResolution,
+} from "@/generation/stores/projects";
 import { EMPTY_SHOTS, useStoryboard, type StoryboardShot } from "@/generation/stores/storyboard";
 
 import type { PermissionGate } from "./director-helpers";
@@ -29,6 +35,9 @@ export function useDirectorCrew(params: {
   projectConcept: string;
   projectTargetDuration: number;
   aspectRatio: string;
+  resolution: ProjectResolution;
+  dynamicRange: ProjectDynamicRange;
+  lockedStyle?: LockedVisualStyle;
   mn: boolean;
   chapters: readonly ProjectChapter[];
   activeChapter?: ProjectChapter;
@@ -48,6 +57,9 @@ export function useDirectorCrew(params: {
     projectConcept,
     projectTargetDuration,
     aspectRatio,
+    resolution,
+    dynamicRange,
+    lockedStyle,
     mn,
     chapters,
     activeChapter,
@@ -96,6 +108,11 @@ export function useDirectorCrew(params: {
 
   function latestWorldLock(): ProjectWorldLock {
     return useChapters.getState().worldLockByProject[projectId] ?? worldLock;
+  }
+
+  function latestLockedStyle(): LockedVisualStyle | undefined {
+    const liveProj = useProjects.getState().projects.find((p) => p.id === projectId);
+    return liveProj?.lockedStyle ?? lockedStyle;
   }
 
   function latestMissingElements(): readonly StudioElement[] {
@@ -179,7 +196,7 @@ export function useDirectorCrew(params: {
         projectId,
         shots: shotsToRun,
         videoModelId,
-        defaultVoiceActorId: latestWorldLock().defaultVoiceActorId,
+        defaultVoiceActorId: worldLock.defaultVoiceActorId,
         updateShot,
         onProgress: setProgress,
         signal: ctrl.signal,
@@ -211,7 +228,10 @@ export function useDirectorCrew(params: {
         elements: missing,
         imageModelId: chosenModel,
         aspectRatio,
+        resolution,
+        dynamicRange,
         styleNote: latestWorldLock().styleNote,
+        lockedStyle: latestLockedStyle(),
         updateElement,
         onProgress: setProgress,
         signal: ctrl.signal,
@@ -239,6 +259,7 @@ export function useDirectorCrew(params: {
     const storeShots = shotsOverride ?? latestProjectShots();
     let targetShots: readonly StoryboardShot[];
     if (shotIds && shotIds.length > 0) {
+      // Explicitly revoke prior approval & stale video before re-rendering a targeted frame
       for (const sid of shotIds) {
         updateShot(projectId, sid, {
           keyframeUrl: undefined,
@@ -288,8 +309,11 @@ export function useDirectorCrew(params: {
         elements: freshElements.length > 0 ? freshElements : projectElements,
         presets,
         worldLock: freshLock,
+        lockedStyle: latestLockedStyle(),
         imageModelId: chosenModel,
         aspectRatio,
+        resolution,
+        dynamicRange,
         updateShot,
         onProgress: setProgress,
         signal: ctrl.signal,
@@ -307,20 +331,34 @@ export function useDirectorCrew(params: {
     }
   }
 
+  /**
+   * Automatic post-plan execution kickoff:
+   * 1. Runs Voice Crew subagent immediately if shots have narration text (auto-fits duration).
+   * 2. If the user already confirmed an image model, automatically starts Reference Sheets +
+   *    Keyframe Crew subagents right away.
+   * 3. Otherwise opens the inline Image Model approval gate with `pendingRun: keyframes` so
+   *    one click launches image generation. (Video generation always waits for explicit core-image approval.)
+   */
   async function runProductionKickoff(freshShots: readonly StoryboardShot[]) {
     if (freshShots.length === 0) return;
+
     const voicePending = freshShots.filter(
       (s) => s.subtitle.trim().length > 0 && !s.voiceAudioUrl,
     ).length;
+
     if (voicePending > 0) {
       const ok = await runVoiceBatch(voicePending, freshShots);
       if (!ok) return;
     }
+
+    // Read fresh store shots after voice duration-fitting
     const postVoiceShots = useStoryboard.getState().shotsByProject[projectId] ?? freshShots;
     const keyframePending = postVoiceShots.filter((s) => !s.keyframeUrl).length;
     if (keyframePending === 0) return;
+
     if (imageConfirmedRef.current) {
-      if (latestMissingElements().length > 0) {
+      const missingEls = latestMissingElements();
+      if (missingEls.length > 0) {
         const elOk = await runElementsBatch(imageModelIdRef.current);
         if (!elOk) return;
       }
@@ -367,8 +405,11 @@ export function useDirectorCrew(params: {
         elements: projectElements,
         presets,
         worldLock: latestWorldLock(),
+        lockedStyle: latestLockedStyle(),
         videoModelId: chosenModel,
         aspectRatio,
+        resolution,
+        dynamicRange,
         updateShot,
         onProgress: setProgress,
         signal: ctrl.signal,
@@ -436,9 +477,15 @@ export function useDirectorCrew(params: {
   const videoModelLabel =
     OPENROUTER_MODELS.find((m) => m.id === videoModelId)?.label ?? videoModelId;
 
+  function selectVideoModel(modelId: string) {
+    setVideoModelId(modelId);
+    setVideoConfirmed(false);
+  }
+
   return {
     imageModelId,
     videoModelId,
+    selectVideoModel,
     imageModelLabel,
     videoModelLabel,
     imageConfirmed,

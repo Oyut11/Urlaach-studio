@@ -19,6 +19,8 @@ import { useLocale, useT } from "@/i18n";
 
 import { AgentModelPicker } from "./agent-model-picker";
 import { AttachmentMenuButton } from "./attachment-menu-button";
+import type { AgentProcessKind } from "./director/agent-process";
+import { AgentProcessInline } from "./director/agent-process-tray";
 import { ModelPermissionCard } from "./model-permission-card";
 
 const IDEA_SETS = [
@@ -229,6 +231,10 @@ export function ChatModeView({
   const [ideaIdx, setIdeaIdx] = useState(0);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [activeProcess, setActiveProcess] = useState<{
+    kind: AgentProcessKind;
+    detail?: string;
+  } | null>(null);
   const chatAbortRef = useRef<AbortController | null>(null);
   useEffect(() => {
     return () => {
@@ -354,10 +360,16 @@ export function ChatModeView({
       messages: nextMessages,
     }));
     useAgentMemory.getState().observeUserMessage(text, "chat", nextTitle);
+    const hasAttachment = Boolean(attachedName);
+    const attachedLabel = attachedName || undefined;
     setInput("");
     setAttachedName(null);
     setAttachedText("");
     setSending(true);
+    setActiveProcess({
+      kind: hasAttachment ? "analyzing_file" : "preparing_reply",
+      detail: attachedLabel,
+    });
     const ctrl = new AbortController();
     chatAbortRef.current = ctrl;
     try {
@@ -430,6 +442,7 @@ export function ChatModeView({
     } finally {
       if (chatAbortRef.current === ctrl) chatAbortRef.current = null;
       setSending(false);
+      setActiveProcess(null);
     }
   }
 
@@ -880,7 +893,11 @@ export function ChatModeView({
               {sending && (
                 <div className="oa-msg" data-role="assistant">
                   <div className="oa-msg-bubble oa-msg-thinking">
-                    {mn ? "Бодож байна…" : "Thinking…"}
+                    <AgentProcessInline
+                      mn={mn}
+                      kind={activeProcess?.kind ?? "preparing_reply"}
+                      detail={activeProcess?.detail}
+                    />
                   </div>
                 </div>
               )}
