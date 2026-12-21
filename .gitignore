@@ -17,3 +17,8 @@ tsconfig.tsbuildinfo
 # Python build artifacts
 __pycache__/
 *.pyc
+
+# Keep only README.md tracked in git; ignore all other markdown files
+*.md
+!/README.md
+/docs/
