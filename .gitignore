@@ -13,3 +13,8 @@ tsconfig.tsbuildinfo
 .env*
 .idea
 .urlaach-storage
+
+# Keep only README.md tracked in git; ignore all other markdown files
+*.md
+!/README.md
+/docs/
