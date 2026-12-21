@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import subprocess
 import sys
@@ -16,12 +17,45 @@ FORBIDDEN_PROVENANCE_TOKENS = (
 )
 
 
-def load_font(size: int) -> ImageFont.FreeTypeFont:
-    fonts_dir = Path(r"C:\Windows\Fonts")
-    for name in ("segoeuib.ttf", "arialbd.ttf", "calibrib.ttf"):
-        p = fonts_dir / name
-        if p.exists():
-            return ImageFont.truetype(str(p), size=size)
+def _font_dirs() -> list[Path]:
+    """Candidate font directories, honoring URLAACH_FONT_DIR first."""
+    dirs: list[Path] = []
+    env_dir = os.environ.get("URLAACH_FONT_DIR", "").strip()
+    if env_dir:
+        dirs.append(Path(env_dir))
+    if sys.platform == "win32":
+        dirs.append(Path(r"C:\Windows\Fonts"))
+    else:
+        dirs.extend(
+            [
+                Path("/usr/share/fonts"),
+                Path("/usr/local/share/fonts"),
+                Path.home() / ".fonts",
+                Path.home() / "Library" / "Fonts",
+            ]
+        )
+    return dirs
+
+
+_FONT_NAMES = ("segoeuib.ttf", "arialbd.ttf", "calibrib.ttf", "DejaVuSans-Bold.ttf")
+
+
+def load_font(size: int):
+    for fonts_dir in _font_dirs():
+        if not fonts_dir.is_dir():
+            continue
+        for name in _FONT_NAMES:
+            p = fonts_dir / name
+            if p.exists():
+                return ImageFont.truetype(str(p), size=size)
+        # Fonts commonly live in subdirectories (e.g. truetype/dejavu/).
+        for name in _FONT_NAMES:
+            try:
+                match = next(fonts_dir.rglob(name), None)
+            except OSError:
+                match = None
+            if match is not None:
+                return ImageFont.truetype(str(match), size=size)
     return ImageFont.load_default()
 
 

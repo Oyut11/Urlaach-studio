@@ -13,3 +13,7 @@ tsconfig.tsbuildinfo
 .env*
 .idea
 .urlaach-storage
+
+# Python build artifacts
+__pycache__/
+*.pyc
