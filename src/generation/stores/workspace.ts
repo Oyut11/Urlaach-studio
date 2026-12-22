@@ -117,8 +117,8 @@ function normalizeLegacySection(raw: unknown): {
 export const useWorkspace = create<WorkspaceState>()(
   persist(
     (set) => ({
-      // Default to Kling's airy 68px icon rail; users can expand to OpenArt's 232px grouped rail anytime
-      sidebarCollapsed: true,
+      // Default to full expanded sidebar menu on first load; users can collapse anytime
+      sidebarCollapsed: false,
       toolsExpanded: true,
       section: "home",
       homeTab: "agents",

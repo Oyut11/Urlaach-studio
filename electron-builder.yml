@@ -79,9 +79,9 @@ win:
   target:
     - target: nsis
       arch: [x64]
-  # No certificateFile/certificatePassword: unsigned build.
-  # Users will see the standard Windows SmartScreen notice until signing is enabled.
-  signAndEditExecutable: false
+  # Embed Urlaach Studio icon & metadata into the Windows executable via rcedit.
+  # Code signing remains skipped when CSC_IDENTITY_AUTO_DISCOVERY=false (unsigned).
+  signAndEditExecutable: true
   icon: public/icon-512.png
 
 nsis:

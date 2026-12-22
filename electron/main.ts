@@ -193,13 +193,23 @@ function spawnNextServer(port: number, token: string): Promise<void> {
   });
 }
 
+function resolveAppIcon(): string | undefined {
+  const packagedIcon = path.join(process.resourcesPath || "", "server", "public", "icon-512.png");
+  if (app.isPackaged && fs.existsSync(packagedIcon)) return packagedIcon;
+  const devIcon = path.join(process.cwd(), "public", "icon-512.png");
+  if (fs.existsSync(devIcon)) return devIcon;
+  return undefined;
+}
+
 function createWindow(port: number, token: string): void {
+  const icon = resolveAppIcon();
   mainWindow = new BrowserWindow({
-    width: 1200,
-    height: 800,
+    width: 1280,
+    height: 840,
     minWidth: 900,
     minHeight: 600,
     title: APP_NAME,
+    ...(icon ? { icon } : {}),
     show: false,
     webPreferences: {
       preload: path.join(__dirname, "..", "preload.cjs"),
@@ -236,6 +246,7 @@ function createWindow(port: number, token: string): void {
   });
 
   mainWindow.once("ready-to-show", () => {
+    mainWindow?.maximize();
     mainWindow?.show();
   });
 
@@ -338,10 +349,13 @@ function showSplashError(message: string): void {
     return;
   }
 
+  const icon = resolveAppIcon();
   mainWindow = new BrowserWindow({
     width: 640,
     height: 240,
     resizable: false,
+    title: APP_NAME,
+    ...(icon ? { icon } : {}),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
