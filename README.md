@@ -1,36 +1,88 @@
-# Urlaach Studio
+<div align="center">
+  <img src="public/icon-512.png" alt="Urlaach Studio" width="88" height="88" />
+  <h1>Urlaach Studio · Урлаач Студи</h1>
+  <p><strong>Санаагаа бүтээл болгох амархан боллоо</strong></p>
+  <p><em>Your local-first AI film, commercial, poster, and animation studio — powered by OpenRouter.</em></p>
 
-**Urlaach Studio** is a local-first AI image and video production studio powered by **OpenRouter** and local disk media storage — built for commercials, brand films, microdramas, explainers, short animations, UGC, and social reels.
+  <p>
+    <a href="https://github.com/Oyut11/Urlaach-studio/releases/latest">
+      <img src="https://img.shields.io/badge/Download_Latest_Release-e11d48?style=for-the-badge&logo=github&logoColor=white" alt="Download Latest Release" />
+    </a>
+    <a href="https://github.com/Oyut11/Urlaach-studio/releases/latest">
+      <img src="https://img.shields.io/github/v/release/Oyut11/Urlaach-studio?style=for-the-badge&color=1f2937&label=Version" alt="Latest Version" />
+    </a>
+  </p>
 
-## Architecture
+  <p>
+    <a href="https://github.com/Oyut11/Urlaach-studio/releases/latest">Windows (.exe)</a> ·
+    <a href="https://github.com/Oyut11/Urlaach-studio/releases/latest">macOS (.dmg Apple Silicon &amp; Intel)</a> ·
+    <a href="https://github.com/Oyut11/Urlaach-studio/releases/latest">Linux (.AppImage &amp; .deb)</a>
+  </p>
 
-- **Framework:** Next.js 16 App Router · React 19 · TypeScript · Zustand · pnpm
-- **Generation Backend:** OpenRouter REST API (`/api/v1/images` and `/api/v1/videos`)
-  - 15 live OpenRouter video models (`Veo 3.1 Lite / Fast / Pro`, `Seedance 2.5 / Flash / 2.0`, `Wan 3.0 / Prime`, `HappyHorse 1.1`, `Hailuo 2.3 / 3 Max`, `FLUX 3.1 Video`, `Grok Video 1.5 / Lite`, `Runway Gen-4.5`)
-  - 9 live OpenRouter image models (`Seedream 5.5 / 5.0 Flash`, `Nano Banana 3`, `FLUX 3.1 / 3`, `MiniMax H3 Image`, `GPT Image 2.6`, `Recraft 4.1`, `Qwen Image 2.1 Pro`)
-- **Local Media Storage (No Cloud Blob Required):**
-  - `POST /api/upload` saves reference uploads locally to `.urlaach-storage/uploads/`
-  - `GET /api/media/[...path]` serves local uploads and downloaded OpenRouter outputs from `.urlaach-storage/`
-  - Server actions automatically convert local `/api/media/...` references to base64 data URLs for OpenRouter.
+  <br />
+  <img src="public/readme-hero.png" alt="Urlaach Studio Desktop Interface" width="100%" />
+</div>
 
-## Environment (`.env.local`)
+---
 
-```env
-OPENROUTER_API_BASE_URL=https://openrouter.ai/api/v1
-OPENROUTER_API_KEY=
-URLAACH_STORAGE_DIR=.urlaach-storage
-OPENROUTER_STUDIO_DATA_DIR=
-```
+## What You Can Create
 
-Key resolution priority (server-only):
-1. Browser httpOnly cookie set via the **OpenRouter API key** modal
-2. `OPENROUTER_API_KEY` in `.env.local`
-3. Local `credentials.json` inside `OPENROUTER_STUDIO_DATA_DIR` (optional)
+Urlaach Studio brings scriptwriting, character consistency, poster art direction, AI video generation, Mongolian & English voiceover, and final video assembly into **one private desktop app** — with **no mandatory monthly subscription**.
 
-## Running Locally
+| Feature | What It Does |
+| :--- | :--- |
+| **Chat Mode** *(Чат горим)* | Brainstorm ideas, co-write scripts, design original posters with 5-layer art direction, and hand off your full conversation straight to Director Mode. |
+| **Director Mode** *(Найруулагч горим)* | Collaborative **Conversation → Plan → Execution → Deliver** workflow. Lock your visual style and duration, approve keyframes first, then render scenes. |
+| **3-Panel Studio Canvas** | Keep `@Characters` & `@Locations` on the left, review scene cards with click-to-comment revisions in the center, and work alongside your Director Assistant on the right. |
+| **MNT (`₮`) & USD (`$`) Budget Control** | Calculates an estimated full-project budget in **Mongolian tugrugs (`₮`)** or **US dollars (`$`)** *before* you generate, plus an editable daily spend cap in Settings. |
+| **Direct Creative Tools** | Dedicated **Video**, **Image**, **Character**, and **Voice** studios with first/last frame control, model pickers, and Mongolian/English narration. |
+| **100% Local-First Privacy** | Your projects, characters, images, and finished videos stay on **your own computer** — never locked in a third-party cloud. All exported media is automatically stripped of AI metadata. |
 
-```powershell
+---
+
+## Get Started in 4 Simple Steps
+
+1. **Download Urlaach Studio** from the [**Latest Release**](https://github.com/Oyut11/Urlaach-studio/releases/latest) page (`Windows`, `macOS`, or `Linux`).
+2. **Install & Open** — auto-updates keep your desktop app current automatically.
+3. **Connect OpenRouter** — open **Settings** inside Urlaach Studio to follow the built-in **4-step illustrated guide (MN / EN)** to create an [OpenRouter](https://openrouter.ai) account, top up only what you need (e.g., `$5–$10`), and paste your API key.
+4. **Start Creating** — pick a ready-made template or type your idea in Mongolian or English.
+
+> **Why OpenRouter?**
+> OpenRouter connects you to the world's best image, video, voice, and text models through a single account and pay-as-you-go balance — no juggling dozens of separate subscriptions.
+
+---
+
+## Desktop Downloads
+
+Every release is built and smoke-tested automatically for all three operating systems:
+
+- **Windows (x64):** `urlaach-<version>-x64.exe` — standard installer with desktop & Start Menu shortcuts.
+- **macOS (Apple Silicon & Intel):** `urlaach-<version>-arm64.dmg` / `urlaach-<version>-x64.dmg`.
+- **Linux (x64):** `urlaach-<version>-x86_64.AppImage` and `urlaach-<version>-amd64.deb`.
+
+👉 [**Browse all releases & release notes →**](https://github.com/Oyut11/Urlaach-studio/releases)
+
+---
+
+<details>
+<summary><strong>For Developers — Running from Source</strong></summary>
+
+### Prerequisites
+- Node.js 22+ & `pnpm` 11+
+- Optional `.env.local`:
+  ```env
+  OPENROUTER_API_BASE_URL=https://openrouter.ai/api/v1
+  OPENROUTER_API_KEY=
+  URLAACH_STORAGE_DIR=.urlaach-storage
+  ```
+
+### Commands
+```bash
 pnpm install
-pnpm dev      # http://localhost:3000
-pnpm build    # Production build
+pnpm dev            # Local web studio at http://localhost:3000
+pnpm build          # Production Next.js standalone build
+pnpm run desktop:dev # Launch Electron desktop shell locally
+node --test tests/*.test.mjs
 ```
+
+</details>
