@@ -59,8 +59,11 @@ jobs:
       - name: Compile Electron main process
         run: pnpm run desktop:compile
 
+      - name: Dereference standalone symlinks
+        run: pnpm run desktop:deref
+
       - name: Package desktop app (unsigned)
-        run: pnpm exec electron-builder --publish never
+        run: pnpm exec electron-builder --${{ matrix.platform }} --publish never
         env:
           # Unsigned builds: no signing secrets required. electron-builder is
           # invoked with --publish never here; artifacts are collected and
