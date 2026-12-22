@@ -11,6 +11,9 @@
     <a href="https://github.com/Oyut11/Urlaach-studio/releases/latest">
       <img src="https://img.shields.io/github/v/release/Oyut11/Urlaach-studio?style=for-the-badge&color=1f2937&label=Хувилбар" alt="Сүүлийн хувилбар" />
     </a>
+    <a href="LICENSE">
+      <img src="https://img.shields.io/badge/Лиценз-AGPLv3-1f2937?style=for-the-badge" alt="GNU AGPLv3 лиценз" />
+    </a>
   </p>
 
   <p>
@@ -158,6 +161,8 @@
 
 Download the latest installer for Windows, macOS, or Linux from [**Releases**](https://github.com/Oyut11/Urlaach-studio/releases/latest).
 
+Licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** — see [LICENSE](LICENSE). Copyright © 2026 Urlaach Studio.
+
 </details>
 
 <details>
@@ -182,3 +187,9 @@ node --test tests/*.test.mjs
 ```
 
 </details>
+
+---
+
+## Лиценз
+
+© 2026 **Urlaach Studio**. Энэхүү төсөл нь [**GNU Affero General Public License v3.0 (AGPL-3.0)**](LICENSE) лицензийн дагуу нээлттэй. Кодыг өөрчилж түгээх эсвэл сервер дээр байршуулан бусдад үйлчилгээ хэлбэрээр ашиглуулах тохиолдолд эх кодоо ижил **AGPL-3.0** лицензээр нээлттэй нийтлэх үүрэгтэй.
