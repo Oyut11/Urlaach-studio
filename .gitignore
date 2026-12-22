@@ -4,6 +4,7 @@ node_modules
 out
 dist
 /release/
+/website/assets/
 *.local
 .env
 .env.*
