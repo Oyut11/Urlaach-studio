@@ -228,6 +228,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
   const memoryUpdatedAt = useAgentMemory((s) => s.updatedAt);
   const memoryEnabled = useAgentMemory((s) => s.enabled);
   const [diskHydrated, setDiskHydrated] = useState(false);
+  const diskSavedAtRef = useRef<string | undefined>(undefined);
 
   const [history, setHistory] = useState<RunRecord[]>([]);
   const [runs, setRuns] = useState<ActiveRun[]>([]);
@@ -306,6 +307,9 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!live || !data || data.exists === false) return;
+        if (typeof data.savedAt === "string" && data.savedAt) {
+          diskSavedAtRef.current = data.savedAt;
+        }
         const localProjState = useProjects.getState();
         const mergedDeletedIds = unionStringIds(
           localProjState.deletedProjectIds,
@@ -417,6 +421,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
         headers: { "Content-Type": "application/json" },
         keepalive,
         body: JSON.stringify({
+          baseSavedAt: diskSavedAtRef.current,
           activeProjectId,
           projects: projectsList,
           deletedProjectIds,
@@ -435,7 +440,14 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
           activeDirectorSessionId,
           agentMemory: agentMemorySnapshot,
         }),
-      }).catch(() => {});
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((res) => {
+          if (res && typeof res.savedAt === "string" && res.savedAt) {
+            diskSavedAtRef.current = res.savedAt;
+          }
+        })
+        .catch(() => {});
     };
     const timer = setTimeout(() => flushState(false), 900);
     const onPageHide = () => {

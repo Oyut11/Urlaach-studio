@@ -1263,7 +1263,6 @@ export function HomeHub({
                   type="button"
                   className="kl-preset-pill"
                   onClick={() => {
-                    updateActiveProject({ format: p.format });
                     setActivePrompt(mn ? p.promptMn : p.promptEn);
                   }}
                 >
@@ -1288,7 +1287,6 @@ export function HomeHub({
                           type="button"
                           className="kl-menu-item"
                           onClick={() => {
-                            updateActiveProject({ format: p.format });
                             setActivePrompt(mn ? p.promptMn : p.promptEn);
                             setMoreOpen(false);
                           }}

@@ -279,6 +279,7 @@ export function DirectorModeView({
   const [attachedScript, setAttachedScript] = useState<{ name: string; text: string } | null>(null);
   const [activeStyleCat, setActiveStyleCat] = useState<VisualStyleCategoryId | "all">("all");
   const [selectedStyle, setSelectedStyle] = useState<VisualStyleItem | null>(null);
+  const [selectedTemplateFormat, setSelectedTemplateFormat] = useState<ContentFormat | null>(null);
   const heroRef = useRef<HTMLElement>(null);
 
   const visibleStyleCategories =
@@ -378,7 +379,7 @@ export function DirectorModeView({
       kind: "project",
       title: derivedTitle,
       summary: rawPrompt.slice(0, 180),
-      format: selectedStyle?.format ?? directorMemory?.suggestedFormat ?? project.format,
+      format: selectedStyle?.format ?? selectedTemplateFormat ?? directorMemory?.suggestedFormat ?? project.format,
       duration: targetDur,
       visualStyle: resolvedLockedStyle ? resolvedLockedStyle.titleEn : undefined,
     });
@@ -391,7 +392,13 @@ export function DirectorModeView({
       clipDuration: preservedClipDuration,
       aspectRatio: preservedAspectRatio,
       concept: clean,
-      ...(selectedStyle ? { format: selectedStyle.format } : directorMemory?.suggestedFormat ? { format: directorMemory.suggestedFormat } : {}),
+      ...(selectedStyle
+        ? { format: selectedStyle.format }
+        : selectedTemplateFormat
+          ? { format: selectedTemplateFormat }
+          : directorMemory?.suggestedFormat
+            ? { format: directorMemory.suggestedFormat }
+            : {}),
       ...(resolvedLockedStyle ? { lockedStyle: resolvedLockedStyle } : {}),
     });
     if (resolvedLockedStyle) {
@@ -598,10 +605,6 @@ export function DirectorModeView({
                 type="button"
                 className="oa-inline-pill"
                 onClick={() => {
-                  if (hasDirectorWorkspace) {
-                    const count = useProjects.getState().projects.length + 1;
-                    createProject(mn ? `Шинэ төсөл ${count}` : `New Project ${count}`);
-                  }
                   setDirectorCanvasOpen(true);
                 }}
               >
@@ -864,7 +867,7 @@ export function DirectorModeView({
               onClick={() => {
                 setPrompt(mn ? card.promptMn : card.promptEn);
                 setTargetDur(card.dur);
-                updateActiveProject({ format: card.format, targetDuration: card.dur });
+                setSelectedTemplateFormat(card.format);
               }}
             >
               <div className="oa-qs-art" style={{ background: card.art }}>

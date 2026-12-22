@@ -51,6 +51,17 @@ export async function POST(request: Request): Promise<NextResponse> {
     const filePath = resolveSafeStoragePath(["studio-state.json"]);
     const existing = await readExistingState(filePath);
 
+    // Reject writes from stale tabs (missing or mismatched baseSavedAt) so a
+    // closing tab's pagehide beacon can never silently overwrite newer disk state.
+    const existingSavedAt = typeof existing?.savedAt === "string" ? existing.savedAt : undefined;
+    const baseSavedAt = typeof body.baseSavedAt === "string" ? body.baseSavedAt : undefined;
+    if (existingSavedAt && baseSavedAt !== existingSavedAt) {
+      return NextResponse.json(
+        { error: "stale_state", savedAt: existingSavedAt },
+        { status: 409 },
+      );
+    }
+
     const deletedProjectIds = unionStringIds(
       Array.isArray(existing?.deletedProjectIds) ? existing.deletedProjectIds : undefined,
       Array.isArray(body.deletedProjectIds) ? body.deletedProjectIds : undefined,
@@ -90,6 +101,18 @@ export async function POST(request: Request): Promise<NextResponse> {
         : undefined;
     const mergedShots = incomingShots ? { ...existingShots, ...incomingShots } : existingShots;
 
+    const existingMaster =
+      existing?.masterSettingsByProject && typeof existing.masterSettingsByProject === "object"
+        ? (existing.masterSettingsByProject as Record<string, unknown>)
+        : {};
+    const incomingMaster =
+      body.masterSettingsByProject && typeof body.masterSettingsByProject === "object"
+        ? (body.masterSettingsByProject as Record<string, unknown>)
+        : undefined;
+    const mergedMaster = incomingMaster
+      ? { ...existingMaster, ...incomingMaster }
+      : existingMaster;
+
     tmpPath = resolveSafeStoragePath([`studio-state.${randomUUID().slice(0, 8)}.tmp`]);
 
     const record = {
@@ -114,9 +137,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       ...(body.worldLockByProject && typeof body.worldLockByProject === "object"
         ? { worldLockByProject: body.worldLockByProject }
         : {}),
-      ...(body.masterSettingsByProject && typeof body.masterSettingsByProject === "object"
-        ? { masterSettingsByProject: body.masterSettingsByProject }
-        : {}),
+      ...(Object.keys(mergedMaster).length > 0 ? { masterSettingsByProject: mergedMaster } : {}),
       ...(Array.isArray(body.chatSessions) ? { chatSessions: body.chatSessions } : {}),
       ...(typeof body.activeChatId === "string" ? { activeChatId: body.activeChatId } : {}),
       ...(Array.isArray(body.directorSessions) ? { directorSessions: body.directorSessions } : {}),

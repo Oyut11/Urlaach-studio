@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 
-import { resolveProjectDisplayTitle } from "@/generation/director-project";
+import { hasDirectorProjectWork, resolveProjectDisplayTitle } from "@/generation/director-project";
 import { useChapters } from "@/generation/stores/chapters";
 import { useElements } from "@/generation/stores/elements";
 import { useAgentHandoff } from "@/generation/stores/handoff";
@@ -65,8 +65,17 @@ export function ProjectsHubView() {
   const [detailProjectId, setDetailProjectId] = useState<string | null>(null);
 
   const sortedProjects = useMemo(
-    () => [...projects].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)),
-    [projects],
+    () =>
+      [...projects]
+        .filter((proj) => {
+          const hasUserSession = directorSessions.some(
+            (s) => s.projectId === proj.id && s.feed.some((m) => m.role === "user"),
+          );
+          const hasCustomName = !/^(Шинэ төсөл|New Project)(\s+\d+)?$/i.test(proj.name.trim());
+          return hasDirectorProjectWork(proj) || hasUserSession || hasCustomName;
+        })
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)),
+    [projects, directorSessions, shotsByProject, chaptersByProject, masterByProject, allElements],
   );
 
   const detailProject = useMemo(
