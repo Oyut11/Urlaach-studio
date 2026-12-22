@@ -20,9 +20,13 @@ const REQUIRED_FILES = [
   "home-templates/ad-voice.jpg",
   "home-templates/anime-short.jpg",
   "home-templates/anime-char.jpg",
+  "home-templates/exp-visual.jpg",
   "home-templates/short-film.jpg",
+  "home-templates/short-microdrama.jpg",
+  "home-templates/short-reel.jpg",
+  "home-templates/short-ugc.jpg",
   "home-templates/prod-hero.jpg",
-  "quick-starts/06-ugc.jpg",
+  "home-templates/prod-studio.jpg",
 ];
 
 rmSync(DST, { recursive: true, force: true });
