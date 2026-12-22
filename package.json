@@ -3,6 +3,7 @@
   "version": "0.1.4",
   "description": "Urlaach Studio - AI video creation studio",
   "author": "Urlaach Studio",
+  "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
   "main": "electron/dist/main.js",
