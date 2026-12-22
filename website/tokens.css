@@ -1,0 +1,106 @@
+/* ==========================================================================
+   Urlaach Studio Landing Page — Three-Layer Design Token Architecture
+   Layer 1: Primitives -> Layer 2: Semantic -> Layer 3: Component
+   ========================================================================== */
+
+:root {
+  /* ---------------- Layer 1: Primitive Tokens ---------------- */
+  --p-obsidian-950: #070709;
+  --p-obsidian-900: #0b0b0e;
+  --p-obsidian-850: #111216;
+  --p-obsidian-800: #17181e;
+  --p-obsidian-700: #22242d;
+
+  --p-ink-50: #f6f6f8;
+  --p-ink-200: #d1d5db;
+  --p-ink-400: #9ca3af;
+  --p-ink-500: #6b7280;
+
+  --p-rose-400: #fb7185;
+  --p-rose-500: #f43f5e;
+  --p-rose-600: #e11d48;
+  --p-rose-700: #be123c;
+  --p-rose-950: rgba(225, 29, 72, 0.14);
+
+  --p-emerald-400: #34d399;
+  --p-emerald-950: rgba(16, 185, 129, 0.14);
+
+  --p-white-04: rgba(255, 255, 255, 0.04);
+  --p-white-07: rgba(255, 255, 255, 0.07);
+  --p-white-10: rgba(255, 255, 255, 0.1);
+  --p-white-16: rgba(255, 255, 255, 0.16);
+
+  --p-font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --p-font-display: "Cormorant Garamond", Georgia, serif;
+  --p-font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --p-space-1: 4px;
+  --p-space-2: 8px;
+  --p-space-3: 12px;
+  --p-space-4: 16px;
+  --p-space-5: 20px;
+  --p-space-6: 24px;
+  --p-space-8: 32px;
+  --p-space-10: 40px;
+  --p-space-12: 48px;
+  --p-space-16: 64px;
+  --p-space-20: 80px;
+  --p-space-24: 96px;
+
+  --p-radius-sm: 8px;
+  --p-radius-md: 12px;
+  --p-radius-lg: 16px;
+  --p-radius-xl: 22px;
+  --p-radius-pill: 999px;
+
+  --p-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --p-dur-fast: 150ms;
+  --p-dur-base: 240ms;
+
+  /* ---------------- Layer 2: Semantic Tokens ---------------- */
+  --bg-canvas: var(--p-obsidian-950);
+  --bg-surface: var(--p-obsidian-900);
+  --bg-elevated: var(--p-obsidian-850);
+  --bg-subtle: var(--p-white-04);
+
+  --text-primary: var(--p-ink-50);
+  --text-secondary: var(--p-ink-200);
+  --text-muted: var(--p-ink-400);
+  --text-subtle: var(--p-ink-500);
+
+  --border-subtle: var(--p-white-07);
+  --border-default: var(--p-white-10);
+  --border-strong: var(--p-white-16);
+
+  --accent-primary: var(--p-rose-600);
+  --accent-hover: var(--p-rose-500);
+  --accent-active: var(--p-rose-700);
+  --accent-soft: var(--p-rose-950);
+  --accent-text: var(--p-rose-400);
+
+  --status-success: var(--p-emerald-400);
+  --status-success-bg: var(--p-emerald-950);
+
+  --focus-ring: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--accent-hover);
+
+  /* ---------------- Layer 3: Component Tokens ---------------- */
+  --nav-height: 68px;
+  --nav-bg: rgba(7, 7, 9, 0.78);
+
+  --btn-primary-bg: var(--accent-primary);
+  --btn-primary-hover: var(--accent-hover);
+  --btn-primary-active: var(--accent-active);
+  --btn-primary-fg: #ffffff;
+
+  --btn-secondary-bg: var(--p-white-04);
+  --btn-secondary-hover: var(--p-white-10);
+  --btn-secondary-fg: var(--text-primary);
+  --btn-secondary-border: var(--border-default);
+
+  --card-bg: var(--bg-elevated);
+  --card-border: var(--border-default);
+  --card-border-hover: var(--border-strong);
+  --card-radius: var(--p-radius-lg);
+
+  --container-max: 1180px;
+}

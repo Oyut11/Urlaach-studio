@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="mn">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Урлаач Студи — Санаагаа бүтээл болгох амархан боллоо</title>
+    <meta
+      name="description"
+      content="Сурталчилгаа, богино кино, анимэйшн, постер, дуу хоолойг нэг дор урлах таны компьютер дээрх OpenRouter студи."
+    />
+    <meta property="og:title" content="Урлаач Студи · Urlaach Studio" />
+    <meta
+      property="og:description"
+      content="Санаагаа бүтээл болгох амархан боллоо. Монгол хэл дээрх найруулагч туслах, төгрөгийн төсвийн тооцоолол, 100% дотоод хадгалалт."
+    />
+    <meta property="og:image" content="assets/readme-hero.png" />
+    <link rel="icon" type="image/png" href="assets/icon-512.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main" data-i18n="skip">Үндсэн хэсэг рүү очих</a>
+
+    <header class="site-header">
+      <div class="container nav-inner">
+        <a class="brand" href="#top">
+          <img class="brand-mark" src="assets/icon-512.png" alt="" width="32" height="32" />
+          <span data-i18n="brand">Урлаач Студи</span>
+        </a>
+
+        <nav class="nav-links" aria-label="Primary">
+          <a href="#workflows" data-i18n="navWorkflows">Боломжууд</a>
+          <a href="#templates" data-i18n="navTemplates">Загварууд</a>
+          <a href="#budget" data-i18n="navBudget">Төсөв</a>
+          <a href="#openrouter" data-i18n="navOpenRouter">OpenRouter заавар</a>
+          <a href="#download" data-i18n="navDownload">Татах</a>
+        </nav>
+
+        <div class="nav-actions">
+          <div class="lang-switch" role="group" aria-label="Language">
+            <button type="button" class="lang-btn" data-lang="mn" aria-pressed="true">MN</button>
+            <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
+          </div>
+          <a id="nav-download-btn" class="btn btn-primary btn-sm" href="#download" data-i18n="navCta">
+            Үнэгүй татах
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- Hero -->
+      <section id="top" class="hero">
+        <div class="container">
+          <a
+            id="release-pill"
+            class="release-pill"
+            href="https://github.com/Oyut11/Urlaach-studio/releases/latest"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span class="release-dot" aria-hidden="true"></span>
+            <span id="release-pill-text" class="mono">Шинэ хувилбар v0.1.4 бэлэн · Windows · macOS · Linux</span>
+          </a>
+
+          <p class="hero-eyebrow" data-i18n="heroEyebrow">Санаагаа бүтээл болгох амархан боллоо</p>
+          <h1 class="hero-title" data-i18n="heroTitle">
+            Таны өөрийн компьютер дээрх AI кино ба сурталчилгааны студи
+          </h1>
+          <p class="hero-sub" data-i18n="heroSub">
+            Ярилцаад төлөвлөж, гол зураг бүрээ баталж, өртгөө төгрөгөөр урьдчилан хараад бэлэн видеогоо нэг дор угсарна.
+            Сар бүр тогтмол хураамжгүй. Таны бүтээл зөвхөн таны компьютерт хадгалагдана.
+          </p>
+
+          <div class="hero-ctas">
+            <a
+              id="hero-primary-download"
+              class="btn btn-primary btn-lg"
+              href="https://github.com/Oyut11/Urlaach-studio/releases/latest"
+            >
+              Windows-т үнэгүй татах
+            </a>
+            <a class="btn btn-secondary btn-lg" href="#openrouter" data-i18n="heroSecondary">
+              4 алхамт заавар үзэх
+            </a>
+          </div>
+
+          <div class="hero-os-links">
+            <a id="hero-win-link" href="https://github.com/Oyut11/Urlaach-studio/releases/latest">Windows (.exe)</a>
+            <a id="hero-mac-arm-link" href="https://github.com/Oyut11/Urlaach-studio/releases/latest">macOS Apple Silicon (.dmg)</a>
+            <a id="hero-mac-x64-link" href="https://github.com/Oyut11/Urlaach-studio/releases/latest">macOS Intel (.dmg)</a>
+            <a id="hero-linux-link" href="https://github.com/Oyut11/Urlaach-studio/releases/latest">Linux (.AppImage / .deb)</a>
+          </div>
+
+          <div class="hero-stage">
+            <img
+              src="assets/readme-hero.png"
+              alt="Урлаач Студи десктоп апп"
+              width="1917"
+              height="956"
+              fetchpriority="high"
+            />
+          </div>
+        </div>
+      </section>
+
+      <!-- Live Model Strip -->
+      <section class="model-strip" aria-label="Supported models">
+        <div class="container">
+          <p class="model-strip-label" data-i18n="modelStripLabel">
+            НЭГ Л OPENROUTER ТҮЛХҮҮРЭЭР 15 ВИДЕО + 9 ЗУРГИЙН + 8 ДУУ ХООЛОЙН ЗАГВАР
+          </p>
+          <div class="model-chips mono">
+            <span class="model-chip">Veo 3.1 Lite / Fast / Pro</span>
+            <span class="model-chip">Seedance 2.5</span>
+            <span class="model-chip">Wan 3.0 / Prime</span>
+            <span class="model-chip">Hailuo 2.3</span>
+            <span class="model-chip">Runway Gen-4.5</span>
+            <span class="model-chip">Seedream 5.5</span>
+            <span class="model-chip">FLUX 3.1</span>
+            <span class="model-chip">Nano Banana 3</span>
+            <span class="model-chip">Recraft 4.1</span>
+            <span class="model-chip">Gemini &amp; ElevenLabs TTS</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Core Urlaach Workflows -->
+      <section id="workflows" class="section">
+        <div class="container">
+          <div class="section-head">
+            <span class="section-kicker" data-i18n="wfKicker">УРЛААЧ СТУДИЙН ДАВУУ ТАЛ</span>
+            <h2 class="section-title" data-i18n="wfTitle">Бүх бүтээлийн шат нэг дор, таны бүрэн хяналт дор</h2>
+            <p class="section-sub" data-i18n="wfSub">
+              Санаанаас эхлээд эцсийн видео хүртэл алхам бүрийг ойлгомжтой, зөвшөөрөлд суурилсан урсгалаар гүйцэтгэнэ.
+            </p>
+          </div>
+
+          <div class="tab-bar" role="tablist" aria-label="Urlaach Studio modes">
+            <button type="button" role="tab" class="tab-btn" id="tab-director" aria-controls="panel-director" aria-selected="true" data-tab="director" data-i18n="tabDirector">
+              Найруулагч горим
+            </button>
+            <button type="button" role="tab" class="tab-btn" id="tab-chat" aria-controls="panel-chat" aria-selected="false" data-tab="chat" data-i18n="tabChat">
+              Чат ба Постер урлал
+            </button>
+            <button type="button" role="tab" class="tab-btn" id="tab-canvas" aria-controls="panel-canvas" aria-selected="false" data-tab="canvas" data-i18n="tabCanvas">
+              3 самбарт Канвас
+            </button>
+            <button type="button" role="tab" class="tab-btn" id="tab-tools" aria-controls="panel-tools" aria-selected="false" data-tab="tools" data-i18n="tabTools">
+              Видео ба Дуу хоолой
+            </button>
+          </div>
+
+          <div id="panel-director" role="tabpanel" aria-labelledby="tab-director" class="workflow-panel">
+            <div class="workflow-copy">
+              <h3 data-i18n="wfDirTitle">Ярилцах → Төлөвлөх → Гүйцэтгэх → Хүлээлгэн өгөх</h3>
+              <p data-i18n="wfDirDesc">
+                Найруулагч горим тантай хамтрагч мэт ярилцаж санааг тань тодорхой болгосны дараа л үзэгдэл, дүр, хугацаагаа төлөвлөнө.
+              </p>
+              <ul class="workflow-list">
+                <li><span class="check-dot" aria-hidden="true">✓</span><span data-i18n="wfDir1">Таны зөвшөөрөлгүйгээр зураг, дуу хоолой, видео дур мэдэн эхлүүлэхгүй.</span></li>
+                <li><span class="check-dot" aria-hidden="true">✓</span><span data-i18n="wfDir2">Харааны хэв маяг болон нийт уртаа (5с–10 мин) түгжиж бүх үзэгдэлд жигд барина.</span></li>
+                <li><span class="check-dot" aria-hidden="true">✓</span><span data-i18n="wfDir3">Шинэ санаа эхлүүлэх бүрт өмнөх төсөл, зураглалаа найдвартай хадгалж үлдээнэ.</span></li>
+              </ul>
+            </div>
+            <div class="workflow-media">
+              <img src="assets/home-templates/ad-brand.jpg" alt="Найруулагч горим" width="1200" height="750" loading="lazy" decoding="async" />
+            </div>
+          </div>
+
+          <div id="panel-chat" role="tabpanel" aria-labelledby="tab-chat" class="workflow-panel" hidden>
+            <div class="workflow-copy">
+              <h3 data-i18n="wfChatTitle">Бүтээлч туслах ба 5 давхар уран сайхны постер</h3>
+              <p data-i18n="wfChatDesc">
+                Зохиол, уриа, сэтгэл хөдлөлөө ярилцаж боловсруулаад, эсвэл кино, сурталчилгааны постерыг зөв кирилл бичиглэлтэйгээр урлаарай.
+              </p>
+              <ul class="workflow-list">
+                <li><span class="check-dot" aria-hidden="true">✓</span><span data-i18n="wfChat1">Монгол кирилл Ү/ү, Ө/ө болон гарчгийн үг бүрийг түгжиж шалгах 5 давхар зарчимтай.</span></li>
+                <li><span class="check-dot" aria-hidden="true">✓</span><span data-i18n="wfChat2">Ярилцсан бүх санаагаа бүрэн санах ойтойгоор Найруулагч горим руу шууд шилжүүлнэ.</span></li>
+                <li><span class="check-dot" aria-hidden="true">✓</span><span data-i18n="wfChat3">Хоосон яриа хадгалж дүүргэхгүй, зөвхөн бодит ярилцлагаа цэгцтэй хадгална.</span></li>
+              </ul>
+            </div>
+            <div class="workflow-media">
+              <img src="assets/home-templates/ad-poster.jpg" alt="Чат ба постер урлал" width="1200" height="750" loading="lazy" decoding="async" />
+            </div>
+          </div>
+
+          <div id="panel-canvas" role="tabpanel" aria-labelledby="tab-canvas" class="workflow-panel" hidden>
+            <div class="workflow-copy">
+              <h3 data-i18n="wfCanvasTitle">3 самбарт Найруулагчийн Канвас</h3>
+              <p data-i18n="wfCanvasDesc">
+                Дүр, орчин, үзэгдэл, найруулагч туслах бүгд нэг дэлгэцэд харагдана. Аль ч үзэгдэл дээр дарж сэтгэгдэл бичээд шууд засаж болно.
+              </p>
+              <ul class="workflow-list">
+                <li><span class="check-dot" aria-hidden="true">✓</span><span data-i18n="wfCanvas1">Зүүн самбарт @Дүр ба @Орчин лавлах зургууд хадгалагдаж үзэгдэл бүрт ижил гарна.</span></li>
+                <li><span class="check-dot" aria-hidden="true">✓</span><span data-i18n="wfCanvas2">Дунд самбарт гол зураг ба видео клипээ харьцуулж баталгаажуулна.</span></li>
+                <li><span class="check-dot" aria-hidden="true">✓</span><span data-i18n="wfCanvas3">Бэлэн клип, дуу хоолой, дэвсгэр хөгжмөө нэг товшилтоор эцсийн видео болгож нэгтгэнэ.</span></li>
+              </ul>
+            </div>
+            <div class="workflow-media">
+              <img src="assets/home-templates/anime-short.jpg" alt="Гурван самбарт канвас" width="1200" height="750" loading="lazy" decoding="async" />
+            </div>
+          </div>
+
+          <div id="panel-tools" role="tabpanel" aria-labelledby="tab-tools" class="workflow-panel" hidden>
+            <div class="workflow-copy">
+              <h3 data-i18n="wfToolsTitle">Видео, Зураг, Дүр ба Дуу хоолой студи</h3>
+              <p data-i18n="wfToolsDesc">
+                Шууд нэг зураг эсвэл клип хийх бол тусдаа хэрэгслийн студи руу орж загвар, нягтаршил, эхлэл/төгсгөлийн зургаа нарийн тохируулна.
+              </p>
+              <ul class="workflow-list">
+                <li><span class="check-dot" aria-hidden="true">✓</span><span data-i18n="wfTools1">15 видео загвар (Veo 3.1, Seedance 2.5, Wan 3.0, Runway Gen-4.5) ба 9 зургийн загвар.</span></li>
+                <li><span class="check-dot" aria-hidden="true">✓</span><span data-i18n="wfTools2">Gemini ба ElevenLabs-ийн 8 дуу хоолойн загвар, монгол өгүүлбэрийн хугацаа тохируулагчтай.</span></li>
+                <li><span class="check-dot" aria-hidden="true">✓</span><span data-i18n="wfTools3">Хадгалсан зураг, видео бүрээс AI мета өгөгдлийг автоматаар цэвэрлэнэ.</span></li>
+              </ul>
+            </div>
+            <div class="workflow-media">
+              <img src="assets/home-templates/ad-voice.jpg" alt="Видео ба дуу хоолой студи" width="1200" height="750" loading="lazy" decoding="async" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Templates Showcase -->
+      <section id="templates" class="section">
+        <div class="container">
+          <div class="section-head">
+            <span class="section-kicker" data-i18n="tplKicker">БЭЛЭН ЗАГВАРУУД</span>
+            <h2 class="section-title" data-i18n="tplTitle">Ямар ч төрлийн бичлэгийг хурдан эхлүүл</h2>
+            <p class="section-sub" data-i18n="tplSub">
+              Брэндийн реклам, анимэйшн, богино кино, бүтээгдэхүүний танилцуулга, бодит гар утасны бичлэг бүгд бэлэн бүтэцтэй.
+            </p>
+          </div>
+
+          <div class="tab-bar" role="group" aria-label="Template categories">
+            <button type="button" class="tab-btn" data-cat="all" aria-pressed="true" data-i18n="catAll">Бүгд</button>
+            <button type="button" class="tab-btn" data-cat="ads" aria-pressed="false" data-i18n="catAds">Сурталчилгаа</button>
+            <button type="button" class="tab-btn" data-cat="anime" aria-pressed="false" data-i18n="catAnime">Анимэ</button>
+            <button type="button" class="tab-btn" data-cat="short" aria-pressed="false" data-i18n="catShort">Богино кино</button>
+            <button type="button" class="tab-btn" data-cat="product" aria-pressed="false" data-i18n="catProduct">Бүтээгдэхүүн</button>
+          </div>
+
+          <div id="template-grid" class="template-grid"></div>
+        </div>
+      </section>
+
+      <!-- Interactive Budget Estimator & Local Privacy -->
+      <section id="budget" class="section">
+        <div class="container">
+          <div class="section-head">
+            <span class="section-kicker" data-i18n="budKicker">ЗАРДЛЫН ИЛ ТОД БАЙДАЛ</span>
+            <h2 class="section-title" data-i18n="budTitle">Үүсгэхээс өмнө төсвөө төгрөгөөр мэд</h2>
+            <p class="section-sub" data-i18n="budSub">
+              Санамсаргүй илүү төлбөр гаргахгүй. Урлаач Студи төсөл бүрийн ойролцоо өртгийг эхлэхээс өмнө бодож харуулна.
+            </p>
+          </div>
+
+          <div class="budget-grid">
+            <div class="budget-card">
+              <strong data-i18n="calcTitle">Жишиг төсөв тооцоолуур (гол зураг + видео клип)</strong>
+              <div class="budget-controls">
+                <div>
+                  <span class="control-group-label" data-i18n="calcDurLabel">Видеоны нийт урт</span>
+                  <div class="chip-row" data-calc-group="duration">
+                    <button type="button" class="choice-chip" data-val="15" aria-pressed="true">15с (3 үзэгдэл)</button>
+                    <button type="button" class="choice-chip" data-val="30" aria-pressed="false">30с (6 үзэгдэл)</button>
+                    <button type="button" class="choice-chip" data-val="60" aria-pressed="false">60с (12 үзэгдэл)</button>
+                  </div>
+                </div>
+
+                <div>
+                  <span class="control-group-label" data-i18n="calcResLabel">Нягтаршил</span>
+                  <div class="chip-row" data-calc-group="resolution">
+                    <button type="button" class="choice-chip" data-val="720p" aria-pressed="true">720p HD</button>
+                    <button type="button" class="choice-chip" data-val="1080p" aria-pressed="false">1080p Full HD</button>
+                  </div>
+                </div>
+
+                <div>
+                  <span class="control-group-label" data-i18n="calcModelLabel">Видеоны загвар</span>
+                  <div class="chip-row" data-calc-group="model">
+                    <button type="button" class="choice-chip" data-val="veo-3.1-lite" aria-pressed="true">Veo 3.1 Lite</button>
+                    <button type="button" class="choice-chip" data-val="veo-3.1-fast" aria-pressed="false">Veo 3.1 Fast</button>
+                    <button type="button" class="choice-chip" data-val="wan-3" aria-pressed="false">Wan 3.0</button>
+                    <button type="button" class="choice-chip" data-val="runway-gen-4.5" aria-pressed="false">Runway Gen-4.5</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="budget-output">
+                <span data-i18n="calcEstLabel">Ойролцоо нийт төсөв</span>
+                <span id="calc-total" class="budget-total mono">~1,967₮</span>
+              </div>
+              <p id="calc-breakdown" class="budget-breakdown mono"></p>
+            </div>
+
+            <div class="pillars-stack">
+              <article class="pillar-card">
+                <h3 data-i18n="pil1Title">Өдрийн зарцуулалтын хязгаар</h3>
+                <p data-i18n="pil1Desc">Тохиргоонд өөрийн өдрийн дээд хязгаарыг тавьснаар хязгаарт хүрэхэд шинэ хүсэлт автоматаар түр зогсоно.</p>
+              </article>
+              <article class="pillar-card">
+                <h3 data-i18n="pil2Title">Сар бүр тогтмол хураамжгүй</h3>
+                <p data-i18n="pil2Desc">Зөвхөн хийсэн зураг, бичлэгтээ л тохирсон дүнгээ OpenRouter данснаасаа төлнө. Хэрэглээгүй сардаа тэг зардалтай.</p>
+              </article>
+              <article class="pillar-card">
+                <h3 data-i18n="pil3Title">100% таны компьютерт хадгалагдана</h3>
+                <p data-i18n="pil3Desc">Таны төсөл, дүр, зураг, бэлэн видео бусдын үүлэнд түгжигдэхгүй. Бүх гаргасан файл автоматаар метадата цэвэрлэгдэнэ.</p>
+              </article>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- OpenRouter 4-Step Guide -->
+      <section id="openrouter" class="section">
+        <div class="container">
+          <div class="section-head">
+            <span class="section-kicker" data-i18n="orKicker">2 МИНУТАД ХОЛБОХ</span>
+            <h2 class="section-title" data-i18n="orTitle">OpenRouter гэж юу вэ, хэрхэн холбох вэ?</h2>
+          </div>
+
+          <div class="openrouter-intro" data-i18n="orIntro">
+            OpenRouter бол дэлхийн шилдэг зураг, видео, дуу хоолой, бичвэрийн бүх хиймэл оюун ухааны загварыг нэг газарт цуглуулж холбодог найдвартай гүүр юм. Та олон сайт дээр тус бүрд нь бүртгүүлж, өөр өөр данс цэнэглэж төвөг удах хэрэггүй. Нэг л данс, ганцхан түлхүүрээр Урлаач Студийн бүх боломжийг чөлөөтэй ашиглана.
+          </div>
+
+          <div class="guide-grid">
+            <article class="guide-card">
+              <span class="step-badge mono">1</span>
+              <h3 data-i18n="orS1Title">OpenRouter бүртгэл үүсгэх</h3>
+              <p data-i18n="orS1Desc">openrouter.ai руу орж Google, GitHub эсвэл имэйл хаягаараа 30 секундэд үнэгүй бүртгүүлнэ.</p>
+              <a class="guide-link" href="https://openrouter.ai" target="_blank" rel="noopener noreferrer">openrouter.ai ↗</a>
+            </article>
+            <article class="guide-card">
+              <span class="step-badge mono">2</span>
+              <h3 data-i18n="orS2Title">Дансаа цэнэглэх (Credits)</h3>
+              <p data-i18n="orS2Desc">Credits хэсгээс $5 эсвэл $10-оор цэнэглэхэд анх туршихад хангалттай ($10 ≈ ~34,500₮).</p>
+              <a class="guide-link" href="https://openrouter.ai/settings/credits" target="_blank" rel="noopener noreferrer">Credits ↗</a>
+            </article>
+            <article class="guide-card">
+              <span class="step-badge mono">3</span>
+              <h3 data-i18n="orS3Title">API түлхүүр үүсгэж хуулах</h3>
+              <p data-i18n="orS3Desc">Keys цэснээс "Create Key" дарж "Urlaach Studio" нэртэй sk-or-v1-... түлхүүрээ хуулж авна.</p>
+              <a class="guide-link" href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">API Keys ↗</a>
+            </article>
+            <article class="guide-card">
+              <span class="step-badge mono">4</span>
+              <h3 data-i18n="orS4Title">Урлаач Студид хадгалах</h3>
+              <p data-i18n="orS4Desc">Апп доторх Тохиргоо → API түлхүүр хэсэгт буулгаад хадгална. Ногоон гэрэл асмагц бүтээл хийхэд бэлэн!</p>
+              <a class="guide-link" href="#download" data-i18n="orS4Link">Апп татах ↓</a>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Multi-Platform Download Hub -->
+      <section id="download" class="section">
+        <div class="container">
+          <div class="section-head">
+            <span class="section-kicker" data-i18n="dlKicker">ШУУД ТАТАХ</span>
+            <h2 class="section-title" data-i18n="dlTitle">Өөрийн үйлдлийн системдээ татаж аваарай</h2>
+            <p class="section-sub" data-i18n="dlSub">
+              Шинэ хувилбар гарах бүрт апп өөрөө автоматаар шинэчлэлт шалгаж мэдэгдэнэ.
+            </p>
+          </div>
+
+          <div class="download-grid">
+            <article class="download-card" id="card-win">
+              <h3>Windows</h3>
+              <p data-i18n="dlWinDesc">Windows 10 / 11 (64-bit). Дэлгэц болон Start цэсэнд дүрс үүсгэдэг энгийн суулгагч.</p>
+              <div class="download-actions">
+                <a id="dl-win-exe" class="btn btn-primary" href="https://github.com/Oyut11/Urlaach-studio/releases/latest">
+                  Windows суулгагч татах (.exe)
+                </a>
+              </div>
+            </article>
+
+            <article class="download-card" id="card-mac">
+              <h3>macOS</h3>
+              <p data-i18n="dlMacDesc">macOS 11+ (Apple Silicon M1–M4 болон Intel Mac тусдаа багцтай).</p>
+              <div class="download-actions">
+                <a id="dl-mac-arm" class="btn btn-primary" href="https://github.com/Oyut11/Urlaach-studio/releases/latest">
+                  Apple Silicon (.dmg)
+                </a>
+                <a id="dl-mac-x64" class="btn btn-secondary" href="https://github.com/Oyut11/Urlaach-studio/releases/latest">
+                  Intel Mac (.dmg)
+                </a>
+              </div>
+            </article>
+
+            <article class="download-card" id="card-linux">
+              <h3>Linux</h3>
+              <p data-i18n="dlLinuxDesc">Ubuntu / Debian (.deb) болон бүх түгээмэл түгээлтэд ажиллах AppImage.</p>
+              <div class="download-actions">
+                <a id="dl-linux-appimage" class="btn btn-primary" href="https://github.com/Oyut11/Urlaach-studio/releases/latest">
+                  AppImage татах
+                </a>
+                <a id="dl-linux-deb" class="btn btn-secondary" href="https://github.com/Oyut11/Urlaach-studio/releases/latest">
+                  Debian / Ubuntu (.deb)
+                </a>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <span>© 2026 Урлаач Студи · Urlaach Studio</span>
+        <div class="footer-links">
+          <a href="https://github.com/Oyut11/Urlaach-studio" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/Oyut11/Urlaach-studio/releases" target="_blank" rel="noopener noreferrer" data-i18n="footerReleases">Бүх хувилбарууд</a>
+          <a href="#openrouter" data-i18n="footerGuide">OpenRouter заавар</a>
+        </div>
+      </div>
+    </footer>
+
+    <script src="app.js" defer></script>
+  </body>
+</html>
