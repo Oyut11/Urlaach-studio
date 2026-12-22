@@ -101,19 +101,19 @@ function acquireFreePort(): Promise<number | null> {
 
 function spawnNextServer(port: number, token: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const standaloneServer = path.join(
-      process.resourcesPath || process.cwd(),
-      "resources",
-      "server",
-      "server.js"
-    );
+    // In packaged builds, process.resourcesPath already points to <app>/resources,
+    // where electron-builder places extraResources under "server/server.js".
+    const packagedServer = path.join(process.resourcesPath || "", "server", "server.js");
 
-    // Fallback: during development, use .next/standalone directly
+    // Fallback: during development, use .next/standalone directly.
     const devServer = path.join(process.cwd(), ".next", "standalone", "server.js");
 
-    const serverEntry = fs.existsSync(standaloneServer)
-      ? standaloneServer
-      : devServer;
+    const serverEntry =
+      app.isPackaged && fs.existsSync(packagedServer)
+        ? packagedServer
+        : fs.existsSync(devServer)
+          ? devServer
+          : packagedServer;
 
     if (!fs.existsSync(serverEntry)) {
       reject(new Error(`Next.js standalone server not found at ${serverEntry}`));
@@ -328,7 +328,9 @@ function shutdown(): void {
 
 function showSplashError(message: string): void {
   const safeMessage = message.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-  const html = `data:text/html,<!doctype html><html><body style="font-family:sans-serif;padding:2rem;background:#111;color:#eee"><h1>Urlaach Studio</h1><p style="color:#f66">${safeMessage}</p></body></html>`;
+  const htmlDoc = `<!doctype html><html><body style="font-family:sans-serif;padding:2rem;background:#111;color:#eee"><h1>Urlaach Studio</h1><p style="color:#f66">${safeMessage}</p></body></html>`;
+  // Must encodeURIComponent so '#' in hex colors does not truncate the data URL as a fragment.
+  const html = `data:text/html;charset=utf-8,${encodeURIComponent(htmlDoc)}`;
 
   if (mainWindow) {
     void mainWindow.loadURL(html);
