@@ -22,6 +22,11 @@
     window.matchMedia &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  const FINE_POINTER =
+    typeof window !== "undefined" &&
+    window.matchMedia &&
+    window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+
   const VIDEO_RATES = {
     "veo-3.1-lite": { "720p": 0.03, "1080p": 0.05 },
     "veo-3.1-fast": { "720p": 0.08, "1080p": 0.1 },
@@ -528,7 +533,7 @@
   }
 
   function attachTiltCards(scope = document) {
-    if (REDUCED_MOTION || !window.gsap) return;
+    if (REDUCED_MOTION || !FINE_POINTER || !window.gsap) return;
     scope.querySelectorAll(".tilt-card").forEach((card) => {
       if (card.dataset.tiltBound === "1") return;
       card.dataset.tiltBound = "1";
