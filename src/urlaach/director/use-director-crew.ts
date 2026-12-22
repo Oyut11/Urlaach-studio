@@ -18,6 +18,10 @@ import {
   type CrewProgress,
   type CrewStage,
 } from "@/generation/crew-orchestrator";
+import {
+  estimateWholeVideoBudgetUsd,
+  formatCost,
+} from "@/generation/pricing";
 import { useChapters, type ProjectChapter, type ProjectWorldLock } from "@/generation/stores/chapters";
 import type { CinemaPresets } from "@/generation/stores/cinema";
 import { useElements, type StudioElement } from "@/generation/stores/elements";
@@ -402,6 +406,19 @@ export function useDirectorCrew(params: {
   async function runProductionKickoff(freshShots: readonly StoryboardShot[]) {
     if (freshShots.length === 0) return;
 
+    const budget = estimateWholeVideoBudgetUsd({
+      missingElementCount: projectElements.filter((e) => !e.imageUrl).length,
+      missingKeyframeCount: freshShots.filter((s) => !s.keyframeUrl).length,
+      pendingVideoShots: freshShots.filter((s) => !s.videoUrl),
+      imageModelId,
+      videoModelId,
+      resolution,
+    });
+    const budgetText = formatCost(budget.totalUsd, mn ? "mn" : "en");
+    const budgetLine = mn
+      ? ` Төслийн нийт төсвийн тооцоолол: ${budgetText} (дүр/орчин: ${formatCost(budget.elementsUsd, "mn")}, гол зураг: ${formatCost(budget.keyframesUsd, "mn")}, видео: ${formatCost(budget.videosUsd, "mn")}).`
+      : ` Estimated full-video budget: ${budgetText} (elements: ${formatCost(budget.elementsUsd, "en")}, keyframes: ${formatCost(budget.keyframesUsd, "en")}, videos: ${formatCost(budget.videosUsd, "en")}).`;
+
     const voicePending = freshShots.filter(
       (s) => s.subtitle.trim().length > 0 && !s.voiceAudioUrl,
     ).length;
@@ -415,8 +432,8 @@ export function useDirectorCrew(params: {
         pushFeed(
           "agent",
           mn
-            ? `${freshShots.length} үзэгдэл самбарт бэлэн боллоо. Дуу хоолой үүсгэх эсэх болон дуу хоолойн загвараа дээрээс сонгож зөвшөөрнө үү (Gemini 3.8 Flash, Gemini 3.8 Flash Lite, Gemini 2.5 Pro, GPT Audio Mini, эсвэл ElevenLabs v4 / v3 / Multilingual v2 / Flash v2.5 — хэрэггүй бол алгасаж болно). Мөн дэвсгэр хөгжим нэмэх бол дээд мөрийн "Хөгжим" товчоор эсвэл "+" товчоор өөрийн аудио файлаа оруулаарай.`
-            : `${freshShots.length} scenes are ready on the canvas. Before running voiceover, please approve your TTS AI model above (Gemini 3.8 Flash, Gemini 3.8 Flash Lite, Gemini 2.5 Pro, GPT Audio Mini, or ElevenLabs v4 / v3 / Multilingual v2 / Flash v2.5 — or Skip TTS). For background music, upload your own audio track via the Music button or "+" icon, or keep it without BGM.`,
+            ? `${freshShots.length} үзэгдэл самбарт бэлэн боллоо.${budgetLine} Дуу хоолой үүсгэх эсэх болон дуу хоолойн загвараа дээрээс сонгож зөвшөөрнө үү (Gemini 3.8 Flash, Gemini 3.8 Flash Lite, Gemini 2.5 Pro, GPT Audio Mini, эсвэл ElevenLabs v4 / v3 / Multilingual v2 / Flash v2.5 — хэрэггүй бол алгасаж болно). Мөн дэвсгэр хөгжим нэмэх бол дээд мөрийн "Хөгжим" товчоор эсвэл "+" товчоор өөрийн аудио файлаа оруулаарай.`
+            : `${freshShots.length} scenes are ready on the canvas.${budgetLine} Before running voiceover, please approve your TTS AI model above (Gemini 3.8 Flash, Gemini 3.8 Flash Lite, Gemini 2.5 Pro, GPT Audio Mini, or ElevenLabs v4 / v3 / Multilingual v2 / Flash v2.5 — or Skip TTS). For background music, upload your own audio track via the Music button or "+" icon, or keep it without BGM.`,
         );
         return;
       }
@@ -444,6 +461,21 @@ export function useDirectorCrew(params: {
       targetShots = latestProjectShots();
     }
     if (targetShots.length === 0) return;
+
+    const videoBudget = estimateWholeVideoBudgetUsd({
+      missingElementCount: 0,
+      missingKeyframeCount: 0,
+      pendingVideoShots: targetShots,
+      imageModelId,
+      videoModelId: chosenModel,
+      resolution,
+    });
+    pushFeed(
+      "agent",
+      mn
+        ? `Видео дэд агент эхэллээ (${targetShots.length} клип · тооцоолсон төсөв: ${formatCost(videoBudget.videosUsd, "mn")}).`
+        : `Starting Video Crew (${targetShots.length} clips · estimated budget: ${formatCost(videoBudget.videosUsd, "en")}).`,
+    );
 
     runningRef.current = true;
     const ctrl = new AbortController();

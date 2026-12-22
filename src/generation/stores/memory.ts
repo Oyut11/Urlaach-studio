@@ -60,7 +60,7 @@ const FORMAT_LABELS: Record<string, string> = {
   explainer: "Explainer Video / Тайлбар видео",
   short_animation: "Animation / Анимэйшн",
   microdrama: "Microdrama / Микродрама",
-  ugc: "UGC Creator / Амьд гар утасны бичлэг",
+  ugc: "UGC Creator / Бодит гар утасны бичлэг",
   social_content: "Social Content / Сошиал контент",
 };
 

@@ -170,24 +170,46 @@ const INITIAL_SESSION: PersistedChatSession = {
 
 export const useAgentHandoff = create<AgentHandoffState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       chatSessions: [INITIAL_SESSION],
       activeChatId: INITIAL_SESSION.id,
       directorSessions: [],
       activeDirectorSessionId: null,
       directorMemory: null,
 
-      setActiveChatId: (activeChatId) => set({ activeChatId }),
+      setActiveChatId: (activeChatId) =>
+        set((s) => ({
+          chatSessions: s.chatSessions.filter(
+            (sess) => sess.id === activeChatId || sess.messages.length > 0,
+          ),
+          activeChatId,
+        })),
 
       createChatSession: (title) => {
+        const cleanTitle = title.trim() || "Шинэ ярилцлага";
+        const existingEmpty = get().chatSessions.find(
+          (sess) => sess.messages.length === 0,
+        );
+        if (existingEmpty) {
+          set((s) => ({
+            chatSessions: s.chatSessions.filter(
+              (sess) => sess.id === existingEmpty.id || sess.messages.length > 0,
+            ),
+            activeChatId: existingEmpty.id,
+          }));
+          return existingEmpty;
+        }
         const created: PersistedChatSession = {
           id: `chat-${Date.now().toString(36)}`,
-          title: title.trim() || "Шинэ ярилцлага",
+          title: cleanTitle,
           messages: [],
           updatedAt: Date.now(),
         };
         set((s) => ({
-          chatSessions: [created, ...s.chatSessions].slice(0, MAX_SESSIONS),
+          chatSessions: [
+            created,
+            ...s.chatSessions.filter((sess) => sess.messages.length > 0),
+          ].slice(0, MAX_SESSIONS),
           activeChatId: created.id,
         }));
         return created;
@@ -248,8 +270,10 @@ export const useAgentHandoff = create<AgentHandoffState>()(
             }
           }
           const merged = Array.from(map.values())
+            .filter((sess) => sess.messages.length > 0)
             .sort((a, b) => b.updatedAt - a.updatedAt)
             .slice(0, MAX_SESSIONS);
+          if (merged.length === 0) return s;
           const nextActive =
             activeId && merged.some((m) => m.id === activeId)
               ? activeId
@@ -359,6 +383,10 @@ export const useAgentHandoff = create<AgentHandoffState>()(
     {
       name: "urlaach-studio.agent-handoff.v1",
       storage: browserStorage(),
+      partialize: (state) => ({
+        ...state,
+        chatSessions: state.chatSessions.filter((sess) => sess.messages.length > 0),
+      }),
     },
   ),
 );
