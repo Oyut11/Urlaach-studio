@@ -246,40 +246,32 @@ export const en = {
 
     steps: [
       {
-        title: "Welcome to Urlaach Studio",
-        body: "Your projects, characters, storyboards, images, videos, and voiceovers all live in one place. Here is a quick tour.",
+        title: "Urlaach Studio — Home Hub",
+        body: "Start from one central composer: switch between Chat Mode, Director Mode, Video, or Image, attach reference files, and launch your idea right away.",
       },
       {
-        title: "Project Brief",
-        body: "Set your core concept, target duration, and aspect ratio here before producing shots.",
+        title: "Chat Mode — Creative Assistant",
+        body: "Brainstorm concepts, co-write scripts, design original posters with 5-layer art direction, and hand off your full conversation memory to Director Mode anytime.",
       },
       {
-        title: "Elements (@)",
-        body: "Save character sheets, outfits, and clean location plates once, then type \"@\" in any prompt to keep them consistent across shots.",
+        title: "Director Mode",
+        body: "Works as a collaborative partner: Conversation → Plan → Execution → Deliver. Lock your visual style and duration, and review the full project budget estimate ($) before generating.",
       },
       {
-        title: "Storyboard",
-        body: "Follow the 3-stage gate: plan each shot, approve the core keyframe image, then render video. You can also generate AI voice takes per shot right here.",
+        title: "Director Studio Canvas",
+        body: "A 3-panel visual workspace: Character & Environment Vault on the left, scene cards with click-to-comment revisions in the center, and your Director Assistant on the right.",
       },
       {
-        title: "AI Director",
-        body: "Paste a script or voiceover and get a timed shot breakdown with prompts, natural Mongolian subtitles, and cost estimates.",
+        title: "Video Creation Studio",
+        body: "Use the Video, Image, Character, and Voice studios under Tools whenever you want direct control over models, first/last frames, resolution, and aspect ratio.",
       },
       {
-        title: "Cinema Composer",
-        body: "Switch between Image and Video, pick models, resolution, aspect ratio, and duration from clean popovers, and see the estimated cost before generating.",
+        title: "Projects Showcase",
+        body: "Every project you work on is saved here with visual previews, scene counts, and ready clips. Open any card to view full details, edit metadata, or resume production.",
       },
       {
-        title: "Folders & Persistence",
-        body: "Organize every asset across folders, filters, and trash. Projects, elements, storyboards, and history save directly to disk automatically.",
-      },
-      {
-        title: "Assemble Final Master",
-        body: "Stitch rendered shots, subtitles, and mixed voice audio into a single metadata-stripped final master with one click.",
-      },
-      {
-        title: "You're ready",
-        body: "Want to see this again? Click \"?\" in the top bar anytime and choose \"Give me a tour\".",
+        title: "You're ready!",
+        body: "You can find the 4-step illustrated OpenRouter setup guide in Settings, or replay this tour anytime from the \"?\" button in the top bar.",
       },
     ],
   },

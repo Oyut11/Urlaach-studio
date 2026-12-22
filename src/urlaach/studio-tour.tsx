@@ -10,18 +10,17 @@ import { useT } from "@/i18n";
 type TourStepMeta = {
   target: string | null;
   section?: StudioSection;
+  directorCanvas?: boolean;
   expandTools?: boolean;
 };
 
 const TOUR_STEPS: readonly TourStepMeta[] = [
-  { target: null, section: "home" },
   { target: "composer", section: "home" },
-  { target: "canvas-elements", section: "canvas" },
-  { target: "canvas-shots", section: "canvas" },
-  { target: "copilot-btn", section: "canvas" },
-  { target: "composer", section: "canvas" },
-  { target: "folders", section: "canvas" },
-  { target: "canvas-master", section: "canvas" },
+  { target: null, section: "chat" },
+  { target: null, section: "director", directorCanvas: false },
+  { target: null, section: "director", directorCanvas: true },
+  { target: null, section: "video" },
+  { target: null, section: "projects" },
   { target: null, section: "home" },
 ];
 
@@ -59,6 +58,8 @@ export function StudioTour() {
   const updateActiveProject = useProjects((s) => s.updateActiveProject);
 
   const setSection = useWorkspace((s) => s.setSection);
+  const openDirectorBrief = useWorkspace((s) => s.openDirectorBrief);
+  const openDirectorCanvas = useWorkspace((s) => s.openDirectorCanvas);
   const setActiveFolder = useWorkspace((s) => s.setActiveFolder);
   const setSidebarCollapsed = useWorkspace((s) => s.setSidebarCollapsed);
   const toolsExpanded = useWorkspace((s) => s.toolsExpanded);
@@ -94,12 +95,25 @@ export function StudioTour() {
     }
     if (meta.section === "assets") {
       setActiveFolder("all");
+    } else if (meta.section === "director") {
+      if (meta.directorCanvas) openDirectorCanvas();
+      else openDirectorBrief();
     } else if (meta.section === "canvas") {
       setSection("canvas");
     } else if (meta.section) {
       setSection(meta.section);
     }
-  }, [tourOpen, stepIndex, setSidebarCollapsed, toolsExpanded, toggleTools, setActiveFolder, setSection]);
+  }, [
+    tourOpen,
+    stepIndex,
+    setSidebarCollapsed,
+    toolsExpanded,
+    toggleTools,
+    setActiveFolder,
+    setSection,
+    openDirectorBrief,
+    openDirectorCanvas,
+  ]);
 
   const measureTarget = useCallback(() => {
     if (!tourOpen) {
