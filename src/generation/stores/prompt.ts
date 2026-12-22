@@ -8,17 +8,17 @@ type PromptState = {
   setText: (text: string) => void;
 };
 
-function createPromptStore(name: string) {
+function createPromptStore(name: string, legacyKey: string) {
   return create<PromptState>()(
     persist(
       (set) => ({
         text: "",
         setText: (text) => set((state) => (state.text === text ? state : { text })),
       }),
-      { name, storage: browserStorage(), partialize: (state) => ({ text: state.text }) },
+      { name, storage: browserStorage(legacyKey), partialize: (state) => ({ text: state.text }) },
     ),
   );
 }
 
-export const useImagePrompt = createPromptStore("openhiggsfield.imagePrompt.v1");
-export const useVideoPrompt = createPromptStore("openhiggsfield.videoPrompt.v1");
+export const useImagePrompt = createPromptStore("urlaach.imagePrompt.v1", "openhiggsfield.imagePrompt.v1");
+export const useVideoPrompt = createPromptStore("urlaach.videoPrompt.v1", "openhiggsfield.videoPrompt.v1");

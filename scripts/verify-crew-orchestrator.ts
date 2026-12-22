@@ -20,7 +20,7 @@ import type { StoryboardShot } from "../src/generation/stores/storyboard";
 import {
   buildShotRevisionPatch,
   deriveDirectorStage,
-} from "../src/openhiggsfield/director/director-helpers";
+} from "../src/urlaach/director/director-helpers";
 
 async function main() {
   // 1. Voice duration auto-fit & clamping checks

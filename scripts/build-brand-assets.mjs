@@ -1,7 +1,7 @@
 /* Builds every raster brand asset from the one mark geometry.
 
    The mark is authored once as SVG (src/app/icon.svg for the favicon,
-   src/openhiggsfield/urlaach-mark.tsx for the interface). Apple, the web app
+   src/urlaach/urlaach-mark.tsx for the interface). Apple, the web app
    manifest and Open Graph all need rasters, so this script draws the same
    64-unit Monolithic U-Doorway field in headless Chromium/Edge and screenshots
    it at each size.

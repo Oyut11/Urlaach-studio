@@ -26,6 +26,6 @@ export const useSettings = create<SettingsState>()(
           };
         }),
     }),
-    { name: "openhiggsfield.settings.v1", storage: browserStorage(), partialize: (state) => ({ byModel: state.byModel }) },
+    { name: "urlaach.settings.v1", storage: browserStorage("openhiggsfield.settings.v1"), partialize: (state) => ({ byModel: state.byModel }) },
   ),
 );

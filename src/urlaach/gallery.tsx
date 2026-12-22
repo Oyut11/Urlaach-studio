@@ -7,7 +7,6 @@ import type { Surface } from "@/generation/catalog";
 
 import { swatchFor } from "./artwork";
 import { CROSS_VIEWS, SAMPLES, pickSamples, type GalleryView } from "./data";
-import type { ActiveRun } from "./openhiggsfield-app";
 import {
   ArrowRightIcon,
   CheckIcon,
@@ -18,7 +17,7 @@ import {
   TrashIcon,
   WarningIcon,
 } from "./icons";
-import { timeAgo, type RunRecord } from "./history";
+import { timeAgo, type ActiveRun, type RunRecord } from "./history";
 import { ModelIcon } from "./model-icon";
 
 const EMPTY: Record<GalleryView, { title: string; hint: string }> = {

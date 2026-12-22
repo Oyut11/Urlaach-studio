@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { Cormorant_Garamond, IBM_Plex_Mono, Inter } from "next/font/google";
 
-import { UrlaachApp } from "@/openhiggsfield/urlaach-app";
+import { UrlaachApp } from "@/urlaach/urlaach-app";
 
-import "@/openhiggsfield/openhiggsfield.css";
-import "@/openhiggsfield/urlaach-studio.css";
-import "@/openhiggsfield/theme-monograph.css";
-import "@/openhiggsfield/theme-kling.css";
+import "@/urlaach/urlaach-base.css";
+import "@/urlaach/urlaach-studio.css";
+import "@/urlaach/theme-monograph.css";
+import "@/urlaach/theme-kling.css";
 
 const inter = Inter({
   subsets: ["latin", "cyrillic", "cyrillic-ext"],

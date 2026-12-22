@@ -7,7 +7,7 @@ import {
   compileLockedStyleDirective,
   resolveEffectiveAspectRatio,
 } from "../src/generation/creative-types.ts";
-import { getProcessLabel } from "../src/openhiggsfield/director/agent-process.ts";
+import { getProcessLabel } from "../src/urlaach/director/agent-process.ts";
 
 test("commentMentionsDuration matches both English and Mongolian Cyrillic terms", () => {
   assert.equal(commentMentionsDuration("15 секунд болго"), true);

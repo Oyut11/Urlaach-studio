@@ -10,7 +10,7 @@ type MediaState = {
   remove: (id: string) => void;
 };
 
-function createMediaStore(name: string) {
+function createMediaStore(name: string, legacyKey: string) {
   return create<MediaState>()(
     persist(
       (set) => ({
@@ -20,7 +20,7 @@ function createMediaStore(name: string) {
       }),
       {
         name,
-        storage: browserStorage(),
+        storage: browserStorage(legacyKey),
         partialize: (state) => ({
           items: state.items.filter((item) => !item.url.startsWith("blob:")),
         }),
@@ -29,5 +29,5 @@ function createMediaStore(name: string) {
   );
 }
 
-export const useImageMedia = createMediaStore("openhiggsfield.imageMedia.v1");
-export const useVideoMedia = createMediaStore("openhiggsfield.videoMedia.v1");
+export const useImageMedia = createMediaStore("urlaach.imageMedia.v1", "openhiggsfield.imageMedia.v1");
+export const useVideoMedia = createMediaStore("urlaach.videoMedia.v1", "openhiggsfield.videoMedia.v1");

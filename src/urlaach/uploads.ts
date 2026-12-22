@@ -15,6 +15,7 @@ export interface UploadRecord {
 }
 
 export const UPLOADS_KEY = "uploads.v1";
+export const UPLOADS_STORAGE_KEY = "urlaach.uploads.v1";
 export const LEGACY_UPLOADS_KEY = "openhiggsfield.uploads.v1";
 const MAX_RECORDS = 40;
 
@@ -23,10 +24,16 @@ export async function loadUploads(
   legacy: LegacyStore | undefined = browserLegacy(),
 ): Promise<UploadRecord[]> {
   const stored = await readIdb(kv);
-  const fromLegacy = readLegacy(legacy);
-  if (stored.length === 0) return fromLegacy;
-  if (fromLegacy.length === 0) return stored;
-  return mergeUploads(stored, fromLegacy);
+  const fromStorage = readLegacy(legacy, UPLOADS_STORAGE_KEY);
+  const fromLegacy = readLegacy(legacy, LEGACY_UPLOADS_KEY);
+  let merged = stored;
+  if (fromStorage.length > 0) {
+    merged = merged.length === 0 ? fromStorage : mergeUploads(merged, fromStorage);
+  }
+  if (fromLegacy.length > 0) {
+    merged = merged.length === 0 ? fromLegacy : mergeUploads(merged, fromLegacy);
+  }
+  return merged;
 }
 
 export async function saveUploads(
@@ -44,7 +51,10 @@ export async function saveUploads(
     /* private mode or a denied store */
   }
   try {
-    legacy?.setItem(LEGACY_UPLOADS_KEY, JSON.stringify(next));
+    if (legacy) {
+      legacy.setItem(UPLOADS_STORAGE_KEY, JSON.stringify(next));
+      legacy.removeItem(LEGACY_UPLOADS_KEY);
+    }
   } catch {
     /* quota or a denied store */
   }
@@ -72,10 +82,10 @@ async function readIdb(kv: Kv): Promise<UploadRecord[]> {
   }
 }
 
-function readLegacy(legacy: LegacyStore | undefined): UploadRecord[] {
+function readLegacy(legacy: LegacyStore | undefined, key: string): UploadRecord[] {
   if (!legacy) return [];
   try {
-    const raw = legacy.getItem(LEGACY_UPLOADS_KEY);
+    const raw = legacy.getItem(key);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];

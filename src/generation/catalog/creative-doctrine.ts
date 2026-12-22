@@ -1,4 +1,4 @@
-import { VISUAL_STYLE_CATEGORIES } from "@/openhiggsfield/director/visual-styles";
+import { VISUAL_STYLE_CATEGORIES } from "@/urlaach/director/visual-styles";
 
 function buildStyleCatalogSummary(locale: "mn" | "en"): string {
   return VISUAL_STYLE_CATEGORIES.map((cat) => {

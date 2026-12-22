@@ -3,6 +3,16 @@ import type { Surface } from "@/generation/catalog";
 
 export type RunStatus = "running" | "completed" | "failed";
 
+export interface ActiveRun {
+  /** Identifies the skeleton this run occupies, so a batch clears one tile at
+      a time as its own request settles. */
+  id: string;
+  surface: Surface;
+  modelLabel: string;
+  ratio: string;
+  startedAt: number;
+}
+
 export interface RunShotLink {
   projectId: string;
   shotId: string;
@@ -41,6 +51,7 @@ export interface RunRecord {
 }
 
 export const HISTORY_KEY = "history.v1";
+export const HISTORY_STORAGE_KEY = "urlaach.history.v1";
 export const LEGACY_HISTORY_KEY = "openhiggsfield.history.v1";
 const MAX_RECORDS = 60;
 
@@ -49,10 +60,16 @@ export async function loadHistory(
   legacy: LegacyStore | undefined = browserLegacy(),
 ): Promise<RunRecord[]> {
   const stored = await readIdb(kv);
-  const fromLegacy = readLegacy(legacy);
-  if (stored.length === 0) return fromLegacy;
-  if (fromLegacy.length === 0) return stored;
-  return mergeHistory(stored, fromLegacy);
+  const fromStorage = readLegacy(legacy, HISTORY_STORAGE_KEY);
+  const fromLegacy = readLegacy(legacy, LEGACY_HISTORY_KEY);
+  let merged = stored;
+  if (fromStorage.length > 0) {
+    merged = merged.length === 0 ? fromStorage : mergeHistory(merged, fromStorage);
+  }
+  if (fromLegacy.length > 0) {
+    merged = merged.length === 0 ? fromLegacy : mergeHistory(merged, fromLegacy);
+  }
+  return merged;
 }
 
 export async function saveHistory(
@@ -67,7 +84,10 @@ export async function saveHistory(
     /* private mode or a denied store */
   }
   try {
-    legacy?.setItem(LEGACY_HISTORY_KEY, JSON.stringify(next));
+    if (legacy) {
+      legacy.setItem(HISTORY_STORAGE_KEY, JSON.stringify(next));
+      legacy.removeItem(LEGACY_HISTORY_KEY);
+    }
   } catch {
     /* quota or a denied store */
   }
@@ -94,10 +114,10 @@ async function readIdb(kv: Kv): Promise<RunRecord[]> {
   }
 }
 
-function readLegacy(legacy: LegacyStore | undefined): RunRecord[] {
+function readLegacy(legacy: LegacyStore | undefined, key: string): RunRecord[] {
   if (!legacy) return [];
   try {
-    const raw = legacy.getItem(LEGACY_HISTORY_KEY);
+    const raw = legacy.getItem(key);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];

@@ -9,7 +9,7 @@ import {
   hasSubstantiveDirectorFeed,
   pruneEmptyDirectorSessions,
   type DirectorFeedItem,
-} from "@/openhiggsfield/director/director-helpers";
+} from "@/urlaach/director/director-helpers";
 import type { ContentFormat } from "./projects";
 import { browserStorage } from "./browser-storage";
 

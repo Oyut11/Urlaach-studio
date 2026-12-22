@@ -76,11 +76,11 @@ import {
   replaceRequest,
   saveHistory,
   stepRun,
+  type ActiveRun,
   type RunRecord,
   type RunShotLink,
 } from "./history";
 import { KeyModal } from "./key-modal";
-import type { ActiveRun } from "./openhiggsfield-app";
 import { Sidebar } from "./sidebar";
 import { StudioTour } from "./studio-tour";
 import {

@@ -5,7 +5,7 @@ import {
   findBestDirectorSession,
   hasSubstantiveDirectorFeed,
   pruneEmptyDirectorSessions,
-} from "../src/openhiggsfield/director/director-helpers.ts";
+} from "../src/urlaach/director/director-helpers.ts";
 
 const welcomeOnly = [
   { id: "welcome", role: "agent", text: "Welcome", ts: 100 },
