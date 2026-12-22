@@ -27,7 +27,7 @@
 
 ## Урлаач Студиэр юу хийж чадах вэ?
 
-Богино кино, брэндийн реклам, постер, уран сайхны зураг, YouTube Shorts, Facebook Reels, TikTok богино бичлэг, YouTube нүүр гаргахгүй бичлэг, богино анимэйшн гээд хүссэн бүтээлээ нэг л апп дотор урлана. Сар бүр заавал тогтмол хураамж төлөх шаардлагагүй. Харин таны бүтээл бүр бусдын серверт бус, зөвхөн таны компьютерт үлдэнэ.
+Богино кино, брэндийн реклам, постер, уран сайхны зураг, YouTube Shorts, Facebook Reels, TikTok богино бичлэг, YouTube нүүр гаргахгүй бичлэг, богино анимэйшн, микродрама, бүтээгдэхүүний видео, монгол дуу оруулалт, тайлбар бичлэг, дүрийн лавлах хуудас болон бүлэгтэй урт видео гээд хүссэн бүтээлээ нэг л апп дотор урлана. Сар бүр заавал тогтмол хураамж төлөх шаардлагагүй. Харин таны бүтээл бүр бусдын серверт бус, зөвхөн таны компьютерт үлдэнэ.
 
 <table>
   <tr>
@@ -81,7 +81,26 @@
       <sub>Short Animations</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="public/home-templates/ad-voice.jpg" alt="Монгол дуу хоолой ба өгүүлэмж" width="100%" /><br />
+      <strong>Монгол дуу хоолой</strong><br />
+      <sub>AI Voiceover &amp; Narration</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="public/home-templates/prod-hero.jpg" alt="Бүтээгдэхүүний видео ба брэнд сан" width="100%" /><br />
+      <strong>Бүтээгдэхүүний видео</strong><br />
+      <sub>Product Videos &amp; Brand Kit</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="public/home-templates/short-microdrama.jpg" alt="Микродрама ба бүлэгтэй цуврал" width="100%" /><br />
+      <strong>Микродрама ба цуврал</strong><br />
+      <sub>Microdramas &amp; Explainers</sub>
+    </td>
+  </tr>
 </table>
+
+> Мөн **дүрийн лавлах хуудас (`@Дүр` / `@Орчин`)**, **хөгжмийн клип**, **архитектур ба интерьерийн дүрслэл**, **бүлэгтэй урт видео (1–10 мин)** болон **боловсролын тайлбар бичлэг** бүтээх боломжтой.
 
 ### Үндсэн боломжууд
 
@@ -123,7 +142,7 @@
 <details>
 <summary><strong>English Overview</strong></summary>
 
-**Urlaach Studio** is a local-first AI creative studio powered by **OpenRouter** — built for **short films, brand ads, posters, high-resolution images, YouTube Shorts, Facebook Reels, TikTok short videos, YouTube faceless videos, and short animations**.
+**Urlaach Studio** is a local-first AI creative studio powered by **OpenRouter** — built for **short films, brand ads, posters, high-resolution images, YouTube Shorts, Facebook Reels, TikTok short videos, YouTube faceless videos, short animations, AI voiceovers & narration, product videos, microdramas, explainers, character sheets, music videos, and multi-chapter long videos**.
 
 - **Chat Mode:** Brainstorm concepts, co-write scripts, design original posters with 5-layer art direction, and hand off full memory into Director Mode.
 - **Director Mode & 3-Panel Canvas:** Collaborative **Conversation → Plan → Execution → Deliver** workflow with `@Character` / `@Location` continuity, click-to-comment scene revisions, and one-click master video assembly.
