@@ -139,6 +139,13 @@
 
 ---
 
+## Санал хүсэлт хүлээн авах
+
+- **Цахим шуудан:** [sorgilbat@gmail.com](mailto:sorgilbat@gmail.com)
+- **Фейсбүүк хаяг:** https://www.facebook.com/zesudevelopment
+
+---
+
 <details>
 <summary><strong>English Overview</strong></summary>
 

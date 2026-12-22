@@ -981,9 +981,38 @@ button {
 .footer-inner {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--p-space-4);
+}
+
+.footer-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.footer-brand strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.footer-contact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.footer-contact a {
+  color: var(--text-secondary);
+}
+
+.footer-contact a:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
 }
 
 .footer-links {

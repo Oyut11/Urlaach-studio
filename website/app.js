@@ -181,6 +181,9 @@
       dlLinuxDesc: "Ubuntu / Debian (.deb) болон бүх түгээмэл түгээлтэд ажиллах AppImage.",
       footerReleases: "Бүх хувилбарууд",
       footerGuide: "OpenRouter заавар",
+      footerFeedbackTitle: "Санал хүсэлт хүлээн авах:",
+      footerEmailLabel: "Цахим шуудан:",
+      footerFbLabel: "Фейсбүүк хаяг:",
     },
     en: {
       pageTitle: "Urlaach Studio — Turn Ideas into Finished Films",
@@ -251,6 +254,9 @@
       dlLinuxDesc: "AppImage for any distribution plus native .deb package for Ubuntu & Debian.",
       footerReleases: "All Releases",
       footerGuide: "OpenRouter Guide",
+      footerFeedbackTitle: "Feedback & Contact:",
+      footerEmailLabel: "Email:",
+      footerFbLabel: "Facebook:",
     },
   };
 
