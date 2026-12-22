@@ -65,7 +65,13 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build Next.js standalone bundle
-        run: pnpm build
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            pnpm exec next build --webpack
+          else
+            pnpm build
+          fi
 
       - name: Compile Electron main process
         run: pnpm run desktop:compile
@@ -93,7 +99,7 @@ jobs:
           # would make Electron boot as plain Node and fail the smoke test.
           unset ELECTRON_RUN_AS_NODE
           if [ "$RUNNER_OS" = "Linux" ]; then
-            xvfb-run -a pnpm exec electron . > smoke.log 2>&1 &
+            xvfb-run -a pnpm exec electron --no-sandbox . > smoke.log 2>&1 &
           else
             pnpm exec electron . > smoke.log 2>&1 &
           fi
