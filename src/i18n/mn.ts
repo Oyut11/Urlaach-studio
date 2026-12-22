@@ -420,7 +420,7 @@ export const mn = {
     runDirectDesc: "Зураг болон текст дээр шууд гүйцэтгэнэ",
     videoGateNote: "Видео үүсгэхэд эхлээд гол зургаа заавал батална.",
 
-    promptPlaceholderDirector: "Ямар видео бүтээх санаатай байна вэ? Энгийн үгээр бичнэ үү…",
+    promptPlaceholderDirector: "Ямар бичлэг хиймээр байна? Санаагаа хэлж, ярилцаад бүтээе.",
     promptPlaceholderChat: "Юу бүтээх, эсвэл юу сайжруулахыг хүсэж байна вэ?",
     promptPlaceholderTool: "Үзэгдэл, гэрэлтүүлэг, хөдөлгөөнөө дүрслэн бичнэ үү…",
     startDirecting: "Найруулж эхлэх",
