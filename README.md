@@ -27,7 +27,63 @@
 
 ## Урлаач Студиэр юу хийж чадах вэ?
 
-Зохиолоо бичих, дүрээ тогтвортой хадгалах, постер урлах, видео хийх, монгол болон англи дуу оруулах, бэлэн бичлэгээ нэгтгэх бүх шатыг нэг л апп дотор багтаалаа. Сар бүр заавал тогтмол хураамж төлөх шаардлагагүй. Харин таны бүтээл бүр бусдын серверт бус, зөвхөн таны компьютерт үлдэнэ.
+Богино кино, брэндийн реклам, постер, уран сайхны зураг, YouTube Shorts, Facebook Reels, TikTok богино бичлэг, YouTube нүүр гаргахгүй бичлэг, богино анимэйшн гээд хүссэн бүтээлээ нэг л апп дотор урлана. Сар бүр заавал тогтмол хураамж төлөх шаардлагагүй. Харин таны бүтээл бүр бусдын серверт бус, зөвхөн таны компьютерт үлдэнэ.
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="public/home-templates/short-film.jpg" alt="Богино кино" width="100%" /><br />
+      <strong>Богино кино</strong><br />
+      <sub>Short Films</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="public/home-templates/ad-brand.jpg" alt="Брэндийн реклам" width="100%" /><br />
+      <strong>Брэндийн реклам</strong><br />
+      <sub>Brand Ads</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="public/home-templates/ad-poster.jpg" alt="Постер урлал" width="100%" /><br />
+      <strong>Постер урлал</strong><br />
+      <sub>Posters</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="public/home-templates/prod-studio.jpg" alt="Зураг бүтээх" width="100%" /><br />
+      <strong>Зураг бүтээх</strong><br />
+      <sub>Create Images</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="public/home-templates/ad-social.jpg" alt="YouTube Shorts" width="100%" /><br />
+      <strong>YouTube Shorts</strong><br />
+      <sub>Босоо богино бичлэг</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="public/home-templates/short-reel.jpg" alt="Facebook Reels" width="100%" /><br />
+      <strong>Facebook Reels</strong><br />
+      <sub>Сошиал рийлс</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="public/home-templates/short-ugc.jpg" alt="TikTok богино бичлэг" width="100%" /><br />
+      <strong>TikTok богино бичлэг</strong><br />
+      <sub>TikTok Short Videos</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="public/home-templates/exp-visual.jpg" alt="YouTube нүүр гаргахгүй бичлэг" width="100%" /><br />
+      <strong>YouTube нүүр гаргахгүй бичлэг</strong><br />
+      <sub>YouTube Faceless Videos</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="public/home-templates/anime-short.jpg" alt="Богино анимэйшн" width="100%" /><br />
+      <strong>Богино анимэйшн</strong><br />
+      <sub>Short Animations</sub>
+    </td>
+  </tr>
+</table>
+
+### Үндсэн боломжууд
 
 | Хэсэг | Ямар үүрэгтэй вэ? |
 | :--- | :--- |
@@ -67,7 +123,7 @@
 <details>
 <summary><strong>English Overview</strong></summary>
 
-**Urlaach Studio** is a local-first AI film, commercial, poster, and animation studio powered by **OpenRouter**.
+**Urlaach Studio** is a local-first AI creative studio powered by **OpenRouter** — built for **short films, brand ads, posters, high-resolution images, YouTube Shorts, Facebook Reels, TikTok short videos, YouTube faceless videos, and short animations**.
 
 - **Chat Mode:** Brainstorm concepts, co-write scripts, design original posters with 5-layer art direction, and hand off full memory into Director Mode.
 - **Director Mode & 3-Panel Canvas:** Collaborative **Conversation → Plan → Execution → Deliver** workflow with `@Character` / `@Location` continuity, click-to-comment scene revisions, and one-click master video assembly.
