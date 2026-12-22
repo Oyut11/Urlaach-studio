@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { auditMongolianLine, checkSyllableFit } from "@/audio/mongolian-guard";
 import { ACTING_STATES, VOICE_CAST } from "@/audio/voice-cast";
-import { estimateGenerationCostUsd, formatUsd } from "@/generation/pricing";
+import { estimateGenerationCostUsd, formatCost } from "@/generation/pricing";
 import { useActive } from "@/generation/stores/active";
 import { EMPTY_CHAPTERS, useChapters } from "@/generation/stores/chapters";
 import { useElements, type ElementKind } from "@/generation/stores/elements";
@@ -20,6 +20,8 @@ import { EMPTY_SHOTS, useStoryboard, type StoryboardShot } from "@/generation/st
 import { useWorkspace } from "@/generation/stores/workspace";
 import { uploadMedia } from "@/generation/upload";
 import { useLocale, useT } from "@/i18n";
+
+import { OpenRouterSetupGuide } from "./openrouter-guide";
 
 const FORMAT_KEYS: ContentFormat[] = [
   "explainer",
@@ -734,7 +736,7 @@ export function StoryboardView({
               <div className="us-shot-head">
                 <strong className="us-format-name">
                   {shot.title} · {shot.duration}
-                  {t.storyboard.durationSec} · {formatUsd(cost)}
+                  {t.storyboard.durationSec} · {formatCost(cost, locale)}
                 </strong>
                 <span className="us-stage-badge" data-state={state}>
                   {badgeLabel}
@@ -1033,7 +1035,7 @@ export function DirectorView() {
           {draft.length > 0 && (
             <>
               <span className="us-stage-badge" data-state="approved">
-                {t.director.totalEst}: {formatUsd(totalCost)}
+                {t.director.totalEst}: {formatCost(totalCost, locale)}
               </span>
               <button
                 type="button"
@@ -1631,6 +1633,9 @@ export function SettingsView({
           </button>
         </div>
       </div>
+
+      {/* Illustrated OpenRouter Setup Manual (MN / EN) */}
+      <OpenRouterSetupGuide />
 
       {/* Mandatory AI Metadata Hygiene */}
       <div className="us-card">

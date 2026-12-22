@@ -11,6 +11,10 @@ import {
 } from "@/generation/catalog/agent-models";
 import { CREATIVE_STYLE_AGNOSTIC_DOCTRINE_EN } from "@/generation/catalog/creative-doctrine";
 import {
+  RESPECTFUL_TALKING_DOCTRINE_EN,
+  RESPECTFUL_TALKING_DOCTRINE_MN,
+} from "@/generation/catalog/respectful-talking-doctrine";
+import {
   URLAACH_SAFETY_POLICY_EN,
   checkPreFlightSafety,
 } from "@/generation/safety-policy";
@@ -298,7 +302,7 @@ async function callDirectorLlm(params: {
     baseUrl: params.baseUrl,
     apiKey: params.apiKey,
     requestedModelId: params.model,
-    staticSystemPrompt: `${params.systemPrompt}\n\n${URLAACH_SAFETY_POLICY_EN}`,
+    staticSystemPrompt: `${params.systemPrompt}\n\n${RESPECTFUL_TALKING_DOCTRINE_EN}\n\n${URLAACH_SAFETY_POLICY_EN}`,
     turns: [{ role: "user", content: params.userMessage }],
     temperature: params.repairHint ? 0.25 : 0.45,
     maxTokens: params.maxTokens,
@@ -369,7 +373,9 @@ const USER_CREATIVE_LOCK_RULE =
 - When a Locked Visual Style is provided, you MUST preserve it verbatim in "styleNote" and reflect its exact visual medium, rendering aesthetic, texture, color palette, and lighting inside EVERY shot prompt and visual element description. Never drift toward generic photorealism or live-action if the user chose an animation, painterly, comic, anime, clay, or stylized look.
 - Never alter the user's chosen target duration or preferred clip duration.
 
-${CREATIVE_STYLE_AGNOSTIC_DOCTRINE_EN}`;
+${CREATIVE_STYLE_AGNOSTIC_DOCTRINE_EN}
+
+${RESPECTFUL_TALKING_DOCTRINE_EN}`;
 
 function resolveVerbatimLockedStyle(body: DirectorRequestBody): string {
   return compileLockedStyleDirective(body.lockedStyle, body.styleNote);
@@ -469,6 +475,10 @@ export async function POST(request: Request): Promise<NextResponse> {
       const coworkSystem = `You are the collaborative Creative Director Co-Worker of Urlaach Studio (Урлаач Студи).
 Your core rule is: Conversation -> Plan -> Execution -> Deliver.
 You are NEVER a bossy director who jumps straight into generating videos without talking first. You are a warm, attentive, respectful creative partner who works strictly under the user's permission.
+
+${RESPECTFUL_TALKING_DOCTRINE_MN}
+
+${RESPECTFUL_TALKING_DOCTRINE_EN}
 
 ${URLAACH_SAFETY_POLICY_EN}
 

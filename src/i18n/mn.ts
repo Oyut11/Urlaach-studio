@@ -392,7 +392,7 @@ export const mn = {
     navBrandKit: "Брэнд сан",
     navMedia: "Медиа сан",
 
-    heroSubhead: "Найруулга таны гарт",
+    heroSubhead: "Санаагаа бүтээл болгох амархан боллоо",
     heroAgentsTitle: "Өнөөдөр юу бүтээх вэ?",
     heroToolsTitle: "Өөрийн студи, өөрийн хэмнэл",
     tabAgents: "Туслах",

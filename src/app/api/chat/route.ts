@@ -13,6 +13,14 @@ import {
   CREATIVE_STYLE_AGNOSTIC_DOCTRINE_MN,
 } from "@/generation/catalog/creative-doctrine";
 import {
+  POSTER_DESIGN_DOCTRINE_EN,
+  POSTER_DESIGN_DOCTRINE_MN,
+} from "@/generation/catalog/poster-design-doctrine";
+import {
+  RESPECTFUL_TALKING_DOCTRINE_EN,
+  RESPECTFUL_TALKING_DOCTRINE_MN,
+} from "@/generation/catalog/respectful-talking-doctrine";
+import {
   URLAACH_SAFETY_POLICY_EN,
   URLAACH_SAFETY_POLICY_MN,
   checkPreFlightSafety,
@@ -59,6 +67,10 @@ const STATIC_ASSISTANT_PROMPT_MN = `Та бол "Урлаач Студи"-ийн
 
 ${CREATIVE_STYLE_AGNOSTIC_DOCTRINE_MN}
 
+${POSTER_DESIGN_DOCTRINE_MN}
+
+${RESPECTFUL_TALKING_DOCTRINE_MN}
+
 ${URLAACH_SAFETY_POLICY_MN}`;
 
 const STATIC_ASSISTANT_PROMPT_EN = `You are the Creative Assistant inside Urlaach Studio's Chat Mode. You are SEPARATE from Director Mode.
@@ -73,6 +85,10 @@ const STATIC_ASSISTANT_PROMPT_EN = `You are the Creative Assistant inside Urlaac
   Whenever helping plan a video or audio project, always ask the user whether they want AI voiceover (TTS) and Background Music (BGM). If the task benefits from speech/narration, advise them which TTS AI model fits best from the studio's configured TTS models: ${TTS_CATALOG_EN}. Also ask whether they want to upload their own background music, plan/generate background music, or keep no BGM. Never assume TTS or BGM without explicit user choice or approval.
 
 ${CREATIVE_STYLE_AGNOSTIC_DOCTRINE_EN}
+
+${POSTER_DESIGN_DOCTRINE_EN}
+
+${RESPECTFUL_TALKING_DOCTRINE_EN}
 
 ${URLAACH_SAFETY_POLICY_EN}`;
 

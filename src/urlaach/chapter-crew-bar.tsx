@@ -17,7 +17,7 @@ import {
   type CrewProgress,
   type CrewStage,
 } from "../generation/crew-orchestrator";
-import { formatUsd } from "../generation/pricing";
+import { formatCost } from "../generation/pricing";
 import type { ProjectChapter, ProjectWorldLock } from "../generation/stores/chapters";
 import { useCinema } from "../generation/stores/cinema";
 import { useElements, type StudioElement } from "../generation/stores/elements";
@@ -439,7 +439,7 @@ export function ChapterCrewBar(props: {
               <span>
                 {mn ? "Лавлах зураг" : "Asset Sheets"}
                 <em className="crew-count">
-                  +{missingElements.length} · {formatUsd(elementCost.totalUsd)}
+                  +{missingElements.length} · {formatCost(elementCost.totalUsd, locale)}
                 </em>
               </span>
             </button>
@@ -462,7 +462,7 @@ export function ChapterCrewBar(props: {
               {mn ? "2. Гол зургууд" : "2. Keyframes"}
               <em className="crew-count">
                 {stats.withKeyframe}/{shots.length}
-                {keyframeCost.count > 0 ? ` · ${formatUsd(keyframeCost.totalUsd)}` : ""}
+                {keyframeCost.count > 0 ? ` · ${formatCost(keyframeCost.totalUsd, locale)}` : ""}
               </em>
             </span>
           </button>
@@ -510,7 +510,7 @@ export function ChapterCrewBar(props: {
               {mn ? "3. Батлагдсан видео" : "3. Approved Videos"}
               <em className="crew-count">
                 {stats.renderedVideos}/{shots.length}
-                {videoCost.count > 0 ? ` · ${formatUsd(videoCost.totalUsd)}` : ""}
+                {videoCost.count > 0 ? ` · ${formatCost(videoCost.totalUsd, locale)}` : ""}
               </em>
             </span>
           </button>
@@ -587,7 +587,7 @@ export function ChapterCrewBar(props: {
                       </span>
                     )}
                     <span>
-                      {formatUsd(opt.estCostUsd)}/{mn ? "ширхэг" : "clip"}
+                      {formatCost(opt.estCostUsd, locale)}/{mn ? "ширхэг" : "clip"}
                     </span>
                   </div>
                   <button
@@ -597,8 +597,8 @@ export function ChapterCrewBar(props: {
                   >
                     {permissionModal.pendingAction
                       ? mn
-                        ? `Зөвшөөрч эхлүүлэх (${batchCost.count} · ${formatUsd(batchCost.totalUsd)})`
-                        : `Approve & Run (${batchCost.count} · ${formatUsd(batchCost.totalUsd)})`
+                        ? `Зөвшөөрч эхлүүлэх (${batchCost.count} · ${formatCost(batchCost.totalUsd, locale)})`
+                        : `Approve & Run (${batchCost.count} · ${formatCost(batchCost.totalUsd, locale)})`
                       : mn
                         ? "Энэ загварыг сонгох"
                         : "Select This Model"}

@@ -159,7 +159,7 @@ const QUICK_STARTS = [
   },
   {
     id: "qs-ugc",
-    titleMn: "Амьд гар утасны бичлэг",
+    titleMn: "Бодит гар утасны бичлэг",
     titleEn: "Authentic creator spot",
     format: "ugc" as ContentFormat,
     dur: 30,

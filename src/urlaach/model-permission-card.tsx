@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import type { ModelProposal } from "@/generation/catalog/agent-models";
+import { formatCost } from "@/generation/pricing";
 import { useActive } from "@/generation/stores/active";
 import { useImagePrompt, useVideoPrompt } from "@/generation/stores/prompt";
 import { useSettings } from "@/generation/stores/settings";
@@ -100,7 +101,7 @@ export function ModelPermissionCard({
                     <span className="oa-perm-rec">{mn ? "Санал болгох" : "Recommended"}</span>
                   )}
                 </span>
-                <span className="cm-mono oa-perm-cost">${opt.estCostUsd.toFixed(2)}</span>
+                <span className="cm-mono oa-perm-cost">{formatCost(opt.estCostUsd, locale)}</span>
               </div>
               <p className="oa-perm-opt-desc">{mn ? opt.bestForMn : opt.bestForEn}</p>
               <div className="oa-perm-opt-meta cm-mono">

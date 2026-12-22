@@ -10,7 +10,6 @@ import {
 import { ACCEPT_UPLOAD_ATTR } from "@/generation/file-safety";
 import { estimateGenerationCostUsd, formatUsd } from "@/generation/pricing";
 import { useActive } from "@/generation/stores/active";
-import { useElements } from "@/generation/stores/elements";
 import { useAgentHandoff } from "@/generation/stores/handoff";
 import { useImageMedia, useVideoMedia } from "@/generation/stores/media";
 import { useActiveProject, useProjects, type ContentFormat } from "@/generation/stores/projects";
@@ -424,7 +423,8 @@ const QUICK_PRESETS = {
       labelMn: "Киноны зурагт хуудас",
       labelEn: "Design film poster",
       promptMn: "Богино киноны зурагт хуудасны гэрэлтүүлэг, зохиомжийн санаа гаргаж өгөөч.",
-      promptEn: "Suggest lighting and composition for a short film poster.",
+      promptEn:
+        "Plan an original film poster with core concept, verbatim title lock, visual materiality, expressive typography, and lighting.",
       format: "short_film" as ContentFormat,
     },
     {
@@ -497,7 +497,6 @@ export function HomeHub({
 
   const project = useActiveProject();
   const updateActiveProject = useProjects((s) => s.updateActiveProject);
-  const elements = useElements((s) => s.elements);
 
   const activeSurface = useActive((s) => s.surface);
   const modelId = useActive((s) => s.model);
@@ -775,166 +774,123 @@ export function HomeHub({
           <>
             {/* Kling Frosted Obsidian Central Composer */}
             <div className="kl-composer" data-tour="composer">
-              {/* Top Media Drop Row: First/Last Frame (Video) or Reference (Agents/Image) */}
-              <div className="kl-composer-top">
-                {isVideoMode ? (
-                  <div className="kl-frame-pair">
-                    <input
-                      ref={firstFrameRef}
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp,image/gif"
-                      hidden
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        e.target.value = "";
-                        if (f) void handleFrameUpload(f, "start");
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="kl-frame-slot"
-                      data-filled={Boolean(startFrame)}
-                      onClick={() => firstFrameRef.current?.click()}
-                    >
-                      {startFrame ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={startFrame.url} alt={t.hub.firstFrame} width={80} height={64} />
-                      ) : (
-                        <>
-                          <Ic d="M12 5v14M5 12h14" size={15} />
-                          <span>{t.hub.firstFrame}</span>
-                        </>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      className="kl-swap-btn"
-                      aria-label={t.hub.swapFrames}
-                      title={t.hub.swapFrames}
-                      onClick={swapFirstLastFrames}
-                    >
-                      <Ic d="M7 16 3 12l4-4M17 8l4 4-4 4M3 12h18" size={13} />
-                    </button>
-
-                    <input
-                      ref={lastFrameRef}
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp,image/gif"
-                      hidden
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        e.target.value = "";
-                        if (f) void handleFrameUpload(f, "end");
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="kl-frame-slot"
-                      data-filled={Boolean(endFrame)}
-                      onClick={() => lastFrameRef.current?.click()}
-                    >
-                      {endFrame ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={endFrame.url} alt={t.hub.lastFrame} width={80} height={64} />
-                      ) : (
-                        <>
-                          <Ic d="M12 5v14M5 12h14" size={15} />
-                          <span>{t.hub.lastFrame}</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                ) : (
-                  <div className="kl-ref-row">
-                    <input
-                      ref={localUploadRef}
-                      type="file"
-                      accept={ACCEPT_UPLOAD_ATTR}
-                      hidden
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        e.target.value = "";
-                        if (f) void handleFrameUpload(f, "reference");
-                      }}
-                    />
-                    <div className="kl-pop-wrap">
+              {/* Top Media Drop Row: First/Last Frame (Video), or attached thumbs/script when present */}
+              {(isVideoMode || imgMedia.length > 0 || Boolean(attachedScript) || Boolean(activePrompt.trim())) && (
+                <div className="kl-composer-top">
+                  {isVideoMode ? (
+                    <div className="kl-frame-pair">
+                      <input
+                        ref={firstFrameRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        hidden
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = "";
+                          if (f) void handleFrameUpload(f, "start");
+                        }}
+                      />
                       <button
                         type="button"
-                        className="kl-frame-slot kl-ref-slot"
-                        onClick={() => setAttachMenuOpen((v) => !v)}
+                        className="kl-frame-slot"
+                        data-filled={Boolean(startFrame)}
+                        onClick={() => firstFrameRef.current?.click()}
                       >
-                        <Ic d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" size={14} />
-                        <span>{t.hub.attachRef}</span>
+                        {startFrame ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={startFrame.url} alt={t.hub.firstFrame} width={80} height={64} />
+                        ) : (
+                          <>
+                            <Ic d="M12 5v14M5 12h14" size={15} />
+                            <span>{t.hub.firstFrame}</span>
+                          </>
+                        )}
                       </button>
-                      {attachMenuOpen && (
-                        <div className="kl-menu-pop">
+
+                      <button
+                        type="button"
+                        className="kl-swap-btn"
+                        aria-label={t.hub.swapFrames}
+                        title={t.hub.swapFrames}
+                        onClick={swapFirstLastFrames}
+                      >
+                        <Ic d="M7 16 3 12l4-4M17 8l4 4-4 4M3 12h18" size={13} />
+                      </button>
+
+                      <input
+                        ref={lastFrameRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        hidden
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = "";
+                          if (f) void handleFrameUpload(f, "end");
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="kl-frame-slot"
+                        data-filled={Boolean(endFrame)}
+                        onClick={() => lastFrameRef.current?.click()}
+                      >
+                        {endFrame ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={endFrame.url} alt={t.hub.lastFrame} width={80} height={64} />
+                        ) : (
+                          <>
+                            <Ic d="M12 5v14M5 12h14" size={15} />
+                            <span>{t.hub.lastFrame}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="kl-ref-row">
+                      {imgMedia.slice(0, 3).map((item) => (
+                        <div key={item.id} className="kl-ref-thumb">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={item.url} alt="Reference" width={52} height={52} />
                           <button
                             type="button"
-                            className="kl-menu-item"
-                            onClick={() => {
-                              setAttachMenuOpen(false);
-                              localUploadRef.current?.click();
-                            }}
+                            className="kl-ref-x"
+                            aria-label="Remove reference"
+                            onClick={() => removeImgMedia(item.id)}
                           >
-                            <span>{t.hub.uploadLocal}</span>
+                            ×
                           </button>
+                        </div>
+                      ))}
+                      {attachedScript && (
+                        <div className="kl-script-chip" title={attachedScript.name}>
+                          <span className="kl-script-badge">{t.chapters.scriptAttached}</span>
+                          <span className="kl-script-name">{attachedScript.name}</span>
                           <button
                             type="button"
-                            className="kl-menu-item"
-                            onClick={() => {
-                              setAttachMenuOpen(false);
-                              setSection("characters");
-                            }}
+                            className="kl-icon-ghost"
+                            aria-label="Remove script"
+                            onClick={() => setAttachedScript(null)}
                           >
-                            <span>{t.hub.uploadAssets}</span>
+                            ×
                           </button>
                         </div>
                       )}
                     </div>
-                    {imgMedia.slice(0, 3).map((item) => (
-                      <div key={item.id} className="kl-ref-thumb">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={item.url} alt="Reference" width={52} height={52} />
-                        <button
-                          type="button"
-                          className="kl-ref-x"
-                          aria-label="Remove reference"
-                          onClick={() => removeImgMedia(item.id)}
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))}
-                    {attachedScript && (
-                      <div className="kl-script-chip" title={attachedScript.name}>
-                        <span className="kl-script-badge">{t.chapters.scriptAttached}</span>
-                        <span className="kl-script-name">{attachedScript.name}</span>
-                        <button
-                          type="button"
-                          className="kl-icon-ghost"
-                          aria-label="Remove script"
-                          onClick={() => setAttachedScript(null)}
-                        >
-                          ×
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
+                  )}
 
-                {activePrompt.trim() && (
-                  <button
-                    type="button"
-                    className="kl-icon-ghost"
-                    aria-label={t.hub.resetPrompt}
-                    title={t.hub.resetPrompt}
-                    onClick={() => setActivePrompt("")}
-                  >
-                    <Ic d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" size={14} />
-                  </button>
-                )}
-              </div>
+                  {activePrompt.trim() && (
+                    <button
+                      type="button"
+                      className="kl-icon-ghost"
+                      aria-label={t.hub.resetPrompt}
+                      title={t.hub.resetPrompt}
+                      onClick={() => setActivePrompt("")}
+                    >
+                      <Ic d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" size={14} />
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Prompt Textarea */}
               <textarea
@@ -1203,21 +1159,58 @@ export function HomeHub({
                     </div>
                   )}
 
-                  {/* Quick @Element chip if elements exist */}
-                  {elements.length > 0 && (
-                    <button
-                      type="button"
-                      className="kl-pill-btn"
-                      onClick={() => {
-                        const first = elements[0]!;
-                        const tok = `@${first.handle}`;
-                        if (!activePrompt.includes(tok)) {
-                          setActivePrompt(`${activePrompt.trim()} ${tok}`.trim());
-                        }
-                      }}
-                    >
-                      <span className="cm-mono">@{elements[0]!.handle}</span>
-                    </button>
+                  {/* Reference file button placed inline in the bottom toolbar row */}
+                  {!isVideoMode && (
+                    <div className="kl-pop-wrap">
+                      <input
+                        ref={localUploadRef}
+                        type="file"
+                        accept={ACCEPT_UPLOAD_ATTR}
+                        hidden
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = "";
+                          if (f) void handleFrameUpload(f, "reference");
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="kl-pill-btn"
+                        onClick={() => {
+                          setModeMenuOpen(false);
+                          setRunMenuOpen(false);
+                          setSettingsOpen(false);
+                          setAttachMenuOpen((v) => !v);
+                        }}
+                      >
+                        <Ic d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" size={13} />
+                        <span>{t.hub.attachRef}</span>
+                      </button>
+                      {attachMenuOpen && (
+                        <div className="kl-menu-pop">
+                          <button
+                            type="button"
+                            className="kl-menu-item"
+                            onClick={() => {
+                              setAttachMenuOpen(false);
+                              localUploadRef.current?.click();
+                            }}
+                          >
+                            <span>{t.hub.uploadLocal}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="kl-menu-item"
+                            onClick={() => {
+                              setAttachMenuOpen(false);
+                              setSection("characters");
+                            }}
+                          >
+                            <span>{t.hub.uploadAssets}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
 

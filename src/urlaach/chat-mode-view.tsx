@@ -32,10 +32,12 @@ const IDEA_SETS = [
       promptEn: "Write a 15-second product ad concept and dialogue script.",
     },
     {
-      labelMn: "Киноны постер зураг",
+      labelMn: "Киноны постер хийх",
       labelEn: "Design a film poster",
-      promptMn: "Богино киноны сэтгэл татам постерын гэрэлтүүлэг, зохиомж, зураг үүсгэх санаа өгөөч.",
-      promptEn: "Design a cinematic film poster with lighting and composition ideas.",
+      promptMn:
+        "Киноны эх постер хийе. Гол санаа, сэтгэл хөдлөл, яг бичигдэх гарчиг, өнгөний палитр, типографи ба 5 давхар уран сайхны найруулгаар төлөвлөж өгөөч.",
+      promptEn:
+        "Let's design an original film poster using a 5-layer art direction brief: core concept, exact verbatim title copy, visual materiality, typography craft, and focal hierarchy.",
     },
     {
       labelMn: "Киноны хөгжмийн санаа",
@@ -530,24 +532,26 @@ export function ChatModeView({
               </button>
               {sessionMenuOpen && (
                 <div className="kl-menu-pop oa-session-pop">
-                  {sortedSessions.map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      className="kl-menu-item oa-session-menu-row"
-                      data-selected={s.id === activeSession.id}
-                      onClick={() => resumeChatSession(s.id)}
-                    >
-                      <span className="oa-session-menu-title">{s.title}</span>
-                      <span className="oa-session-menu-meta">
-                        {s.messages.length > 0
-                          ? `${s.messages.length} · ${formatRelativeTime(s.updatedAt)}`
-                          : mn
-                            ? "Хоосон"
-                            : "Empty"}
-                      </span>
-                    </button>
-                  ))}
+                  {savedHistorySessions.length === 0 ? (
+                    <div className="oa-session-menu-meta" style={{ padding: "8px 12px" }}>
+                      {mn ? "Хадгалсан ярилцлага алга" : "No saved chats yet"}
+                    </div>
+                  ) : (
+                    savedHistorySessions.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        className="kl-menu-item oa-session-menu-row"
+                        data-selected={s.id === activeSession.id}
+                        onClick={() => resumeChatSession(s.id)}
+                      >
+                        <span className="oa-session-menu-title">{s.title}</span>
+                        <span className="oa-session-menu-meta">
+                          {`${s.messages.length} · ${formatRelativeTime(s.updatedAt)}`}
+                        </span>
+                      </button>
+                    ))
+                  )}
                 </div>
               )}
             </div>
