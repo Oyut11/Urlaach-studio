@@ -1,87 +1,101 @@
 <div align="center">
-  <img src="public/icon-512.png" alt="Urlaach Studio" width="88" height="88" />
-  <h1>Urlaach Studio · Урлаач Студи</h1>
+  <img src="public/icon-512.png" alt="Урлаач Студи" width="88" height="88" />
+  <h1>Урлаач Студи · Urlaach Studio</h1>
   <p><strong>Санаагаа бүтээл болгох амархан боллоо</strong></p>
-  <p><em>Your local-first AI film, commercial, poster, and animation studio — powered by OpenRouter.</em></p>
+  <p><em>Сурталчилгаа, богино кино, анимэйшн, постер, дуу хоолойг нэг дор урлах таны өөрийн компьютер дээрх бүтээлийн студи.</em></p>
 
   <p>
     <a href="https://github.com/Oyut11/Urlaach-studio/releases/latest">
-      <img src="https://img.shields.io/badge/Download_Latest_Release-e11d48?style=for-the-badge&logo=github&logoColor=white" alt="Download Latest Release" />
+      <img src="https://img.shields.io/badge/Сүүлийн_хувилбар_татах-e11d48?style=for-the-badge&logo=github&logoColor=white" alt="Сүүлийн хувилбар татах" />
     </a>
     <a href="https://github.com/Oyut11/Urlaach-studio/releases/latest">
-      <img src="https://img.shields.io/github/v/release/Oyut11/Urlaach-studio?style=for-the-badge&color=1f2937&label=Version" alt="Latest Version" />
+      <img src="https://img.shields.io/github/v/release/Oyut11/Urlaach-studio?style=for-the-badge&color=1f2937&label=Хувилбар" alt="Сүүлийн хувилбар" />
     </a>
   </p>
 
   <p>
     <a href="https://github.com/Oyut11/Urlaach-studio/releases/latest">Windows (.exe)</a> ·
-    <a href="https://github.com/Oyut11/Urlaach-studio/releases/latest">macOS (.dmg Apple Silicon &amp; Intel)</a> ·
-    <a href="https://github.com/Oyut11/Urlaach-studio/releases/latest">Linux (.AppImage &amp; .deb)</a>
+    <a href="https://github.com/Oyut11/Urlaach-studio/releases/latest">macOS (.dmg Apple Silicon ба Intel)</a> ·
+    <a href="https://github.com/Oyut11/Urlaach-studio/releases/latest">Linux (.AppImage ба .deb)</a>
   </p>
 
   <br />
-  <img src="public/readme-hero.png" alt="Urlaach Studio Desktop Interface" width="100%" />
+  <img src="public/readme-hero.png" alt="Урлаач Студи дэлгэцийн харагдац" width="100%" />
 </div>
 
 ---
 
-## What You Can Create
+## Урлаач Студиэр юу хийж чадах вэ?
 
-Urlaach Studio brings scriptwriting, character consistency, poster art direction, AI video generation, Mongolian & English voiceover, and final video assembly into **one private desktop app** — with **no mandatory monthly subscription**.
+Зохиолоо бичих, дүрээ тогтвортой хадгалах, постер урлах, видео хийх, монгол болон англи дуу оруулах, бэлэн бичлэгээ нэгтгэх бүх шатыг нэг л апп дотор багтаалаа. Сар бүр заавал тогтмол хураамж төлөх шаардлагагүй. Харин таны бүтээл бүр бусдын серверт бус, зөвхөн таны компьютерт үлдэнэ.
 
-| Feature | What It Does |
+| Хэсэг | Ямар үүрэгтэй вэ? |
 | :--- | :--- |
-| **Chat Mode** *(Чат горим)* | Brainstorm ideas, co-write scripts, design original posters with 5-layer art direction, and hand off your full conversation straight to Director Mode. |
-| **Director Mode** *(Найруулагч горим)* | Collaborative **Conversation → Plan → Execution → Deliver** workflow. Lock your visual style and duration, approve keyframes first, then render scenes. |
-| **3-Panel Studio Canvas** | Keep `@Characters` & `@Locations` on the left, review scene cards with click-to-comment revisions in the center, and work alongside your Director Assistant on the right. |
-| **MNT (`₮`) & USD (`$`) Budget Control** | Calculates an estimated full-project budget in **Mongolian tugrugs (`₮`)** or **US dollars (`$`)** *before* you generate, plus an editable daily spend cap in Settings. |
-| **Direct Creative Tools** | Dedicated **Video**, **Image**, **Character**, and **Voice** studios with first/last frame control, model pickers, and Mongolian/English narration. |
-| **100% Local-First Privacy** | Your projects, characters, images, and finished videos stay on **your own computer** — never locked in a third-party cloud. All exported media is automatically stripped of AI metadata. |
+| **Чат горим** | Санаагаа хамт боловсруулж, зохиолоо бичиж, кино болон сурталчилгааны постер урлана. Ярилцсан бүх санаагаа нэг товшилтоор Найруулагч горим руу авч орж болно. |
+| **Найруулагч горим** | **Ярилцах → Төлөвлөх → Гүйцэтгэх → Хүлээлгэн өгөх** дарааллаар тантай хамтран ажиллана. Таны зөвшөөрөлгүйгээр зураг, дуу хоолой, видео дур мэдэн эхлүүлэхгүй. |
+| **Гурван самбарт Канвас** | Зүүн талд `@Дүр` ба `@Орчин` хадгална, дунд хэсэгт үзэгдэл бүрээ дарж сэтгэгдэл бичээд засварлана, баруун талд найруулагч туслахтайгаа ярилцана. |
+| **Төгрөг (`₮`) ба доллар (`$`) төсвийн хяналт** | Видео үүсгэхээс өмнө нийт ойролцоо өртгийг монгол хэл дээр **төгрөгөөр (`₮`)**, англи хэл дээр **доллараар (`$`)** бодож харуулна. Дээрээс нь өдөрт зарцуулах дээд хязгаараа Тохиргоонд өөрөө тогтоож болно. |
+| **Шууд бүтээх хэрэгслүүд** | **Видео**, **Зураг**, **Дүр**, **Дуу хоолой** тусдаа студиудтэй. Эхлэл болон төгсгөлийн зургаа өгч, хүссэн загвар, нягтаршил, дэлгэцийн харьцаагаа чөлөөтэй сонгоно. |
+| **Таны бүтээл таны гарт** | Төсөл, дүр, зураг, бэлэн видео бүгд таны компьютерт хадгалагдана. Гаргаж авсан зураг, видео бүрийн нууц мета өгөгдлийг автоматаар цэвэрлэж бэлтгэнэ. |
 
 ---
 
-## Get Started in 4 Simple Steps
+## 4 энгийн алхмаар эхлэх
 
-1. **Download Urlaach Studio** from the [**Latest Release**](https://github.com/Oyut11/Urlaach-studio/releases/latest) page (`Windows`, `macOS`, or `Linux`).
-2. **Install & Open** — auto-updates keep your desktop app current automatically.
-3. **Connect OpenRouter** — open **Settings** inside Urlaach Studio to follow the built-in **4-step illustrated guide (MN / EN)** to create an [OpenRouter](https://openrouter.ai) account, top up only what you need (e.g., `$5–$10`), and paste your API key.
-4. **Start Creating** — pick a ready-made template or type your idea in Mongolian or English.
+1. **Татаж авна** — [**Сүүлийн хувилбар**](https://github.com/Oyut11/Urlaach-studio/releases/latest) хуудаснаас өөрийн системд тохирох файлаа (`Windows`, `macOS`, `Linux`) татна.
+2. **Суулгаад нээнэ** — шинэ хувилбар гарах бүрт апп өөрөө автоматаар шинэчлэлт шалгаж мэдэгдэнэ.
+3. **OpenRouter холбоно** — апп доторх **Тохиргоо** хэсэгт монгол, англи хэлтэй **4 алхамт зурган заавар** бэлэн бий. [OpenRouter](https://openrouter.ai) дээр бүртгүүлж, хэрэгцээндээ тааруулж цэнэглээд (`$5–$10`) түлхүүрээ буулгахад л хангалттай.
+4. **Бүтээлээ эхлүүлнэ** — бэлэн загвараас сонгох эсвэл санаагаа энгийн үгээр бичээд шууд ажиллаж эхэлнэ.
 
-> **Why OpenRouter?**
-> OpenRouter connects you to the world's best image, video, voice, and text models through a single account and pay-as-you-go balance — no juggling dozens of separate subscriptions.
+> **OpenRouter гэж юу вэ, яагаад хэрэгтэй вэ?**
+> OpenRouter бол дэлхийн шилдэг зураг, видео, дуу хоолой, бичвэрийн загваруудыг нэг газарт холбодог гүүр юм. Олон сайт дээр тус бүрд нь сар бүр төлбөр төлөхгүй, нэг л дансаар яг ашигласан хэмжээгээрээ төлөөд явдаг болохоор зардлаа бүрэн хянах боломжтой.
 
 ---
 
-## Desktop Downloads
+## Систем тус бүрийн суулгагч
 
-Every release is built and smoke-tested automatically for all three operating systems:
+Шинэ хувилбар бүрийг гурван үйлдлийн систем дээр автоматаар бэлтгэж шалган нийтэлдэг:
 
-- **Windows (x64):** `urlaach-<version>-x64.exe` — standard installer with desktop & Start Menu shortcuts.
-- **macOS (Apple Silicon & Intel):** `urlaach-<version>-arm64.dmg` / `urlaach-<version>-x64.dmg`.
-- **Linux (x64):** `urlaach-<version>-x86_64.AppImage` and `urlaach-<version>-amd64.deb`.
+- **Windows (x64):** `urlaach-<хувилбар>-x64.exe` — энгийн суулгагч (дэлгэц болон Start цэсэнд дүрс үүсгэнэ).
+- **macOS (Apple Silicon ба Intel):** `urlaach-<хувилбар>-arm64.dmg` болон `urlaach-<хувилбар>-x64.dmg`.
+- **Linux (x64):** `urlaach-<хувилбар>-x86_64.AppImage` болон `urlaach-<хувилбар>-amd64.deb`.
 
-👉 [**Browse all releases & release notes →**](https://github.com/Oyut11/Urlaach-studio/releases)
+👉 [**Бүх хувилбар ба өөрчлөлтийн тэмдэглэл харах →**](https://github.com/Oyut11/Urlaach-studio/releases)
 
 ---
 
 <details>
-<summary><strong>For Developers — Running from Source</strong></summary>
+<summary><strong>English Overview</strong></summary>
 
-### Prerequisites
-- Node.js 22+ & `pnpm` 11+
-- Optional `.env.local`:
+**Urlaach Studio** is a local-first AI film, commercial, poster, and animation studio powered by **OpenRouter**.
+
+- **Chat Mode:** Brainstorm concepts, co-write scripts, design original posters with 5-layer art direction, and hand off full memory into Director Mode.
+- **Director Mode & 3-Panel Canvas:** Collaborative **Conversation → Plan → Execution → Deliver** workflow with `@Character` / `@Location` continuity, click-to-comment scene revisions, and one-click master video assembly.
+- **Transparent Budget Control (`₮` / `$`):** Estimates full-project costs in Mongolian tugrugs or US dollars before generating, backed by an editable daily spend cap.
+- **100% Local-First Privacy:** Every project, image, and finished video stays on your computer with automatic AI metadata stripping.
+
+Download the latest installer for Windows, macOS, or Linux from [**Releases**](https://github.com/Oyut11/Urlaach-studio/releases/latest).
+
+</details>
+
+<details>
+<summary><strong>Хөгжүүлэгчдэд — Эх кодоос ажиллуулах</strong></summary>
+
+### Шаардлагатай орчин
+- Node.js 22+ ба `pnpm` 11+
+- Нэмэлт `.env.local` тохиргоо:
   ```env
   OPENROUTER_API_BASE_URL=https://openrouter.ai/api/v1
   OPENROUTER_API_KEY=
   URLAACH_STORAGE_DIR=.urlaach-storage
   ```
 
-### Commands
+### Коммандууд
 ```bash
 pnpm install
-pnpm dev            # Local web studio at http://localhost:3000
-pnpm build          # Production Next.js standalone build
-pnpm run desktop:dev # Launch Electron desktop shell locally
+pnpm dev             # Веб хувилбар: http://localhost:3000
+pnpm build           # Production standalone бэлтгэх
+pnpm run desktop:dev # Electron апп дотооддоо ажиллуулах
 node --test tests/*.test.mjs
 ```
 
