@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 
+import { resolveProjectDisplayTitle } from "@/generation/director-project";
 import { useChapters } from "@/generation/stores/chapters";
 import { useElements } from "@/generation/stores/elements";
 import { useAgentHandoff } from "@/generation/stores/handoff";
@@ -44,6 +45,7 @@ export function ProjectsHubView() {
   const masterByProject = useChapters((s) => s.masterSettingsByProject);
   const allElements = useElements((s) => s.elements);
   const removeElement = useElements((s) => s.removeElement);
+  const directorSessions = useAgentHandoff((s) => s.directorSessions);
   const setActiveDirectorSessionId = useAgentHandoff((s) => s.setActiveDirectorSessionId);
   const deleteProjectDirectorSessions = useAgentHandoff((s) => s.deleteProjectDirectorSessions);
 
@@ -215,6 +217,13 @@ export function ProjectsHubView() {
           const isActive = proj.id === activeProjectId;
           const isEditing = editingId === proj.id;
           const isConfirmingDelete = confirmDeleteId === proj.id;
+          const isDefaultName = /^(Шинэ төсөл|New Project)(\s+\d+)?$/i.test(proj.name.trim());
+          const linkedSession = isDefaultName
+            ? directorSessions
+                .filter((s) => s.projectId === proj.id && s.title.trim())
+                .sort((a, b) => b.updatedAt - a.updatedAt)[0]
+            : undefined;
+          const displayTitle = resolveProjectDisplayTitle(proj, linkedSession?.title, mn);
 
           const statusText = masterUrl
             ? mn
@@ -358,11 +367,14 @@ export function ProjectsHubView() {
               ) : (
                 <div className="proj-card-body">
                   <div className="proj-card-top">
-                    <h2 className="proj-card-title">{proj.name}</h2>
+                    <h2 className="proj-card-title">{displayTitle}</h2>
                     <span className="proj-status" data-ready={Boolean(masterUrl)}>
                       {statusText}
                     </span>
                   </div>
+                  {isDefaultName && displayTitle !== proj.name && (
+                    <p className="proj-card-concept proj-muted">{proj.name}</p>
+                  )}
                   {proj.concept ? (
                     <p className="proj-card-concept">{proj.concept}</p>
                   ) : (

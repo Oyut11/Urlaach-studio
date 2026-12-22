@@ -52,6 +52,7 @@ export type StudioProject = {
 type ProjectsState = {
   activeProjectId: string;
   projects: StudioProject[];
+  deletedProjectIds: string[];
   folderByRunId: Record<string, string>;
   trashedIds: string[];
   setActiveProject: (id: string) => void;
@@ -87,6 +88,7 @@ export const useProjects = create<ProjectsState>()(
     (set, get) => ({
       activeProjectId: DEFAULT_PROJECT.id,
       projects: [DEFAULT_PROJECT],
+      deletedProjectIds: [],
       folderByRunId: {},
       trashedIds: [],
       setActiveProject: (activeProjectId) => set({ activeProjectId }),
@@ -125,6 +127,9 @@ export const useProjects = create<ProjectsState>()(
       },
       deleteProject: (id) => {
         set((s) => {
+          const nextDeleted = s.deletedProjectIds.includes(id)
+            ? s.deletedProjectIds
+            : [...s.deletedProjectIds, id];
           const remaining = s.projects.filter((p) => p.id !== id);
           if (remaining.length === 0) {
             const fresh: StudioProject = {
@@ -141,11 +146,19 @@ export const useProjects = create<ProjectsState>()(
               folders: [{ id: `folder-start-${Date.now().toString(36)}`, name: "Эхлэл" }],
               updatedAt: Date.now(),
             };
-            return { projects: [fresh], activeProjectId: fresh.id };
+            return {
+              projects: [fresh],
+              activeProjectId: fresh.id,
+              deletedProjectIds: nextDeleted,
+            };
           }
           const nextActive =
             s.activeProjectId === id ? remaining[0]!.id : s.activeProjectId;
-          return { projects: remaining, activeProjectId: nextActive };
+          return {
+            projects: remaining,
+            activeProjectId: nextActive,
+            deletedProjectIds: nextDeleted,
+          };
         });
       },
       addFolder: (name) => {

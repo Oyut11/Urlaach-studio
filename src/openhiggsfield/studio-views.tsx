@@ -1223,21 +1223,69 @@ export function SettingsView({
     day: string;
     totalUsd: number;
     capUsd: number | null;
+    capSource?: "settings" | "env" | "default";
     eventCount: number;
   } | null>(null);
+  const [capDraft, setCapDraft] = useState("");
+  const [capSaving, setCapSaving] = useState(false);
+  const [capFeedback, setCapFeedback] = useState<{ kind: "saved" | "error"; text: string } | null>(null);
 
   useEffect(() => {
     let live = true;
     void fetch("/api/spend")
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (live && data && typeof data.totalUsd === "number") setSpend(data);
+        if (live && data && typeof data.totalUsd === "number") {
+          setSpend(data);
+          setCapDraft(data.capUsd === null ? "0" : String(data.capUsd));
+        }
       })
       .catch(() => {});
     return () => {
       live = false;
     };
   }, []);
+
+  async function saveSpendCap() {
+    const trimmed = capDraft.trim();
+    const parsed = trimmed === "" ? 0 : Number(trimmed);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      setCapFeedback({
+        kind: "error",
+        text: mn
+          ? "Тэгээс их тоо эсвэл 0 (хязгааргүй) оруулна уу."
+          : "Enter a positive amount, or 0 to turn the limit off.",
+      });
+      return;
+    }
+    setCapSaving(true);
+    setCapFeedback(null);
+    try {
+      const res = await fetch("/api/spend", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ capUsd: parsed === 0 ? null : parsed }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setCapFeedback({
+          kind: "error",
+          text: typeof data?.error === "string" ? data.error : mn ? "Хадгалж чадсангүй." : "Could not save limit.",
+        });
+        return;
+      }
+      setSpend(data);
+      setCapDraft(data.capUsd === null ? "0" : String(data.capUsd));
+      setCapFeedback({ kind: "saved", text: mn ? "Хадгаллаа." : "Saved." });
+    } catch {
+      setCapFeedback({
+        kind: "error",
+        text: mn ? "Сүлжээний алдаа гарлаа. Дахин оролдоно уу." : "Network error. Please try again.",
+      });
+    } finally {
+      setCapSaving(false);
+    }
+  }
 
   const topTendencies = Object.entries(projectTendencies)
     .sort((a, b) => b[1] - a[1])
@@ -1500,25 +1548,72 @@ export function SettingsView({
             </strong>
             <p className="us-panel-sub">
               {mn
-                ? "OpenRouter-д илгээх Estimate зардлыг өдөр бүрийн ledger-т бүртгэж, тохируулсан дээд хязгаарыг хянадаг."
-                : "Estimated OpenRouter spend is logged daily and checked against the configured cap before every generation."}
+                ? "OpenRouter-д өдөрт зарцуулах ойролцоо дүнгээ энд хянаж, санамсаргүй илүү төлбөр гарахаас сэргийлнэ. Тогтоосон хязгаарт хүрвэл шинэ зураг, бичлэг хийхээ түр зогсооно."
+                : "Keep track of your estimated daily OpenRouter usage and avoid surprise charges. When you reach the limit you set, new generations pause automatically."}
             </p>
           </div>
           {spend ? (
-            <span className="us-stage-badge" data-state={spend.capUsd !== null && spend.totalUsd >= spend.capUsd ? "planned" : "approved"}>
+            <span
+              className="us-stage-badge"
+              data-state={spend.capUsd !== null && spend.totalUsd >= spend.capUsd ? "planned" : "approved"}
+            >
               ${spend.totalUsd.toFixed(2)}
-              {spend.capUsd !== null ? ` / $${spend.capUsd.toFixed(0)}` : ""}
+              {spend.capUsd !== null
+                ? ` / $${Number.isInteger(spend.capUsd) ? spend.capUsd.toFixed(0) : spend.capUsd.toFixed(2)}`
+                : mn
+                  ? " · Хязгааргүй"
+                  : " · No limit"}
             </span>
           ) : (
             <span className="us-stage-badge">…</span>
           )}
         </div>
         {spend && (
-          <p className="us-panel-sub">
-            {mn
-              ? `${spend.day} · ${spend.eventCount} үүсгэлт. Дээд хязгаарыг URLAACH_DAILY_SPEND_CAP_USD-аар тохируулна (0 = идэвхгүй).`
-              : `${spend.day} · ${spend.eventCount} generations. Cap is set via URLAACH_DAILY_SPEND_CAP_USD (0 disables).`}
-          </p>
+          <div className="us-mem-block">
+            <label className="us-mem-lbl" htmlFor="us-spend-cap">
+              {mn ? "Өдрийн дээд хязгаар (ам.доллар)" : "Daily limit (USD)"}
+            </label>
+            <form
+              className="us-mem-inline-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveSpendCap();
+              }}
+            >
+              <input
+                id="us-spend-cap"
+                type="number"
+                min="0"
+                step="0.5"
+                inputMode="decimal"
+                className="us-mem-input"
+                placeholder="20"
+                value={capDraft}
+                onChange={(e) => {
+                  setCapDraft(e.target.value);
+                  if (capFeedback) setCapFeedback(null);
+                }}
+              />
+              <button type="submit" className="us-mem-save-btn" disabled={capSaving}>
+                {capSaving
+                  ? mn
+                    ? "Хадгалж байна…"
+                    : "Saving…"
+                  : mn
+                    ? "Хадгалах"
+                    : "Save"}
+              </button>
+            </form>
+            <p className="us-mem-hint">
+              {capFeedback ? (
+                capFeedback.text
+              ) : mn ? (
+                `${spend.day} · Өнөөдөр ${spend.eventCount} удаа ашигласан. 0 гэж хадгалбал хязгааргүй болно.`
+              ) : (
+                `${spend.day} · ${spend.eventCount} ${spend.eventCount === 1 ? "generation" : "generations"} today. Set to 0 to turn the daily limit off.`
+              )}
+            </p>
+          </div>
         )}
       </div>
 

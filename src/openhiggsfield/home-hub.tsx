@@ -11,6 +11,7 @@ import { ACCEPT_UPLOAD_ATTR } from "@/generation/file-safety";
 import { estimateGenerationCostUsd, formatUsd } from "@/generation/pricing";
 import { useActive } from "@/generation/stores/active";
 import { useElements } from "@/generation/stores/elements";
+import { useAgentHandoff } from "@/generation/stores/handoff";
 import { useImageMedia, useVideoMedia } from "@/generation/stores/media";
 import { useActiveProject, useProjects, type ContentFormat } from "@/generation/stores/projects";
 import { useImagePrompt, useVideoPrompt } from "@/generation/stores/prompt";
@@ -662,28 +663,37 @@ export function HomeHub({
     onGenerateMedia("image");
   }
 
-  function launchCategoryCard(card: CategoryWorkflowCard) {
-    updateActiveProject({ format: card.format, aspectRatio: card.aspectRatio });
-    const seed = mn ? card.seedPromptMn : card.seedPromptEn;
-    if (card.targetSection === "video") {
-      setVidPrompt(seed);
-      const firstVid = MODELS.find((m) => m.surface === "video");
-      if (firstVid) setModel(firstVid.id);
-      setSection("video");
-    } else if (card.targetSection === "image") {
-      setImgPrompt(seed);
-      const firstImg = MODELS.find((m) => m.surface === "image");
-      if (firstImg) setModel(firstImg.id);
-      setSection("image");
-    } else if (card.targetSection === "audio") {
-      setSection("audio");
-    } else if (card.targetSection === "chat") {
-      onStartChat(seed);
-    } else if (card.targetSection === "characters") {
-      setSection("characters");
-    } else {
-      void onStartDirector(seed, card.format);
+  function defaultDurationForCard(card: CategoryWorkflowCard): number {
+    switch (card.format) {
+      case "short_animation":
+      case "short_film":
+      case "microdrama":
+        return 60;
+      case "explainer":
+      case "brand_ad":
+        return 30;
+      default:
+        return 15;
     }
+  }
+
+  function launchCategoryCard(card: CategoryWorkflowCard) {
+    const seed = mn ? card.seedPromptMn : card.seedPromptEn;
+    const title = mn ? card.titleMn : card.titleEn;
+    const suggestedDurationSec = defaultDurationForCard(card);
+    // Do not overwrite an existing project's concept/format/aspectRatio when simply
+    // opening a template in Director Mode; Director Mode creates a new project on submit
+    // if the active project already has work.
+    useAgentHandoff.getState().commitDirectorHandoff({
+      fromSessionId: `home-card-${card.id}`,
+      sessionTitle: title,
+      briefSummary: seed,
+      suggestedDurationSec,
+      suggestedFormat: card.format,
+      transcript: [],
+      handedOffAt: Date.now(),
+    });
+    useWorkspace.getState().openDirectorBrief();
   }
 
   const categories: Array<{ id: ToolCategory; label: string }> = [

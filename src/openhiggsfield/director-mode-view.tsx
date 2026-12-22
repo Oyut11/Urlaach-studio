@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 
+import { deriveProjectTitle, hasDirectorProjectWork } from "@/generation/director-project";
 import { EMPTY_CHAPTERS, useChapters } from "@/generation/stores/chapters";
 import {
   formatMemoryForDirector,
@@ -187,14 +188,6 @@ function Ic({ d, size = 15 }: { d: string; size?: number }) {
   );
 }
 
-function deriveProjectTitle(rawPrompt: string, mn: boolean): string {
-  const oneLine = rawPrompt.replace(/\s+/g, " ").trim();
-  if (!oneLine) return mn ? "Шинэ төсөл" : "New Project";
-  if (oneLine.length <= 40) return oneLine;
-  const cut = oneLine.slice(0, 40).replace(/\s+\S*$/, "").trim();
-  return `${cut || oneLine.slice(0, 36)}…`;
-}
-
 export function DirectorModeView({
   directing,
   latestMasterUrl = null,
@@ -356,10 +349,7 @@ export function DirectorModeView({
 
     // If the currently active project already has work, automatically create a fresh project
     // so the previous project stays safely saved in the Projects Library (Төслүүд).
-    const activeHasWork =
-      projectShots.length > 0 ||
-      projectChapters.length > 0 ||
-      Boolean(project.concept?.trim());
+    const activeHasWork = hasDirectorProjectWork(project);
     const derivedTitle = deriveProjectTitle(clean, mn);
     const preservedResolution: ProjectResolution = project.resolution ?? "1080p";
     const preservedDynamicRange: ProjectDynamicRange = project.dynamicRange ?? "standard";
