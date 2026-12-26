@@ -20,6 +20,15 @@ contextBridge.exposeInMainWorld("desktop", {
   appInfo: () => ipcRenderer.invoke("desktop:app-info"),
 
   // Auto-update controls
+  getUpdateStatus: () => ipcRenderer.invoke("desktop:get-update-status"),
+  onUpdateStatus: (callback) => {
+    if (typeof callback !== "function") return () => {};
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("desktop:update-status", listener);
+    return () => {
+      ipcRenderer.removeListener("desktop:update-status", listener);
+    };
+  },
   checkForUpdates: () => ipcRenderer.invoke("desktop:check-for-updates"),
   downloadUpdate: () => ipcRenderer.invoke("desktop:download-update"),
   quitAndInstall: () => ipcRenderer.invoke("desktop:quit-and-install"),

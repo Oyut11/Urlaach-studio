@@ -22,10 +22,82 @@ import { spawn, ChildProcess } from "node:child_process";
  */
 
 const APP_NAME = "Urlaach Studio";
+const RELEASES_URL = "https://github.com/Oyut11/Urlaach-studio/releases/latest";
 const PORT_POLL_INTERVAL_MS = 200;
 const PORT_POLL_TIMEOUT_MS = 15000;
 const HEALTH_TIMEOUT_MS = 10000;
 const SHUTDOWN_KILL_TIMEOUT_MS = 5000;
+
+type DesktopUpdateStatus = {
+  status: "idle" | "checking" | "available" | "downloading" | "downloaded" | "error";
+  version?: string;
+  percent?: number;
+  releaseUrl?: string;
+  error?: string;
+};
+
+let latestUpdateStatus: DesktopUpdateStatus = { status: "idle" };
+
+function publishUpdateStatus(next: DesktopUpdateStatus): void {
+  latestUpdateStatus = next;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("desktop:update-status", next);
+  }
+}
+
+function wireAutoUpdater(): void {
+  autoUpdater.on("checking-for-update", () => {
+    publishUpdateStatus({ status: "checking" });
+  });
+
+  autoUpdater.on("update-available", (info) => {
+    publishUpdateStatus({
+      status: "available",
+      version: info?.version,
+      releaseUrl: RELEASES_URL,
+    });
+  });
+
+  autoUpdater.on("update-not-available", () => {
+    publishUpdateStatus({ status: "idle" });
+  });
+
+  autoUpdater.on("download-progress", (progress) => {
+    publishUpdateStatus({
+      status: "downloading",
+      version: latestUpdateStatus.version,
+      percent: Math.max(0, Math.min(100, Math.round(progress?.percent ?? 0))),
+      releaseUrl: RELEASES_URL,
+    });
+  });
+
+  autoUpdater.on("update-downloaded", (info) => {
+    publishUpdateStatus({
+      status: "downloaded",
+      version: info?.version ?? latestUpdateStatus.version,
+      percent: 100,
+      releaseUrl: RELEASES_URL,
+    });
+  });
+
+  autoUpdater.on("error", (err) => {
+    // Only surface an error banner if an update was actually detected/in progress;
+    // silent startup network checks when offline should not nag the user.
+    if (
+      latestUpdateStatus.status === "available" ||
+      latestUpdateStatus.status === "downloading"
+    ) {
+      publishUpdateStatus({
+        status: "error",
+        version: latestUpdateStatus.version,
+        releaseUrl: RELEASES_URL,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    } else {
+      publishUpdateStatus({ status: "idle" });
+    }
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Single-instance lock
@@ -51,6 +123,7 @@ app.on("second-instance", () => {
 });
 
 app.on("ready", () => {
+  wireAutoUpdater();
   void launchDesktop().catch((err) => {
     console.error("[urlaach] desktop launch failed:", err);
     showSplashError(err instanceof Error ? err.message : String(err));
@@ -287,6 +360,8 @@ ipcMain.handle("desktop:app-info", () => ({
   version: app.getVersion(),
   platform: process.platform,
 }));
+
+ipcMain.handle("desktop:get-update-status", () => latestUpdateStatus);
 
 ipcMain.handle("desktop:check-for-updates", async () => {
   return autoUpdater.checkForUpdates();
