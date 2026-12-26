@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { MODELS, getModel, parseSettings } from "@/generation/catalog";
 import {
@@ -479,7 +479,10 @@ export function HomeHub({
     format?: ContentFormat,
     options?: { targetDuration?: number; uploadedScript?: string },
   ) => Promise<void>;
-  onStartChat: (prompt: string) => void;
+  onStartChat: (
+    prompt: string,
+    options?: { attachmentName?: string; attachmentText?: string },
+  ) => void;
   onGenerateMedia: (surface: "image" | "video") => void;
   onScanStatus: (phase: UploadScanPhase) => void;
 }) {
@@ -520,6 +523,10 @@ export function HomeHub({
 
   const [heroMode, setHeroMode] = useState<HeroMode>(agentMode);
   const [agentText, setAgentText] = useState("");
+
+  useEffect(() => {
+    setHeroMode((prev) => (prev === "chat" || prev === "director" ? agentMode : prev));
+  }, [agentMode]);
   const [activeCategory, setActiveCategory] = useState<ToolCategory>("ads");
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [runMenuOpen, setRunMenuOpen] = useState(false);
@@ -644,15 +651,22 @@ export function HomeHub({
     const clean = activePrompt.trim() || attachedScript?.text.slice(0, 600).trim() || "";
     if (!clean) return;
     if (heroMode === "director") {
-      updateActiveProject({ targetDuration: directorDuration });
+      const script = attachedScript?.text || undefined;
+      setAgentText("");
+      setAttachedScript(null);
       await onStartDirector(clean, project.format, {
         targetDuration: directorDuration,
-        uploadedScript: attachedScript?.text || undefined,
+        uploadedScript: script,
       });
       return;
     }
     if (heroMode === "chat") {
-      onStartChat(clean);
+      const attachment = attachedScript
+        ? { attachmentName: attachedScript.name, attachmentText: attachedScript.text }
+        : undefined;
+      setAgentText("");
+      setAttachedScript(null);
+      onStartChat(clean, attachment);
       return;
     }
     if (heroMode === "video") {

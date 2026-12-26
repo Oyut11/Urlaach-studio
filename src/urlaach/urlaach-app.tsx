@@ -216,7 +216,6 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
   const setMasterSettings = useChapters((s) => s.setMasterSettings);
   const clearProjectChapters = useChapters((s) => s.clearProjectChapters);
 
-  const updateActiveProject = useProjects((s) => s.updateActiveProject);
   const setSection = useWorkspace((s) => s.setSection);
   const activeProjectId = useProjects((s) => s.activeProjectId);
   const projectsList = useProjects((s) => s.projects);
@@ -1546,12 +1545,43 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
     ],
   );
 
+  const openDirectorFromHome = useCallback(
+    async (
+      promptText: string,
+      fmt?: ContentFormat,
+      options?: { targetDuration?: number; uploadedScript?: string },
+    ) => {
+      const clean = promptText.trim();
+      if (!clean) return;
+      useAgentHandoff.getState().queueDirectorLaunch({
+        prompt: clean,
+        format: fmt,
+        targetDuration: options?.targetDuration,
+        uploadedScript: options?.uploadedScript,
+      });
+      useWorkspace.getState().setAgentMode("director");
+      setSection("director");
+    },
+    [setSection],
+  );
+
   const startChatFromHome = useCallback(
-    (promptText: string) => {
-      if (promptText.trim()) updateActiveProject({ concept: promptText.trim() });
+    (
+      promptText: string,
+      options?: { attachmentName?: string; attachmentText?: string },
+    ) => {
+      const clean = promptText.trim();
+      if (clean) {
+        useAgentHandoff.getState().queueChatLaunch({
+          prompt: clean,
+          attachmentName: options?.attachmentName,
+          attachmentText: options?.attachmentText,
+        });
+      }
+      useWorkspace.getState().setAgentMode("chat");
       setSection("chat");
     },
-    [setSection, updateActiveProject],
+    [setSection],
   );
 
   const generateFromHome = useCallback(
@@ -1685,7 +1715,7 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
                   <HomeHub
                     busy={busy}
                     directing={directing}
-                    onStartDirector={startDirectorFromHome}
+                    onStartDirector={openDirectorFromHome}
                     onStartChat={startChatFromHome}
                     onGenerateMedia={generateFromHome}
                     onScanStatus={handleScanStatus}
