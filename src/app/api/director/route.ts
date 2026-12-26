@@ -24,6 +24,11 @@ import {
   compileLockedStyleDirective,
   fitShotDurationsToBudget,
 } from "@/generation/creative-types";
+import {
+  MissingCredentialsError,
+  formatMissingCredentialsMessage,
+  formatOpenRouterAuthError,
+} from "@/generation/credentials";
 import { resolveOpenRouterAuth } from "@/generation/server-auth";
 import type { ElementKind } from "@/generation/stores/elements";
 
@@ -381,10 +386,26 @@ function resolveVerbatimLockedStyle(body: DirectorRequestBody): string {
   return compileLockedStyleDirective(body.lockedStyle, body.styleNote);
 }
 
+function toDirectorLlmErrorResponse(
+  status: number,
+  rawError: string,
+  locale: "mn" | "en",
+): NextResponse {
+  if (status === 401 || status === 402 || status === 403) {
+    return NextResponse.json(
+      { error: formatOpenRouterAuthError(status, locale) },
+      { status },
+    );
+  }
+  return NextResponse.json({ error: rawError }, { status });
+}
+
 export async function POST(request: Request): Promise<NextResponse> {
+  let locale: "mn" | "en" = "mn";
   try {
-    const { apiKey, baseUrl } = await resolveOpenRouterAuth();
     const body = (await request.json()) as DirectorRequestBody;
+    locale = body.locale === "en" ? "en" : "mn";
+    const { apiKey, baseUrl } = await resolveOpenRouterAuth();
     const mode: DirectorMode =
       body.mode === "outline" ||
       body.mode === "chapter_shots" ||
@@ -392,7 +413,6 @@ export async function POST(request: Request): Promise<NextResponse> {
       body.mode === "cowork"
         ? body.mode
         : "shots";
-    const locale: "mn" | "en" = body.locale === "en" ? "en" : "mn";
     const envModel = process.env.OPENROUTER_LLM_MODEL?.trim();
     // Explicit UI picker choice takes precedence when allowlisted; otherwise honor
     // operator env override `OPENROUTER_LLM_MODEL` before falling back to studio default.
@@ -580,7 +600,7 @@ Output ONLY valid JSON:
       });
 
       if (!agentResult.ok) {
-        return NextResponse.json({ error: agentResult.error }, { status: agentResult.status });
+        return toDirectorLlmErrorResponse(agentResult.status, agentResult.error, locale);
       }
 
       const parsed = parseJsonObject(agentResult.content);
@@ -914,7 +934,7 @@ Rules:
               : undefined,
         });
         if (!result.ok) {
-          return NextResponse.json({ error: result.error }, { status: result.status });
+          return toDirectorLlmErrorResponse(result.status, result.error, locale);
         }
         lastMeta = { model: result.model, usage: result.usage, fallbackUsed: result.fallbackUsed };
         const candidate = parseJsonObject(result.raw);
@@ -1048,7 +1068,7 @@ Strict rules:
               : undefined,
         });
         if (!result.ok) {
-          return NextResponse.json({ error: result.error }, { status: result.status });
+          return toDirectorLlmErrorResponse(result.status, result.error, locale);
         }
         lastMeta = { model: result.model, usage: result.usage, fallbackUsed: result.fallbackUsed };
         const candidate = parseJsonObject(result.raw);
@@ -1157,7 +1177,7 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
             : undefined,
       });
       if (!result.ok) {
-        return NextResponse.json({ error: result.error }, { status: result.status });
+        return toDirectorLlmErrorResponse(result.status, result.error, locale);
       }
       lastMeta = { model: result.model, usage: result.usage, fallbackUsed: result.fallbackUsed };
       const candidate = parseJsonObject(result.raw);
@@ -1182,7 +1202,17 @@ ${MONGOLIAN_SUBTITLE_RULES}`;
       fallbackUsed: lastMeta.fallbackUsed,
     });
   } catch (caught) {
-    const message = caught instanceof Error ? caught.message : "Director failed";
+    if (caught instanceof MissingCredentialsError) {
+      return NextResponse.json(
+        { error: formatMissingCredentialsMessage(locale) },
+        { status: 401 },
+      );
+    }
+    const fallback =
+      locale === "en"
+        ? "Director request failed. Please try again."
+        : "Найруулагчийн хүсэлт амжилтгүй боллоо. Дахин оролдоно уу.";
+    const message = caught instanceof Error && caught.message ? caught.message : fallback;
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

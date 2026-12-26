@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { toAuthorizationHeader } from "./credentials";
+import { formatOpenRouterAuthError, toAuthorizationHeader } from "./credentials";
 import { readJobCache, saveOutputBytes, writeJobCache } from "./storage";
 
 export class PlatformError extends Error {
@@ -210,10 +210,13 @@ async function readJson(response: Response): Promise<unknown> {
 }
 
 function messageFromBody(status: number, body: unknown): string {
+  if (status === 401 || status === 402 || status === 403) {
+    return formatOpenRouterAuthError(status, "mn");
+  }
   const rec = asRecord(body);
   const err = asRecord(rec.error);
   if (typeof err.message === "string" && err.message) return err.message;
   if (typeof rec.detail === "string" && rec.detail) return rec.detail;
   if (typeof rec.message === "string" && rec.message) return rec.message;
-  return `OpenRouter request failed (${status})`;
+  return formatOpenRouterAuthError(status, "mn");
 }

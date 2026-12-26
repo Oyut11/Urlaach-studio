@@ -38,15 +38,19 @@ export function KeyModal({
     setBusy(true);
     setError(null);
     try {
-      await savePlatformCredentials({ api_key: apiKey });
+      const result = await savePlatformCredentials({ api_key: apiKey, locale });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
       onSaved();
     } catch (caught) {
       setError(
-        caught instanceof Error
+        caught instanceof Error && caught.message
           ? caught.message
           : mn
-            ? "Түлхүүр хадгалж чадсангүй"
-            : "Could not save the key",
+            ? "Түлхүүр хадгалж чадсангүй. Дахин оролдоно уу."
+            : "Could not save the key. Please try again.",
       );
     } finally {
       setBusy(false);
@@ -96,11 +100,11 @@ export function KeyModal({
             <p className="ohf-keys-copy">
               {configured
                 ? mn
-                  ? "OpenRouter API түлхүүр идэвхтэй байна. Солих бол шинэ sk-or- түлхүүр оруулаарай."
-                  : "An OpenRouter API key is active (browser cookie or local server config). Enter a new sk-or- key to override it in this browser."
+                  ? "OpenRouter API түлхүүр идэвхтэй байна. Солих бол шинэ sk-or-v1-... түлхүүр оруулаарай."
+                  : "An OpenRouter API key is active (browser cookie or local server config). Enter a new sk-or-v1-... key to override it in this browser."
                 : mn
-                  ? "Өөрийн OpenRouter API түлхүүрээ (sk-or-...) энд оруулна уу. Түлхүүр зөвхөн энэ хөтчийн httpOnly күүкид аюулгүй хадгалагдана."
-                  : "Paste your OpenRouter API key (sk-or-...). It stays in an httpOnly cookie and is sent server-side as Authorization: Bearer. You can also set OPENROUTER_API_KEY in .env.local."}
+                  ? "Өөрийн OpenRouter API түлхүүрээ (sk-or-v1-...) энд оруулна уу. Хадгалахаас өмнө OpenRouter дээр шалгаж, зөвхөн энэ хөтчийн httpOnly күүкид аюулгүй хадгална."
+                  : "Paste your OpenRouter API key (sk-or-v1-...). It is verified against OpenRouter before saving and stays in an httpOnly cookie sent server-side as Authorization: Bearer."}
             </p>
           </div>
           <button
@@ -157,15 +161,15 @@ export function KeyModal({
             <button type="submit" className="ohf-keys-save" disabled={busy || !apiKey.trim()}>
               {busy
                 ? mn
-                  ? "Хадгалж байна…"
-                  : "Saving…"
+                  ? "Шалгаж хадгалж байна…"
+                  : "Verifying & saving…"
                 : configured
                   ? mn
                     ? "Түлхүүр солих"
                     : "Replace key"
                   : mn
-                    ? "Түлхүүр хадгалах"
-                    : "Save key"}
+                    ? "Түлхүүр хадгалж шалгах"
+                    : "Verify & save key"}
             </button>
           </div>
         </form>

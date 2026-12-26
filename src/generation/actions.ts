@@ -9,6 +9,8 @@ import {
   PLATFORM_KEY_COOKIE_OPTIONS,
   encodeCredentials,
   parseCredentialInput,
+  resolveAuthLocale,
+  verifyOpenRouterKey,
 } from "./credentials";
 import { createPlatformClient } from "./platform";
 import type { StatusResult } from "./platform";
@@ -16,10 +18,29 @@ import { assertSpendAllowed, recordSpend } from "./spend";
 import { resolveActiveApiKey, resolveOpenRouterAuth } from "./server-auth";
 import { toOpenRouterRequest } from "./to-platform";
 
-export async function savePlatformCredentials(data: unknown) {
-  const { apiKey } = parseCredentialInput(data);
-  const jar = await cookies();
-  jar.set(PLATFORM_KEY_COOKIE, encodeCredentials(apiKey), PLATFORM_KEY_COOKIE_OPTIONS);
+export type CredentialActionResult = { ok: true } | { ok: false; error: string };
+
+export async function savePlatformCredentials(data: unknown): Promise<CredentialActionResult> {
+  try {
+    const { apiKey, locale } = parseCredentialInput(data);
+    const verifiedKey = await verifyOpenRouterKey(apiKey, {
+      baseUrl: process.env.OPENROUTER_API_BASE_URL?.trim() || "https://openrouter.ai/api/v1",
+      locale,
+    });
+    const jar = await cookies();
+    jar.set(PLATFORM_KEY_COOKIE, encodeCredentials(verifiedKey), PLATFORM_KEY_COOKIE_OPTIONS);
+    return { ok: true };
+  } catch (caught) {
+    const locale = resolveAuthLocale(data);
+    const fallback =
+      locale === "en"
+        ? "Could not save the OpenRouter API key."
+        : "OpenRouter API түлхүүр хадгалж чадсангүй.";
+    return {
+      ok: false,
+      error: caught instanceof Error && caught.message ? caught.message : fallback,
+    };
+  }
 }
 
 export async function clearPlatformCredentials() {

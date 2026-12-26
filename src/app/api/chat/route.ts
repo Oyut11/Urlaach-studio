@@ -25,6 +25,11 @@ import {
   URLAACH_SAFETY_POLICY_MN,
   checkPreFlightSafety,
 } from "@/generation/safety-policy";
+import {
+  MissingCredentialsError,
+  formatMissingCredentialsMessage,
+  formatOpenRouterAuthError,
+} from "@/generation/credentials";
 import type { ContentFormat } from "@/generation/stores/projects";
 import { resolveOpenRouterAuth } from "@/generation/server-auth";
 
@@ -216,8 +221,8 @@ function extractMarkers(
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
+  let locale: "mn" | "en" = "mn";
   try {
-    const { apiKey, baseUrl } = await resolveOpenRouterAuth();
     const body = (await request.json()) as {
       messages?: ChatTurn[];
       agentModelId?: string;
@@ -226,6 +231,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       /** System-wide Main Agent Memory (empty string when user turns Memory OFF in Settings). */
       agentMemory?: string;
     };
+    locale = body.locale === "en" ? "en" : "mn";
+    const { apiKey, baseUrl } = await resolveOpenRouterAuth();
 
     const rawMessages = Array.isArray(body.messages) ? body.messages : [];
     if (rawMessages.length === 0) {
@@ -303,7 +310,11 @@ export async function POST(request: Request): Promise<NextResponse> {
     });
 
     if (!result.ok) {
-      return NextResponse.json({ error: result.error }, { status: result.status });
+      const errorMessage =
+        result.status === 401 || result.status === 402 || result.status === 403
+          ? formatOpenRouterAuthError(result.status, locale)
+          : result.error;
+      return NextResponse.json({ error: errorMessage }, { status: result.status });
     }
 
     const { text, modelProposal, directorHandoff } = extractMarkers(
@@ -322,7 +333,17 @@ export async function POST(request: Request): Promise<NextResponse> {
       directorHandoff,
     });
   } catch (caught) {
-    const message = caught instanceof Error ? caught.message : "Chat request failed";
+    if (caught instanceof MissingCredentialsError) {
+      return NextResponse.json(
+        { error: formatMissingCredentialsMessage(locale) },
+        { status: 401 },
+      );
+    }
+    const fallback =
+      locale === "en"
+        ? "Chat request failed. Please try again."
+        : "Зурвас илгээхэд алдаа гарлаа. Дахин оролдоно уу.";
+    const message = caught instanceof Error && caught.message ? caught.message : fallback;
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
