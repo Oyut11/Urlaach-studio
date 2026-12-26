@@ -391,10 +391,10 @@ function toDirectorLlmErrorResponse(
   rawError: string,
   locale: "mn" | "en",
 ): NextResponse {
-  if (status === 401) {
+  if (status === 401 || status === 402 || status === 403) {
     return NextResponse.json(
-      { error: formatOpenRouterAuthError(401, locale) },
-      { status: 401 },
+      { error: formatOpenRouterAuthError(status, locale) },
+      { status },
     );
   }
   return NextResponse.json({ error: rawError }, { status });

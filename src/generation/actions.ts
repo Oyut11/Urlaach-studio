@@ -9,6 +9,7 @@ import {
   PLATFORM_KEY_COOKIE_OPTIONS,
   encodeCredentials,
   parseCredentialInput,
+  resolveAuthLocale,
   verifyOpenRouterKey,
 } from "./credentials";
 import { createPlatformClient } from "./platform";
@@ -30,14 +31,11 @@ export async function savePlatformCredentials(data: unknown): Promise<Credential
     jar.set(PLATFORM_KEY_COOKIE, encodeCredentials(verifiedKey), PLATFORM_KEY_COOKIE_OPTIONS);
     return { ok: true };
   } catch (caught) {
-    const isEn =
-      data !== null &&
-      typeof data === "object" &&
-      !Array.isArray(data) &&
-      (data as { locale?: unknown }).locale === "en";
-    const fallback = isEn
-      ? "Could not save the OpenRouter API key."
-      : "OpenRouter API түлхүүр хадгалж чадсангүй.";
+    const locale = resolveAuthLocale(data);
+    const fallback =
+      locale === "en"
+        ? "Could not save the OpenRouter API key."
+        : "OpenRouter API түлхүүр хадгалж чадсангүй.";
     return {
       ok: false,
       error: caught instanceof Error && caught.message ? caught.message : fallback,

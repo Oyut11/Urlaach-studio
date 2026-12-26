@@ -311,8 +311,8 @@ export async function POST(request: Request): Promise<NextResponse> {
 
     if (!result.ok) {
       const errorMessage =
-        result.status === 401
-          ? formatOpenRouterAuthError(401, locale)
+        result.status === 401 || result.status === 402 || result.status === 403
+          ? formatOpenRouterAuthError(result.status, locale)
           : result.error;
       return NextResponse.json({ error: errorMessage }, { status: result.status });
     }

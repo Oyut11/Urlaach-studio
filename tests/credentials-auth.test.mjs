@@ -11,6 +11,7 @@ const {
   formatMissingCredentialsMessage,
   formatOpenRouterAuthError,
   parseCredentialInput,
+  resolveAuthLocale,
   validateOpenRouterKey,
   verifyOpenRouterKey,
 } = await import("../src/generation/credentials.ts");
@@ -124,12 +125,26 @@ test("verifyOpenRouterKey surfaces fluent localized errors on 401, 5xx, and netw
   );
 });
 
-test("401 and missing credential formatters return fluent Mongolian by default and English on demand", () => {
+test("401, 402, 403 and missing credential formatters return fluent Mongolian by default and English on demand", () => {
   const err401Mn = formatOpenRouterAuthError(401, "mn");
   assert.ok(/[А-Яа-яӨөҮү]/.test(err401Mn) && err401Mn.includes("sk-or-v1-"));
 
+  const err403Mn = formatOpenRouterAuthError(403, "mn");
+  assert.equal(err403Mn, err401Mn);
+
   const err401En = formatOpenRouterAuthError(401, "en");
   assert.ok(err401En.includes("invalid or expired") && err401En.includes("sk-or-v1-"));
+
+  const err402Mn = formatOpenRouterAuthError(402, "mn");
+  assert.ok(/[А-Яа-яӨөҮү]/.test(err402Mn) && err402Mn.includes("openrouter.ai/settings/credits"));
+
+  const err402En = formatOpenRouterAuthError(402, "en");
+  assert.ok(err402En.includes("credit balance") && err402En.includes("openrouter.ai/settings/credits"));
+
+  assert.equal(resolveAuthLocale({ locale: "en" }), "en");
+  assert.equal(resolveAuthLocale({ locale: "mn" }), "mn");
+  assert.equal(resolveAuthLocale(null), "mn");
+  assert.equal(resolveAuthLocale("bad"), "mn");
 
   const missingMn = new MissingCredentialsError("mn").message;
   assert.equal(missingMn, formatMissingCredentialsMessage("mn"));

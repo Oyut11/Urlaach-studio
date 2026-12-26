@@ -25,11 +25,28 @@ export function formatInvalidKeyFormatMessage(locale: AuthLocale = "mn"): string
     : 'OpenRouter API түлхүүрийн бүтэц буруу байна. "sk-or-v1-" гэж эхэлсэн, хоосон зай болон хашилтгүй хүчинтэй түлхүүр оруулна уу.';
 }
 
+export function resolveAuthLocale(data: unknown): AuthLocale {
+  if (
+    data !== null &&
+    typeof data === "object" &&
+    !Array.isArray(data) &&
+    (data as { locale?: unknown }).locale === "en"
+  ) {
+    return "en";
+  }
+  return "mn";
+}
+
 export function formatOpenRouterAuthError(status: number, locale: AuthLocale = "mn"): string {
   if (status === 401 || status === 403) {
     return locale === "en"
       ? 'Your OpenRouter API key is invalid or expired. Click "OpenRouter" in the bottom-left sidebar and enter a valid "sk-or-v1-" key from openrouter.ai/settings/keys.'
       : 'OpenRouter API түлхүүр буруу эсвэл хүчингүй болсон байна. Зүүн доод хэсгийн "OpenRouter" товч дээр дарж openrouter.ai/settings/keys хуудаснаас авсан хүчинтэй "sk-or-v1-" түлхүүрээ шинээр оруулна уу.';
+  }
+  if (status === 402) {
+    return locale === "en"
+      ? "Your OpenRouter credit balance is insufficient. Please add credits at openrouter.ai/settings/credits and try again."
+      : "OpenRouter дансны үлдэгдэл хүрэлцэхгүй байна. openrouter.ai/settings/credits хуудсаар орж дансаа цэнэглээд дахин оролдоно уу.";
   }
   return locale === "en"
     ? `OpenRouter request failed (${status}). Please try again.`

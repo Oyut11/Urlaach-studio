@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 
 import { getTTSCapabilities, synthesizeSpeech, type TTSProviderId } from "@/audio/tts-engine";
 import { ACTING_STATES, VOICE_CAST } from "@/audio/voice-cast";
+import {
+  MissingCredentialsError,
+  formatMissingCredentialsMessage,
+  formatOpenRouterAuthError,
+} from "@/generation/credentials";
 
 /** Reports available TTS engines, voice repertory, and Duut Lab phonetic dictionary status. */
 export async function GET(): Promise<NextResponse> {
@@ -31,6 +36,7 @@ export async function GET(): Promise<NextResponse> {
 
 /** Synthesizes a single Mongolian dialogue cue into a clean 48 kHz stereo WAV with SHA-256 caching. */
 export async function POST(request: Request): Promise<NextResponse> {
+  let locale: "mn" | "en" = "mn";
   try {
     const body = (await request.json()) as {
       text?: unknown;
@@ -38,10 +44,15 @@ export async function POST(request: Request): Promise<NextResponse> {
       actingStateId?: unknown;
       provider?: unknown;
       model?: unknown;
+      locale?: unknown;
     };
+    locale = body.locale === "en" ? "en" : "mn";
 
     if (typeof body.text !== "string" || !body.text.trim()) {
-      return NextResponse.json({ error: "Missing dialogue text." }, { status: 400 });
+      return NextResponse.json(
+        { error: locale === "en" ? "Missing dialogue text." : "Дуу хоолой болгох текст хоосон байна." },
+        { status: 400 },
+      );
     }
 
     const provider: TTSProviderId =
@@ -57,8 +68,35 @@ export async function POST(request: Request): Promise<NextResponse> {
 
     return NextResponse.json(result);
   } catch (caught) {
-    const message = caught instanceof Error ? caught.message : "Voice synthesis failed";
-    const status = message.toLowerCase().includes("missing") ? 401 : 500;
-    return NextResponse.json({ error: message }, { status });
+    if (caught instanceof MissingCredentialsError) {
+      return NextResponse.json(
+        { error: formatMissingCredentialsMessage(locale) },
+        { status: 401 },
+      );
+    }
+    const rawMessage = caught instanceof Error ? caught.message : "";
+    if (/\(401\)|\b401\b/.test(rawMessage)) {
+      return NextResponse.json(
+        { error: formatOpenRouterAuthError(401, locale) },
+        { status: 401 },
+      );
+    }
+    if (/\(403\)|\b403\b/.test(rawMessage)) {
+      return NextResponse.json(
+        { error: formatOpenRouterAuthError(403, locale) },
+        { status: 403 },
+      );
+    }
+    if (/\(402\)|\b402\b/.test(rawMessage)) {
+      return NextResponse.json(
+        { error: formatOpenRouterAuthError(402, locale) },
+        { status: 402 },
+      );
+    }
+    const fallback =
+      locale === "en"
+        ? "Voice synthesis failed. Please try again."
+        : "Дуу хоолой үүсгэхэд алдаа гарлаа. Дахин оролдоно уу.";
+    return NextResponse.json({ error: rawMessage || fallback }, { status: 500 });
   }
 }
