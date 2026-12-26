@@ -8,6 +8,7 @@ import {
   useAgentHandoff,
   type DirectorHandoffProposal,
   type PersistedChatMsg,
+  type PersistedChatSession,
 } from "@/generation/stores/handoff";
 import { compileAgentMemoryContext, useAgentMemory } from "@/generation/stores/memory";
 import { useActiveProject, useProjects } from "@/generation/stores/projects";
@@ -221,6 +222,9 @@ export function ChatModeView({
   const renameChatSession = useAgentHandoff((s) => s.renameChatSession);
   const deleteChatSession = useAgentHandoff((s) => s.deleteChatSession);
   const commitDirectorHandoff = useAgentHandoff((s) => s.commitDirectorHandoff);
+  const pendingChatLaunch = useAgentHandoff((s) => s.pendingChatLaunch);
+  const consumeChatLaunch = useAgentHandoff((s) => s.consumeChatLaunch);
+  const consumedChatLaunchIdRef = useRef<string | null>(null);
   const memoryEnabled = useAgentMemory((s) => s.enabled);
 
   const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
@@ -345,25 +349,35 @@ export function ChatModeView({
     setSection("director");
   }
 
-  async function sendMessage(override?: string) {
+  async function sendMessage(
+    override?: string,
+    options?: {
+      sessionOverride?: PersistedChatSession;
+      attachmentName?: string;
+      attachmentText?: string;
+    },
+  ) {
     const text = (override ?? input).trim();
     if (!text || sending) return;
-    const composed = attachedText
-      ? `${text}\n\n[Attached: ${attachedName || "file"}]\n${attachedText.slice(0, 6000)}`
+    const targetSession = options?.sessionOverride ?? activeSession;
+    const effectiveAttachmentName = options?.attachmentName ?? attachedName;
+    const effectiveAttachmentText = options?.attachmentText ?? attachedText;
+    const composed = effectiveAttachmentText
+      ? `${text}\n\n[Attached: ${effectiveAttachmentName || "file"}]\n${effectiveAttachmentText.slice(0, 6000)}`
       : text;
     const userMsg: PersistedChatMsg = { role: "user", content: composed };
-    const nextMessages: PersistedChatMsg[] = [...activeSession.messages, userMsg];
+    const nextMessages: PersistedChatMsg[] = [...targetSession.messages, userMsg];
     const nextTitle =
-      activeSession.messages.length === 0 ? text.slice(0, 32) : activeSession.title;
+      targetSession.messages.length === 0 ? text.slice(0, 32) : targetSession.title;
 
-    updateChatSession(activeSession.id, (s) => ({
+    updateChatSession(targetSession.id, (s) => ({
       ...s,
       title: nextTitle,
       messages: nextMessages,
     }));
     useAgentMemory.getState().observeUserMessage(text, "chat", nextTitle);
-    const hasAttachment = Boolean(attachedName);
-    const attachedLabel = attachedName || undefined;
+    const hasAttachment = Boolean(effectiveAttachmentName);
+    const attachedLabel = effectiveAttachmentName || undefined;
     setInput("");
     setAttachedName(null);
     setAttachedText("");
@@ -412,7 +426,7 @@ export function ChatModeView({
         modelLabel: data.model ? data.model.split("/").pop() : undefined,
         fallbackUsed: Boolean(data.fallbackUsed),
       };
-      updateChatSession(activeSession.id, (s) => ({
+      updateChatSession(targetSession.id, (s) => ({
         ...s,
         messages: [...nextMessages, assistantMsg],
       }));
@@ -420,7 +434,7 @@ export function ChatModeView({
       const aborted =
         (caught instanceof DOMException && caught.name === "AbortError") ||
         (caught instanceof Error && caught.name === "AbortError");
-      updateChatSession(activeSession.id, (s) => ({
+      updateChatSession(targetSession.id, (s) => ({
         ...s,
         messages: [
           ...nextMessages,
@@ -443,6 +457,23 @@ export function ChatModeView({
       setActiveProcess(null);
     }
   }
+
+  useEffect(() => {
+    if (!pendingChatLaunch) return;
+    if (consumedChatLaunchIdRef.current === pendingChatLaunch.id) return;
+    consumedChatLaunchIdRef.current = pendingChatLaunch.id;
+    const launch = consumeChatLaunch(pendingChatLaunch.id);
+    if (!launch) return;
+    const freshSession = createChatSession(
+      launch.prompt.slice(0, 32) || (mn ? "Шинэ ярилцлага" : "New chat"),
+    );
+    void sendMessage(launch.prompt, {
+      sessionOverride: freshSession,
+      attachmentName: launch.attachmentName,
+      attachmentText: launch.attachmentText,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingChatLaunch]);
 
   async function handleAttach(file: File) {
     try {

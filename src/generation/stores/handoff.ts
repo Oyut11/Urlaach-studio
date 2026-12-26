@@ -56,6 +56,21 @@ export type DirectorMemoryContext = {
   handedOffAt: number;
 };
 
+export type PendingChatLaunch = {
+  id: string;
+  prompt: string;
+  attachmentName?: string;
+  attachmentText?: string;
+};
+
+export type PendingDirectorLaunch = {
+  id: string;
+  prompt: string;
+  format?: ContentFormat;
+  targetDuration?: number;
+  uploadedScript?: string;
+};
+
 const MAX_SESSIONS = 50;
 const DEFAULT_MAX_MEMORY_CHARS = 32_000;
 
@@ -131,6 +146,8 @@ type AgentHandoffState = {
   directorSessions: PersistedDirectorSession[];
   activeDirectorSessionId: string | null;
   directorMemory: DirectorMemoryContext | null;
+  pendingChatLaunch: PendingChatLaunch | null;
+  pendingDirectorLaunch: PendingDirectorLaunch | null;
   setActiveChatId: (id: string) => void;
   createChatSession: (title: string) => PersistedChatSession;
   updateChatSession: (
@@ -159,6 +176,10 @@ type AgentHandoffState = {
   ) => void;
   commitDirectorHandoff: (memory: DirectorMemoryContext) => void;
   clearDirectorMemory: () => void;
+  queueChatLaunch: (launch: Omit<PendingChatLaunch, "id">) => PendingChatLaunch;
+  consumeChatLaunch: (id?: string) => PendingChatLaunch | null;
+  queueDirectorLaunch: (launch: Omit<PendingDirectorLaunch, "id">) => PendingDirectorLaunch;
+  consumeDirectorLaunch: (id?: string) => PendingDirectorLaunch | null;
 };
 
 const INITIAL_SESSION: PersistedChatSession = {
@@ -176,6 +197,8 @@ export const useAgentHandoff = create<AgentHandoffState>()(
       directorSessions: [],
       activeDirectorSessionId: null,
       directorMemory: null,
+      pendingChatLaunch: null,
+      pendingDirectorLaunch: null,
 
       setActiveChatId: (activeChatId) =>
         set((s) => ({
@@ -379,13 +402,50 @@ export const useAgentHandoff = create<AgentHandoffState>()(
       commitDirectorHandoff: (directorMemory) => set({ directorMemory }),
 
       clearDirectorMemory: () => set({ directorMemory: null }),
+
+      queueChatLaunch: (launch) => {
+        const queued: PendingChatLaunch = {
+          id: `chat-launch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          ...launch,
+        };
+        set({ pendingChatLaunch: queued });
+        return queued;
+      },
+
+      consumeChatLaunch: (id) => {
+        const current = get().pendingChatLaunch;
+        if (!current) return null;
+        if (id && current.id !== id) return null;
+        set({ pendingChatLaunch: null });
+        return current;
+      },
+
+      queueDirectorLaunch: (launch) => {
+        const queued: PendingDirectorLaunch = {
+          id: `dir-launch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          ...launch,
+        };
+        set({ pendingDirectorLaunch: queued });
+        return queued;
+      },
+
+      consumeDirectorLaunch: (id) => {
+        const current = get().pendingDirectorLaunch;
+        if (!current) return null;
+        if (id && current.id !== id) return null;
+        set({ pendingDirectorLaunch: null });
+        return current;
+      },
     }),
     {
       name: "urlaach-studio.agent-handoff.v1",
       storage: browserStorage(),
       partialize: (state) => ({
-        ...state,
         chatSessions: state.chatSessions.filter((sess) => sess.messages.length > 0),
+        activeChatId: state.activeChatId,
+        directorSessions: state.directorSessions,
+        activeDirectorSessionId: state.activeDirectorSessionId,
+        directorMemory: state.directorMemory,
       }),
     },
   ),

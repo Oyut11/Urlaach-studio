@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { deriveProjectTitle, hasDirectorProjectWork } from "@/generation/director-project";
 import { EMPTY_CHAPTERS, useChapters } from "@/generation/stores/chapters";
@@ -263,6 +263,9 @@ export function DirectorModeView({
   } | null>(null);
 
   const directorMemory = useAgentHandoff((s) => s.directorMemory);
+  const pendingDirectorLaunch = useAgentHandoff((s) => s.pendingDirectorLaunch);
+  const consumeDirectorLaunch = useAgentHandoff((s) => s.consumeDirectorLaunch);
+  const consumedDirectorLaunchIdRef = useRef<string | null>(null);
 
   const [prompt, setPrompt] = useState(
     () => directorMemory?.briefSummary || "",
@@ -331,14 +334,19 @@ export function DirectorModeView({
     DIRECTOR_DURATIONS.find((d) => d.sec === targetDur)?.[mn ? "labelMn" : "labelEn"] ??
     `${targetDur}${mn ? "с" : "s"}`;
 
-  function handleSubmit() {
-    const rawPrompt =
-      prompt.trim() ||
-      directorMemory?.briefSummary?.trim() ||
-      attachedScript?.text.slice(0, 600).trim() ||
-      "";
+  function launchIdeaIntoDirectorCanvas(params: {
+    rawPrompt: string;
+    scriptText?: string;
+    durationSec?: number;
+    formatOverride?: ContentFormat;
+  }) {
+    const rawPrompt = params.rawPrompt.trim();
     if (!rawPrompt || directing) return;
 
+    const effectiveDuration =
+      typeof params.durationSec === "number" && params.durationSec >= 15
+        ? params.durationSec
+        : targetDur;
     const styleTitle = selectedStyle ? (mn ? selectedStyle.titleMn : selectedStyle.titleEn) : "";
     const alreadyMentionsStyle = selectedStyle
       ? rawPrompt.includes(selectedStyle.titleEn) || rawPrompt.includes(styleTitle)
@@ -366,6 +374,12 @@ export function DirectorModeView({
           lockedByUser: true,
         }
       : project.lockedStyle;
+    const resolvedFormat =
+      selectedStyle?.format ??
+      params.formatOverride ??
+      selectedTemplateFormat ??
+      directorMemory?.suggestedFormat ??
+      project.format;
 
     if (activeHasWork) {
       createProject(derivedTitle);
@@ -379,14 +393,14 @@ export function DirectorModeView({
       kind: "project",
       title: derivedTitle,
       summary: rawPrompt.slice(0, 180),
-      format: selectedStyle?.format ?? selectedTemplateFormat ?? directorMemory?.suggestedFormat ?? project.format,
-      duration: targetDur,
+      format: resolvedFormat,
+      duration: effectiveDuration,
       visualStyle: resolvedLockedStyle ? resolvedLockedStyle.titleEn : undefined,
     });
 
     const nextActiveId = useProjects.getState().activeProjectId;
     updateActiveProject({
-      targetDuration: targetDur,
+      targetDuration: effectiveDuration,
       resolution: preservedResolution,
       dynamicRange: preservedDynamicRange,
       clipDuration: preservedClipDuration,
@@ -394,11 +408,13 @@ export function DirectorModeView({
       concept: clean,
       ...(selectedStyle
         ? { format: selectedStyle.format }
-        : selectedTemplateFormat
-          ? { format: selectedTemplateFormat }
-          : directorMemory?.suggestedFormat
-            ? { format: directorMemory.suggestedFormat }
-            : {}),
+        : params.formatOverride
+          ? { format: params.formatOverride }
+          : selectedTemplateFormat
+            ? { format: selectedTemplateFormat }
+            : directorMemory?.suggestedFormat
+              ? { format: directorMemory.suggestedFormat }
+              : {}),
       ...(resolvedLockedStyle ? { lockedStyle: resolvedLockedStyle } : {}),
     });
     if (resolvedLockedStyle) {
@@ -411,8 +427,8 @@ export function DirectorModeView({
     setPendingIdea({
       id: `idea-${Date.now().toString(36)}`,
       prompt: clean,
-      script: attachedScript?.text || undefined,
-      targetDuration: targetDur,
+      script: params.scriptText || undefined,
+      targetDuration: effectiveDuration,
       conversationMemory,
       ...(resolvedLockedStyle ? { lockedStyle: resolvedLockedStyle } : {}),
     });
@@ -420,6 +436,35 @@ export function DirectorModeView({
     setAttachedScript(null);
     setSelectedStyle(null);
     setDirectorCanvasOpen(true);
+  }
+
+  useEffect(() => {
+    if (!pendingDirectorLaunch) return;
+    if (consumedDirectorLaunchIdRef.current === pendingDirectorLaunch.id) return;
+    consumedDirectorLaunchIdRef.current = pendingDirectorLaunch.id;
+    const launch = consumeDirectorLaunch(pendingDirectorLaunch.id);
+    if (!launch) return;
+    launchIdeaIntoDirectorCanvas({
+      rawPrompt: launch.prompt,
+      scriptText: launch.uploadedScript,
+      durationSec: launch.targetDuration,
+      formatOverride: launch.format,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingDirectorLaunch]);
+
+  function handleSubmit() {
+    const rawPrompt =
+      prompt.trim() ||
+      directorMemory?.briefSummary?.trim() ||
+      attachedScript?.text.slice(0, 600).trim() ||
+      "";
+    if (!rawPrompt || directing) return;
+    launchIdeaIntoDirectorCanvas({
+      rawPrompt,
+      scriptText: attachedScript?.text || undefined,
+      durationSec: targetDur,
+    });
   }
 
   async function handleAttach(file: File) {
