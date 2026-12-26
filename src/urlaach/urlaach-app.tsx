@@ -83,6 +83,7 @@ import {
 import { KeyModal } from "./key-modal";
 import { Sidebar } from "./sidebar";
 import { StudioTour } from "./studio-tour";
+import { UpdateBanner } from "./update-banner";
 import {
   ElementsView,
   ProjectBriefView,
@@ -1617,6 +1618,8 @@ export function UrlaachApp({ fontClassName = "" }: { fontClassName?: string }) {
             onPublish={() => void assembleFinal()}
             publishing={publishing || stitchingMaster}
           />
+
+          <UpdateBanner />
 
           <div className="cm-body-split">
             <div className="cm-stage-col">
